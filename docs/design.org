@@ -269,6 +269,12 @@ Decision Record (ADR) in
   is accepted, Git Bash's =/c/Users/…= means =C:/Users/…=, and comparison is
   case-insensitive. =jr about= gets paths from shells, Emacs and hooks, each
   spelled its own way.
+- Entries are separated by spaces. An entry that contains a space is quoted as
+  a whole: ="infra:My Docs/"=, not =infra:"My Docs/"=. A path that itself
+  contains a double quote can't be attached (Windows doesn't allow one in a
+  file name anyway). Rejected: =%20=, which would be ambiguous with a file
+  really named that way. =:PROJECT:= names are separated and quoted the same
+  way, since a project is named after its folder.
 - Absolute paths are rejected: they don't survive moving to another machine.
   (This also keeps a drive letter like =C:= from reading as a project name.)
 - =jr about PATH= lists open TODOs and notes attached to PATH or any parent

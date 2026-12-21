@@ -1,0 +1,8 @@
+#+TODO: TODO | DONE DROPPED
+* Auth refreshes tokens lazily
+:PROPERTIES:
+:JR_ID:    C2D4PP1A
+:CREATED:  [2026-12-19 Sat 17:40]
+:KIND:     note
+:END:
+See docs/adr/0003.org.
