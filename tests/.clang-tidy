@@ -1,0 +1,6 @@
+# On top of the root config. In tests a fixed random seed is the point, and
+# .value() on an empty optional throws, which fails the test.
+InheritParentConfig: true
+Checks: >
+  -bugprone-random-generator-seed,
+  -bugprone-unchecked-optional-access
