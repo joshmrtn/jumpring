@@ -25,7 +25,7 @@ jobs:
     env:
       SAN: -fsanitize=address,undefined -fno-sanitize-recover=all
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install g++ and make
         run: |
           apt-get update
@@ -44,11 +44,11 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-make
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
       - name: Test
         run: |
           g++ --version
@@ -62,7 +62,7 @@ jobs:
   format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install clang-format
         run: pipx install clang-format==23.1.8
       - name: Check formatting
