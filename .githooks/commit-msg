@@ -1,0 +1,34 @@
+#!/bin/sh
+# Rejects a commit message whose subject isn't a Conventional Commit
+# (type, optional scope, optional !, then ": "), or is over 50 characters.
+# Enable once per clone: git config core.hooksPath .githooks
+
+types='feat|fix|test|docs|refactor|build|ci|chore'
+
+# The subject is the first line that isn't blank or a comment.
+subject=$(grep -v -e '^#' -e '^[[:space:]]*$' "$1" | head -n 1)
+
+case $subject in
+  # Written by git itself (merge, rebase --autosquash), not by hand.
+  "Merge "* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$subject" |
+     grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ]"; then
+  echo "commit-msg: subject must look like 'type: summary' or" >&2
+  echo "  'type(scope): summary', where type is one of:" >&2
+  echo "  $(echo "$types" | tr '|' ' ')" >&2
+  echo "  got: $subject" >&2
+  exit 1
+fi
+
+# Characters, not bytes: an em dash is three bytes in UTF-8. Dropping the
+# continuation bytes (0x80-0xBF) leaves one byte per character, whatever
+# the locale (awk's length() counts bytes when no locale is set).
+length=$(printf '%s' "$subject" | LC_ALL=C tr -d '\200-\277' | wc -c)
+length=$((length))
+if [ "$length" -gt 50 ]; then
+  echo "commit-msg: subject is $length characters; the limit is 50" >&2
+  echo "  got: $subject" >&2
+  exit 1
+fi

@@ -30,7 +30,8 @@ dependencies and attached to files. Binary `jumpring`, short link `jr`.
   Green tests and a clean build are necessary, not sufficient. Keep changes
   small enough to review, explain anything non-obvious, then wait for his go.
 - **Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
-  `build:`, `ci:`, `chore:`). Enforced by the `commit-msg` hook.
+  `build:`, `ci:`, `chore:`), subject at most 50 characters. Enforced by
+  the `commit-msg` hook.
 - **Red-green-refactor** for `core` and CLI behavior: write the failing test,
   show it fail, make it pass, tidy. The platform layer is checked by CI and by
   trying it live.

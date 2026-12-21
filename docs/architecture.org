@@ -384,8 +384,8 @@ come with the compilers (no new dependencies).
   add Python).
   CI runs the same checks, so a skipped hook is still caught.
 - *Commit messages:* Conventional Commits (=feat:=, =fix:=, =test:=, =docs:=,
-  =refactor:=, =build:=, =ci:=, =chore:=), checked by =.githooks/commit-msg=
-  (a few lines of shell, no commitlint).
+  =refactor:=, =build:=, =ci:=, =chore:=), subject at most 50 characters,
+  checked by =.githooks/commit-msg= (a few lines of shell, no commitlint).
 - *Editor:* =.editorconfig=; clangd (in any editor) reads the same
   =compile_commands.json= and =.clang-tidy=, so lint findings show while
   writing.

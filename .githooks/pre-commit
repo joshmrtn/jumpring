@@ -1,0 +1,36 @@
+#!/bin/sh
+# Rejects a commit whose staged C++ is misformatted, or when the tests fail.
+# Enable once per clone: git config core.hooksPath .githooks
+#
+# The format check reads the staged content (what will be committed), not
+# the working tree. make test builds the working tree: commit with unstaged
+# changes and it tests those too. CI tests exactly what was committed.
+
+status=0
+
+if ! command -v clang-format >/dev/null 2>&1; then
+  echo "pre-commit: clang-format not found on PATH" >&2
+  exit 1
+fi
+
+# Added, copied, modified or renamed C++ files, minus vendored code.
+files=$(git diff --cached --name-only --diff-filter=ACMR -- \
+          '*.cpp' '*.hpp' ':!third_party/')
+
+for f in $files; do
+  if ! git show ":$f" |
+       clang-format --dry-run --Werror --assume-filename="$f" 2>/dev/null; then
+    echo "pre-commit: not clang-formatted: $f" >&2
+    status=1
+  fi
+done
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-commit: run clang-format -i on the files above, re-stage them" >&2
+  exit 1
+fi
+
+if ! make test >/dev/null 2>&1; then
+  echo "pre-commit: make test failed; run it to see why" >&2
+  exit 1
+fi
