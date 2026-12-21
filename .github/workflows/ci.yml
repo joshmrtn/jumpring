@@ -1,0 +1,72 @@
+# Builds and tests every push and pull request on the two platforms jumpring
+# supports, at the compiler floor (g++ 11.4) and at a current MinGW g++.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+# A newer push to the same branch cancels the run still going for it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The compiler floor. ASan and UBSan catch memory and undefined-behaviour
+  # bugs that pass silently elsewhere; -fno-sanitize-recover makes any
+  # UBSan report fail the run instead of only printing.
+  linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    env:
+      SAN: -fsanitize=address,undefined -fno-sanitize-recover=all
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install g++ and make
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends g++ make
+          g++ --version
+      - name: Test with sanitizers
+        run: make test CXXFLAGS="-Werror $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN"
+      - name: Release build
+        run: make release CXXFLAGS=-Werror
+
+  # MSYS2's MinGW-w64 g++ and its native GNU make (mingw32-make). The
+  # Makefile runs recipes in cmd.exe on Windows, as it does locally.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-make
+      - name: Test
+        run: |
+          g++ --version
+          mingw32-make test CXXFLAGS=-Werror
+      - name: Release build
+        run: mingw32-make release CXXFLAGS=-Werror
+
+  # The pre-commit hook's format check, for commits made without the hook.
+  # Pinned to the clang-format version used locally: other versions format
+  # some constructs differently.
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: pipx install clang-format==23.1.8
+      - name: Check formatting
+        run: |
+          clang-format --version
+          git ls-files -- '*.cpp' '*.hpp' ':!third_party/' |
+            xargs clang-format --dry-run --Werror
