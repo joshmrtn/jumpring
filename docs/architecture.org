@@ -125,7 +125,9 @@ Nothing in =core= includes anything from another layer.
   first).
 
 Free functions:
-- =parse_item(text) → {Item, vector<Finding>}=
+- =parse_item(text) → {optional<Item>, vector<Finding>}= — no item when the
+  text has no top-level heading or no valid =JR_ID=; the findings say why. Any
+  other value that can't be read is left out of the item and reported.
 - =write_item(const Item&) → text= — minimal edit of =source= if present,
   canonical otherwise
 - =validate(const Snapshot&) → vector<Finding>=
@@ -322,8 +324,8 @@ the command takes the =WriteLock= just long enough to create it.
 * Source layout
 
 #+begin_example
-src/core/       id  prefix_table  date  timestamp  org  item  mentions
-                snapshot  graph  validate  toon  json  similarity
+src/core/       id  prefix_table  date  timestamp  org  item  finding
+                mentions  snapshot  graph  validate  toon  json  similarity
 src/store/      store  index  registry  path_cache  repo  seen  lock  fs
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
 src/platform/   platform.hpp  win.cpp  posix.cpp
