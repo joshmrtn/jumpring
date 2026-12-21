@@ -92,8 +92,9 @@ Nothing in =core= includes anything from another layer.
   validation, =jr check= and parse warnings. =key= = code + subject IDs in a
   fixed form (cycles rotated to start at the smallest ID; one finding per
   dangling reference); before/after comparison uses keys only, never messages.
-- =PrefixTable= — sorted IDs. =resolve(prefix)= → match | ambiguous (all
-  candidates) | not found. =handle(id)= → shortest unique prefix, minimum 3.
+- =PrefixTable= — sorted IDs. =resolve(prefix)= → every ID with that prefix:
+  none is not found, one is the match, more is ambiguous.
+  =handle(id)= → shortest unique prefix, minimum 3.
 - Mentions: =find_mentions(text)= skips org code (inline code and verbatim
   spans, src/example blocks); =expand_mentions(text, table)= rewrites
   prefixes to full IDs or returns findings; =shorten_mentions(text, table)=
@@ -317,8 +318,8 @@ the command takes the =WriteLock= just long enough to create it.
 * Source layout
 
 #+begin_example
-src/core/       id  date  org  item  mentions  snapshot  graph  validate
-                toon  json  similarity
+src/core/       id  prefix_table  date  org  item  mentions  snapshot  graph
+                validate  toon  json  similarity
 src/store/      store  index  registry  path_cache  repo  seen  lock  fs
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
 src/platform/   platform.hpp  win.cpp  posix.cpp
