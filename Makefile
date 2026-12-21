@@ -81,6 +81,19 @@ RELEASE_OBJ   := $(call objs,$(RELEASE_DIR),$(SRC))
 TEST_OBJ      := $(call objs,$(DEBUG_DIR),$(TEST_SRC))
 LIB_DEBUG_OBJ := $(call objs,$(DEBUG_DIR),$(LIB_SRC))
 
+# A link reruns only when an object is newer than the program, so removing
+# a source file wouldn't relink: a deleted test would live on in the old
+# test binary. Each program therefore also depends on a file listing its
+# objects, rewritten (here, while make reads this file) only when the list
+# changes. $(call update_list,file,objects)
+differ      = $(filter-out $1,$2)$(filter-out $2,$1)
+update_list = $(if $(call differ,$(file <$1),$2),$(file >$1,$2))
+$(shell $(call mkdir_p,$(DEBUG_DIR)))
+$(shell $(call mkdir_p,$(RELEASE_DIR)))
+$(call update_list,$(DEBUG_DIR)/jumpring.objs,$(DEBUG_OBJ))
+$(call update_list,$(RELEASE_DIR)/jumpring.objs,$(RELEASE_OBJ))
+$(call update_list,$(DEBUG_DIR)/jumpring_tests.objs,$(TEST_OBJ) $(LIB_DEBUG_OBJ))
+
 # --- Targets ---------------------------------------------------------------
 
 .PHONY: all debug release test compdb install uninstall clean
@@ -92,15 +105,16 @@ release: $(RELEASE_BIN)
 test: $(TEST_BIN)
 	$(call native,$(TEST_BIN))
 
-$(DEBUG_BIN): $(DEBUG_OBJ)
-	$(CXX) $^ $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
+# $(filter %.o,$^): every prerequisite but the .objs list file.
+$(DEBUG_BIN): $(DEBUG_OBJ) $(DEBUG_DIR)/jumpring.objs
+	$(CXX) $(filter %.o,$^) $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
 
-$(RELEASE_BIN): $(RELEASE_OBJ)
-	$(CXX) $^ $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
+$(RELEASE_BIN): $(RELEASE_OBJ) $(RELEASE_DIR)/jumpring.objs
+	$(CXX) $(filter %.o,$^) $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
 
 # The tests link everything but main.cpp; doctest supplies main().
-$(TEST_BIN): $(TEST_OBJ) $(LIB_DEBUG_OBJ)
-	$(CXX) $^ $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
+$(TEST_BIN): $(TEST_OBJ) $(LIB_DEBUG_OBJ) $(DEBUG_DIR)/jumpring_tests.objs
+	$(CXX) $(filter %.o,$^) $(PLATFORM_LDFLAGS) $(LDFLAGS) -o $@
 
 $(DEBUG_DIR)/obj/%.o: %.cpp
 	@$(call mkdir_p,$(@D))
