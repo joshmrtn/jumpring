@@ -97,6 +97,8 @@ Decision Record (ADR) in
 
 ** IDs: random Crockford base32, shortest-unique-prefix handles
 - 8 characters of Crockford base32 (no I, L, O, U; case-insensitive) = 40 bits.
+  Those four letters are rejected, not read as 1, 1, 0 and V: fewer ordinary
+  words then look like IDs.
   Collisions between machines are negligible. Sequential integers were rejected:
   two machines would both mint #42.
 - The filename is the ID: =A48K7QZ2.org=.
@@ -104,6 +106,10 @@ Decision Record (ADR) in
 - *Stable handles:* at creation, re-roll any ID whose 3-character prefix is
   already taken, so =#A48= keeps meaning the same item for a long time
   (31,768 usable three-character prefixes to fill before spilling to 4).
+- *When they run out:* new IDs get a unique 4-character prefix instead (about
+  a million), then 5, and so on. From then on each new item shares its first 3
+  characters with an older one, whose handle grows to 4. Done and dropped items
+  keep their prefixes, so a store that agents write to heavily can get there.
 - *No all-digit prefixes:* also re-roll any ID whose first 3 characters are all
   digits (1,000 of the 32,768 prefixes, leaving 31,768). A GitHub-style =#142=
   can then never match an item.

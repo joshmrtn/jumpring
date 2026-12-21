@@ -51,8 +51,9 @@ Nothing in =core= includes anything from another layer.
 ** core
 
 - =Id= — 8 Crockford base32 characters; valid by construction. =parse()=,
-  =generate(rng, taken_prefixes)= (re-rolls while the 3-character prefix is
-  taken or all digits), comparison, hashing.
+  =generate(rng, taken)= (re-rolls while the 3-character prefix is taken or
+  all digits; once all of those are used, while the 4-character prefix is
+  taken, and so on), comparison, hashing. =taken= is the store's sorted IDs.
 - =Date= — calendar date stored as a day count (civil-from-days /
   days-from-civil). Add days/weeks/months/years with Emacs-style day overflow
   (Jan 31 + 1m = Mar 3, Feb 29 + 1y = Mar 1; no clamping), weekday, to/from
