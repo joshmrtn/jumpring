@@ -323,7 +323,7 @@ src/cli/        run  args  commands/  hook/ (adapter + one translator per harnes
 src/platform/   platform.hpp  win.cpp  posix.cpp
 src/main.cpp
 tests/core/     tests/cli/     tests/fixtures/
-third_party/doctest/   doctest.h + LICENSE
+third_party/doctest/   doctest.h + LICENSE.txt + VERSION.txt
 docs/           design.org  architecture.org  adr/
 .githooks/      pre-commit  commit-msg   (this repo's own dev hooks)
 plugin/         Claude Code plugin: hook settings, sync commands,
@@ -337,10 +337,19 @@ Makefile
 - C++20, compiled to the g++ 11.4 floor (Ubuntu 22.04): no =std::format=, no
   C++23 (=std::expected= etc.), light use of =<ranges>=.
 - Compilers: MinGW g++ on Windows, g++ 11+ on Linux. clang is used for
-  tooling only (clang-format, clang-tidy, and =compile_commands.json= via
-  =-MJ=). On Windows, =make compdb= passes ~--target=x86_64-w64-mingw32~ so
-  clang sees the same headers and flags as the MinGW g++ build; a clang
-  installed from LLVM's Windows release targets MSVC by default.
+  tooling only (clang-format, clang-tidy, clangd). =make compdb= writes
+  =compile_commands.json= itself from the debug build's flags, so it can't
+  drift from the build and needs no compile pass. On Windows it adds
+  ~--target=x86_64-w64-mingw32~ so clang sees the same headers and flags as
+  the MinGW g++ build; a clang installed from LLVM's Windows release targets
+  MSVC by default.
+- On Windows the Makefile runs its recipes in =cmd.exe=, whichever shell
+  started make (PowerShell, Emacs, Git Bash), so recipes behave the same
+  on every machine.
+- Third-party headers are included by their folder
+  (=#include "doctest/doctest.h"=, with =-isystem third_party=). A
+  folder's other files (=VERSION.txt=, =LICENSE.txt=) then can't shadow a
+  standard header such as =<version>= on a case-insensitive file system.
 - Windows builds link statically (=-static=), so =jumpring.exe= doesn't
   need MinGW's runtime DLLs on PATH (agent shells, Emacs).
 - Plain Makefile with debug and release targets; =make test= builds and runs the
@@ -364,7 +373,7 @@ come with the compilers (no new dependencies).
   =snake_case= for functions, variables and files, =PascalCase= for types,
   matching the standard library and the type names in this document — plus
   bug-prone and modernization checks. It reads =compile_commands.json=,
-  produced by =make compdb= using clang's =-MJ= (no =bear=).
+  produced by =make compdb= (no =bear=).
 - *Warnings:* =-Wall -Wextra -Wpedantic -Wshadow -Wconversion=; =-Werror= in
   CI.
 - *Sanitizers:* AddressSanitizer + UndefinedBehaviorSanitizer on the test
