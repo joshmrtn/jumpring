@@ -1,0 +1,454 @@
+#+title: jumpring — architecture
+#+startup: overview
+
+The /how/. The /what and why/ lives in [[file:design.org][design.org]]; this
+document changes with the code.
+
+* Layers
+
+#+begin_example
+main.cpp ──► cli ──► store ──► core
+   │          │        │
+   └──────────┴────────┴──► platform
+#+end_example
+
+Dependencies point one way: each layer uses only the layers to its right and
+below (=cli= also uses =core= directly, for =Snapshot=, =ToonTable= and
+=Json=).
+Nothing in =core= includes anything from another layer.
+
+- *core* — pure logic, no I/O, no clock, no randomness. The data model, the org
+  parser and writer, validation, the dependency graph, IDs and prefix lookup,
+  dates and repeaters, similarity scoring, the TOON writer, the JSON reader
+  and writer. The risky logic lives here, which is why it's kept pure: it's
+  the easiest part to test.
+- *store* — everything that touches files: the =~/.jr= layout, atomic writes,
+  the write lock, the index, the project registry and path cache, repo
+  detection, the =--once= seen-sets. Git is never run here directly: =Store=
+  is given a git function (=root_commits(repo) → fingerprints=) when it is
+  opened, so the store depends on no type from =cli=.
+- *cli* — argument parsing, one handler per command, output formatting. Exposes
+  =run(Invocation) → Output=.
+- *platform* — one small interface, two implementations (Windows, POSIX):
+  UTF-8 arguments and console, starting processes (git, the editor), reading
+  files and listing directories, rename with retry, file locking, terminal
+  detection, the home directory and path normalization.
+- *main.cpp* — ~10 lines: build an =Invocation= from the real world, call
+  =run()=, print the =Output=, return its exit code.
+
+* Style
+
+- Mostly plain data types and free functions.
+- A class only where there's an invariant to enforce (=Id=, =Date=) or a
+  resource to release (=WriteLock=, =Store=).
+- No inheritance hierarchies, no virtual functions.
+- Two types carry the testability of the whole design:
+  - =Invocation= keeps the outside world out: everything external is injected.
+  - =Snapshot= makes every command a pure query over one in-memory object.
+
+* Types
+
+** core
+
+- =Id= — 8 Crockford base32 characters; valid by construction. =parse()=,
+  =generate(rng, taken_prefixes)= (re-rolls while the 3-character prefix is
+  taken or all digits), comparison, hashing.
+- =Date= — calendar date stored as a day count (civil-from-days /
+  days-from-civil). Add days/weeks/months/years with Emacs-style day overflow
+  (Jan 31 + 1m = Mar 3, Feb 29 + 1y = Mar 1; no clamping), weekday, to/from
+  org text. Hand-written: g++ 11's =std::chrono= calendar support is
+  partial and has no parsing.
+- =Repeater= — ={kind: Cumulate (+) | CatchUp (++) | Restart (.+), n, unit}=.
+- =Timestamp= — =Date= + optional time-of-day + active =<>= / inactive =[]= +
+  optional =Repeater=.
+- =Status= — enum, the heading keyword: =None=, =Todo=, =Done=, =Dropped=.
+- =Kind= — enum: =Todo=, =Note=. =Note= when =:KIND: note= is present or the
+  heading has no keyword; =Todo= otherwise. =reopen= uses it to choose between
+  =TODO= and no keyword.
+- =Comment= — =Timestamp=, optional author, body as raw text.
+- =Item= — one parsed file.
+  - Owned fields: id, title, status, kind, priority (optional 1–3), summary,
+    scheduled, deadline, closed, created, author, needs, projects, files,
+    last repeat.
+  - =FilePath= — one =:FILES:= entry:
+    ={kind: RepoRelative | Project(name) | Home, path}=.
+  - Raw text that jr changes only on request: the description (including the
+    user's own subheadings; replaced by =jr edit -d=, or with short mentions
+    expanded in place), and the logbook (jr only appends entries, in a
+    =:LOGBOOK:= drawer; loose state-change lines under the heading are read
+    and left alone).
+  - Preserved verbatim, never written: tags, unknown properties (in original
+    order).
+  - =comments=: =vector<Comment>=, read from the =** Comments= subtree. jr
+    appends comments and may expand short mentions in their bodies.
+  - =source=: the file's original lines, and for each part above the lines it
+    came from. An =Item= built by =jr add= has no source.
+  - Parsing is lenient (anything standard org editing produces). Writing is
+    minimal: an item with a source is written back as that source with only
+    the changed parts' lines replaced, inserted or removed; an item without
+    one is written canonically.
+- =Finding= — ={severity, key, item id, message, fix}=. The single currency of
+  validation, =jr check= and parse warnings. =key= = code + subject IDs in a
+  fixed form (cycles rotated to start at the smallest ID; one finding per
+  dangling reference); before/after comparison uses keys only, never messages.
+- =PrefixTable= — sorted IDs. =resolve(prefix)= → match | ambiguous (all
+  candidates) | not found. =handle(id)= → shortest unique prefix, minimum 3.
+- Mentions: =find_mentions(text)= skips org code (inline code and verbatim
+  spans, src/example blocks); =expand_mentions(text, table)= rewrites
+  prefixes to full IDs or returns findings; =shorten_mentions(text, table)=
+  for display.
+  =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
+  and every =#handle= that resolves to an item, anywhere in the text — unlike
+  mentions, code spans are not skipped, since the text is usually code.
+- =Graph= — needs/blocks adjacency. =would_cycle(a, b)= returns the cycle path;
+  =blocked(id)=; =ready(today, filters)= with the documented sort (priority,
+  deadline, created).
+- =Snapshot= — *the central object*: every =Item= plus derived lookups —
+  =PrefixTable=, =Graph=, mention map (id → items that mention it), files map
+  (path → items), word document frequencies. Built once per run; every command
+  queries it. Derived lookups are built lazily on first use: =jr about= runs on
+  every file an agent touches and needs only the files map.
+- =Json= — a parsed value: null, bool, number (kept as its source text),
+  string, array, object (keys in order). =parse_json(text, limits) → Json= or
+  a parse error; limits cap nesting depth and input size. =json_string(s)=
+  escapes a string for output; responses are assembled from it. Used only by
+  the hook adapter.
+- =ToonTable= — ={fields, rows}= + =encode()=. Write-only; uses the
+  tab-delimited tabular form, pinned to the TOON spec version current when
+  the encoder is written (v4.4 at time of writing; read its full grammar
+  first).
+
+Free functions:
+- =parse_item(text) → {Item, vector<Finding>}=
+- =write_item(const Item&) → text= — minimal edit of =source= if present,
+  canonical otherwise
+- =validate(const Snapshot&) → vector<Finding>=
+- =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
+
+** store
+
+- =Store= — the facade the CLI talks to. Opens =JR_DIR=, returns a fresh
+  =Snapshot=, writes an =Item=. Owns =Index=, =Registry=, and takes the
+  =WriteLock= for writes.
+- =Index= — two files, each atomic and versioned:
+  - metadata: one entry per file — filename, mtime, size, content hash, and
+    the =Item='s metadata, including its outgoing mentions (item IDs found in
+    the description and comments, for =show='s "mentioned in"). Enough for
+    =about=, =ls=, =ready= and neighbor lines.
+  - full text: description, comments, word frequencies. Loaded only by =find=
+    and the duplicate hint.
+  - operations: =load()=, =refresh()= (one directory listing; re-parse only
+    changed files), =save()=.
+- =WriteLock= — RAII over an OS file lock on =.cache/lock= (=flock= on POSIX,
+  =LockFileEx= on Windows). The OS releases it when the process dies, even on
+  a crash or kill, so there is no stale-lock detection to get wrong. Acquire
+  retries until a timeout; the destructor releases. Per machine, since
+  =.cache/= isn't synced.
+- =Registry= — project name ↔ set of root-commit fingerprints, or a path for a
+  repo with no commits yet, plus per-project flags (=:PRIVATE:= for the leak
+  check) (synced, =projects.org=, which also carries
+  =#+JR_FORMAT:=).
+- =PathCache= — repo path → project (per machine, =.cache/=).
+- =RepoLocator= — =find_root(path)= by walking up from any path (the cwd, or
+  =about='s PATH) for =.git= (directory, or file for worktrees/submodules);
+  =fingerprint(root)= via the injected git function, for unseen paths, on
+  write commands and in =check= (never on a read of a known path), and
+  skipped for shallow clones (a =shallow= file in the git directory, found by
+  following =.git='s =gitdir:= and =commondir= for worktrees and submodules).
+- =SeenSet= — items already shown under a =--once= key, with each item's
+  version (content hash from the index). Pruned by age.
+- =HookState= — per hook key, the little the hook handlers remember (e.g.
+  whether the handoff was asked for since the last edit), in =.cache/hooks/=.
+
+** cli
+
+- =Invocation= — everything external, injected: args, env, cwd, stdin, today and
+  now, RNG seed, whether stdin and stdout are terminals (=edit='s editor
+  needs the first, the privacy reminder the second), and a git function
+  (=root_commits(repo) → fingerprints=). =main()= builds the real one, which
+  runs git; tests build their own and pass a fake, so CLI tests never spawn
+  processes. =cli= hands the git function to =Store= when opening it.
+- =Output= — ={out, err, exit_code}=.
+- =Context= — per run: =Store=, =Invocation=, current project.
+- Command table — verb name → =Output handler(Context&, const Args&)=. A table
+  of functions, not a class per command.
+- =Args= — small parser driven by a per-command flag spec.
+- Hook adapter (=jumpring hook HARNESS=) — parses the event JSON from stdin
+  and hands it to that harness's translator, which turns it into a
+  =HookEvent= (one of jr's own events, with the few fields it needs). One set
+  of handlers answers each =HookEvent=, using the same functions as the
+  ordinary verbs plus =HookState=, and returns a =HookAnswer= — one of
+  /nothing/, /add context/ (text), /deny/ (reason) or /continue/
+  (instruction) — which the translator turns back into the harness's
+  response JSON.
+  - Translators live in a table, harness name → ={decode, encode}=. v1 has
+    =claude= and =jr= (jr's own format, which is =HookEvent= / =HookAnswer=
+    as JSON, field for field). An unknown harness name is an error naming
+    the known ones.
+  - The leak check's scope (inside a git repo, not under =JR_DIR=, not a
+    =:PRIVATE:= project) is applied here, using the tool's file path.
+  - Overviews it delivers always carry the privacy reminder (unless
+    =JR_PRIVACY_REMINDER=0=).
+  - Any failure returns an empty response with exit 0 and the reason on
+    stderr (fail open).
+  - Registered as a command, but =help= doesn't list it.
+
+** platform
+
+Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
+=posix.cpp=:
+- =utf8_args()= — Windows: =GetCommandLineW= → UTF-8 (or a UTF-8 code-page
+  manifest).
+- =init_console()= — Windows: =SetConsoleOutputCP(CP_UTF8)=; stdin, stdout and
+  stderr in binary mode, so output LF isn't turned into CRLF and input
+  arrives byte-exact (CRLF is the parser's job). Every file write opens in
+  binary mode for the same reason.
+- =run_process(cmd, args) → {exit, stdout}= — git, the editor.
+- =read_file(path) → bytes= — Windows: =CreateFileW= with =FILE_SHARE_DELETE=,
+  so a jr reader doesn't block another jr process's POSIX-semantics rename.
+- =list_dir(path) → [{name, mtime, size}]= — the index's fast path. Windows:
+  =FindFirstFileExW=, which returns all three without opening any file;
+  POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
+  would stat every file again.)
+- =rename_replace(from, to)= — atomic replace. Windows: rename the open
+  source handle with =SetFileInformationByHandle= (=FileRenameInfoEx=,
+  =FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS=;
+  Windows 10 1607 or later, NTFS — MinGW headers may need the constants
+  defined by hand), falling back to =MoveFileExW=; either way a brief retry
+  on sharing violations (Microsoft Defender, the search indexer). An
+  ordinary =MoveFileExW= fails whenever the target is open, even with
+  =FILE_SHARE_DELETE=.
+- =lock_file(path)= / =unlock_file()= — =flock= / =LockFileEx=.
+- =is_tty()=, =editor_command()= (=$VISUAL=, then =$EDITOR=, then a fallback).
+- =home_dir()= — Windows: =%USERPROFILE%= (never =HOME= or =%APPDATA%=);
+  POSIX: =$HOME=.
+- =normalize_path(text) → path= — Windows: accepts either slash, maps Git
+  Bash's =/c/…= to =C:/…=; comparisons of normalized paths are
+  case-insensitive on Windows. POSIX: unchanged.
+
+* Data flow
+
+** Every write command
+1. Resolve =JR_DIR=.
+2. Take the =WriteLock=.
+3. Load the =Index=; refresh changed files.
+4. Resolve the current project (=RepoLocator= → =PathCache= → =Registry=).
+5. Apply the change to an in-memory copy. Expand mentions in any new text
+   (ambiguous or unknown → error). Expand hand-typed short mentions already
+   in the item's text that now resolve uniquely; leave the rest for
+   =jr check=.
+6. =validate()= the snapshot before and after the change; refuse only if the
+   change *adds* finding keys (see [[*Validation compares before and after]]).
+7. =write_item()= → atomic write of the item file.
+8. Update and save the =Index=.
+9. Release the lock (destructor); print.
+
+** Read commands
+Steps 1, 3, 4, then query the =Snapshot=. No lock: every write is an atomic
+rename, so readers never see a half-written file.
+
+Read commands never fingerprint a known path, so they never change
+=projects.org=; a first commit or a changed root is noticed by the next
+write command or =jr check=. One exception: if the store doesn't exist yet,
+the command takes the =WriteLock= just long enough to create it.
+
+** Validation compares before and after
+- If the store already holds a problem (a cycle from a git merge, a broken
+  hand edit), validating the whole snapshot would refuse /every/ write —
+  including the one that fixes it.
+- So a write is refused only when it introduces findings that weren't there
+  before. Existing problems are reported on stderr as warnings and block
+  nothing. A change that removes a finding is always allowed.
+- "Weren't there before" compares finding *keys*, never messages: the same
+  cycle found from a different starting point, or a count in a message
+  changing, must not look like a new problem.
+
+** Files that don't parse
+- The item is left out of the snapshot, but its ID stays reserved (taken from
+  the filename): it still counts for prefix uniqueness, and =:NEEDS:=
+  references to it aren't treated as dangling.
+- Anything that needs it counts as blocked: its status is unknown.
+- =jr check= reports the parse error with its line number.
+
+** Who writes what, and under which rules
+- *Source of truth* — item files and =projects.org=: written only while holding
+  the =WriteLock=.
+- *Caches* — the index, the path cache, seen-sets: may be written by any
+  command (reads included), atomically, last writer wins. Every cache can be
+  rebuilt, so the worst a race can do is cause one extra re-parse or a reminder
+  shown twice (e.g. parallel file edits each firing the hook).
+- *Known limitation:* change detection uses mtime and size, so an outside edit
+  that keeps the size (TODO → DONE is the same length) within the filesystem's
+  timestamp precision can be missed. jr's own writes update the index
+  directly, so only outside edits are affected. Remedies: =jr check= always
+  re-parses every file; deleting =.cache/= always fixes it.
+
+* Rules that are cheap now and expensive later
+
+- *Preserve what jr doesn't understand — and what it does.* jr rewrites only
+  the lines of fields it changes; everything else, including its own fields
+  in non-canonical shape, passes through untouched. Tests: for /every/
+  fixture (canonical or Emacs-edited), parse → write unchanged → identical
+  bytes; and changing one field changes only that field's line.
+- *One global write lock* for the store. Writes are rare and take milliseconds.
+- *Time and randomness are injected* through =Invocation=. Nothing reads the
+  clock or seeds an RNG on its own.
+- *Format versions.* The store carries a format number (=#+JR_FORMAT: 1= in
+  =projects.org=) for future migrations; none are written during development.
+  The index carries a version in its header; mismatch = rebuild.
+- *Errors.* Validation returns a list of =Finding= values (=check= reports every
+  problem, not the first). Other failures throw one =JrError(message, exit)=,
+  caught in =run()= and in the hook adapter (which fails open).
+- *Exit codes* (documented, stable): 0 success, 1 validation/usage error, 2
+  ambiguous ID, 3 ID not found, further codes as needed.
+- *Output columns are an interface.* TOON field order is documented and only
+  ever extended, never reordered.
+- *New projects.* The first =jr add= in an unknown repo registers it under the
+  folder name. A name clash with a different repo is an error asking for
+  =--proj NAME=; no invented suffixes. A repo with no commits is registered by
+  path; its first commit attaches the fingerprint to that same project. A
+  known path with an unknown root (history rewrite) adds the root to the
+  project's set, with a stderr note.
+- *Index format.* Simple versioned text first (easy to inspect); switch to
+  binary only if measurement says so.
+- *Search case-folding* is ASCII-only in v1.
+
+* Source layout
+
+#+begin_example
+src/core/       id  date  org  item  mentions  snapshot  graph  validate
+                toon  json  similarity
+src/store/      store  index  registry  path_cache  repo  seen  lock  fs
+src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
+src/platform/   platform.hpp  win.cpp  posix.cpp
+src/main.cpp
+tests/core/     tests/cli/     tests/fixtures/
+third_party/doctest/   doctest.h + LICENSE
+docs/           design.org  architecture.org  adr/
+.githooks/      pre-commit  commit-msg   (this repo's own dev hooks)
+plugin/         Claude Code plugin: hook settings, sync commands,
+                marketplace file
+contrib/git-hooks/   opt-in leak-check hooks for users' repos
+Makefile
+#+end_example
+
+* Build
+
+- C++20, compiled to the g++ 11.4 floor (Ubuntu 22.04): no =std::format=, no
+  C++23 (=std::expected= etc.), light use of =<ranges>=.
+- Compilers: MinGW g++ on Windows, g++ 11+ on Linux. clang is used for
+  tooling only (clang-format, clang-tidy, and =compile_commands.json= via
+  =-MJ=). On Windows, =make compdb= passes ~--target=x86_64-w64-mingw32~ so
+  clang sees the same headers and flags as the MinGW g++ build; a clang
+  installed from LLVM's Windows release targets MSVC by default.
+- Windows builds link statically (=-static=), so =jumpring.exe= doesn't
+  need MinGW's runtime DLLs on PATH (agent shells, Emacs).
+- Plain Makefile with debug and release targets; =make test= builds and runs the
+  doctest binary; ~make install [SHORT=name]~ copies the binary and always
+  recreates the short link, default =jr= (a Windows hardlink or copy goes stale
+  on rebuild); ~make uninstall [SHORT=name]~ removes both.
+- CI (GitHub Actions): Windows (=windows-latest=, MinGW g++) and Linux in an
+  =ubuntu:22.04= container (g++ 11.4) on =ubuntu-latest=, so a
+  newer-than-floor feature is caught before it reaches an older system. The
+  container keeps the floor testable after GitHub retires its 22.04 runner
+  image.
+
+* Code quality
+
+Conventions are enforced by tools, not by memory — and only by tools that
+come with the compilers (no new dependencies).
+
+- *Formatter:* clang-format, configured in =.clang-format= (LLVM base style,
+  adjusted once at setup). Editors format on save; the hook and CI check it.
+- *Linter:* clang-tidy, configured in =.clang-tidy=. Enforces naming —
+  =snake_case= for functions, variables and files, =PascalCase= for types,
+  matching the standard library and the type names in this document — plus
+  bug-prone and modernization checks. It reads =compile_commands.json=,
+  produced by =make compdb= using clang's =-MJ= (no =bear=).
+- *Warnings:* =-Wall -Wextra -Wpedantic -Wshadow -Wconversion=; =-Werror= in
+  CI.
+- *Sanitizers:* AddressSanitizer + UndefinedBehaviorSanitizer on the test
+  build in the Linux CI job (MinGW g++ doesn't support AddressSanitizer).
+- *Commit hook:* a plain script, =.githooks/pre-commit=, checks formatting of
+  staged files and runs =make test=. Enabled per clone with
+  =git config core.hooksPath .githooks= (no =pre-commit= framework: it would
+  add Python).
+  CI runs the same checks, so a skipped hook is still caught.
+- *Commit messages:* Conventional Commits (=feat:=, =fix:=, =test:=, =docs:=,
+  =refactor:=, =build:=, =ci:=, =chore:=), checked by =.githooks/commit-msg=
+  (a few lines of shell, no commitlint).
+- *Editor:* =.editorconfig=; clangd (in any editor) reads the same
+  =compile_commands.json= and =.clang-tidy=, so lint findings show while
+  writing.
+- *Line endings in this repo:* =.gitattributes= with ~* text=auto eol=lf~, so
+  Windows checkouts don't turn fixtures into CRLF and break byte-identical
+  round-trip tests. Fixtures that are CRLF on purpose are marked =-text=.
+
+* Workflow
+
+- *Red-green-refactor* wherever a test is worth it: all of =core= and CLI
+  behavior (both are pure by design). Write the failing test, see it fail,
+  make it pass, tidy. The thin platform layer and the =$EDITOR= flow are
+  checked by CI and by trying them live instead.
+- *Nothing is committed unreviewed.* Every line is read and understood, and
+  the change tried live, before it's committed. A green test run is
+  necessary, not sufficient.
+- *Methodology:* the build order below runs in sequence to a working MVP.
+  After that, development continues iteratively, and jr's own backlog moves
+  into jr (=jr ready= answers "what next").
+
+* Testing
+
+- doctest, vendored. =CHECK(a == b)= prints both sides; =SUBCASE= for
+  fixture/parametrize-style tests.
+- Layer 1 — core unit tests: org round-trip (byte-identical for every
+  fixture), minimal writes (one field changed → one line changed), lenient
+  parsing (Emacs-edited fixtures — CLOSED, tags, logbook, realigned drawers,
+  user subheadings — parse and preserve what jr doesn't own), parser
+  findings, finding keys, cycle detection, prefix resolution, mention
+  expansion and shortening, leak finding, ID generation, date arithmetic
+  and repeaters (incl. Emacs-style overflow at month and year ends), TOON
+  encoding, similarity ranking, JSON parsing (a table of valid and invalid
+  cases from RFC 8259: escapes, surrogate pairs and lone surrogates,
+  nesting, the depth and size limits) and string escaping.
+- Layer 2 — in-process CLI tests: call =run()= with a hand-built =Invocation=
+  (fixed date, fixed seed, fake git, =JR_DIR= = temp dir). No process
+  spawning, no shell quoting, no chance of touching a real =~/.jr=.
+
+* Build order
+
+Test-first; each step ends in something that can be tried by hand.
+
+0. Setup: repo =.gitignore= and =.gitattributes=, =.clang-format=,
+   =.clang-tidy=, =.editorconfig=, Makefile skeleton (debug, release, =test=,
+   =compdb=, =install=/=uninstall=), vendored doctest (pinned release, version
+   noted beside the header) with its license, the pre-commit and commit-msg
+   hooks, CI for Windows and Ubuntu 22.04, and a trivial passing
+   test proving the whole chain works.
+1. core: =Id=, =Date=/=Timestamp=, org parse/write with round-trip and
+   lenient-parse tests, =validate= with finding keys, =Graph=.
+2. store: layout, atomic write, =WriteLock=, =Index=. Then a benchmark: thousands
+   of synthetic items on Windows with Defender active, timing the =about= path
+   (listing + metadata index) and full-text loading. Its result decides
+   whether the index format needs to change before the CLI builds on it.
+3. CLI: =add=, =show=, =ls=, =ready=, =edit= (flags), =done=/=drop=/=reopen=,
+   =dep=, =check=, =help=, bare =jr=. Every item is global until step 5 (no
+   repo detection yet); =--proj= is accepted and stored but nothing defaults
+   it.
+4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
+   =check --leaks=, the privacy reminder in bare =jr=.
+5. Repo recognition and the registry (incl. shallow clones, no-commit repos,
+   history rewrites), =jr project rename=, =--local= and marking of global
+   items.
+6. =:FILES:= (all three path forms), =about=, =--once=.
+7. Repeaters and =--due=.
+8. visudo-style =edit=.
+9. Claude Code integration. First the =Json= module, test-first. Then
+   =jumpring hook=, its translator table with =claude= and =jr=, and the v1
+   recipes from design.org's Integrations section: SessionStart (incl. after
+   compaction), =about= on Read/Edit, SubagentStart, the leak check (with
+   its scope and =:PRIVATE:=), the Stop handoff. Then the plugin (hook
+   settings, sync commands, marketplace file) and the git-hook leak
+   backstop. Recheck field names against the current hooks docs first,
+   capture real hook payloads as test fixtures, and test where a subagent's
+   tool-hook context lands.

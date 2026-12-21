@@ -1,0 +1,46 @@
+#+title: 0001. Record design changes as ADRs
+#+date: 2026-12-20
+
+* Status
+
+Accepted
+
+* Context
+
+[[file:../design.org][design.org]] explains each part of the design with the
+reason for it. Once building starts, decisions will change. Editing a section
+in place keeps the document current but loses why the earlier choice was made;
+appending corrections keeps the history but mixes it into the description, so
+a reader has to replay changes to know what's true.
+
+* Decision
+
+design.org always describes the current design. Each design decision changed
+after the docs are first committed is recorded as an Architecture Decision
+Record in =docs/adr/=, one org file each, numbered in order
+(=NNNN-short-title.org=, from [[file:0000-template.org][the template]]).
+
+- The affected section of design.org is rewritten to describe the new design
+  and links to the ADR. The ADR records what the design was, what it is now,
+  and why it changed.
+- An accepted ADR is not edited afterwards, except its status. A decision
+  that's reversed gets a new ADR, and the old one is marked "Superseded by".
+- Only design decisions (the /what/ and /why/) need an ADR.
+  architecture.org changes along with the code without one.
+
+* Alternatives
+
+- Append changes to design.org — mixes history into the current design.
+- Rely on commit messages — the reasoning is hard to find and doesn't sit
+  next to the design it explains.
+- ADRs only, no design.org — a reader would have to combine every ADR to
+  learn how the system works today.
+
+* Consequences
+
+- A design change touches two files: the new ADR and design.org.
+- design.org stays readable as a single description of how jumpring works;
+  the ADRs hold the history for anyone asking why.
+- The initial decisions are not split into retroactive ADRs. Their reasons
+  stay in design.org until one changes; that change's ADR then records the
+  old choice and its reason.

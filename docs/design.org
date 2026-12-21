@@ -1,0 +1,908 @@
+#+title: jumpring — design
+#+startup: overview
+
+* What this is
+
+A private, offline-first context manager with a small CLI, built to be equally
+usable by a human and by AI agents. Its job is to be a *shared memory*: capture
+a thought, todo, decision or footgun in one command, link it into a dependency
+graph, and find it again later — in an hour or in a year — without putting it
+on a public tracker and without maintaining a hand-written =BACKLOG.org= per
+repository.
+
+The nearest familiar tool is an issue tracker such as GitHub Issues, but
+"issue" fits only known problems; most of what's worth remembering is a note
+or a plan. jr is closer to a zettelkasten for agents, minus the
+fleeting/permanent distinction.
+
+Two core features: *storing/retrieving information*, and *dependencies*, so
+"what's the next unblocked task?" is a query, not a chore.
+
+Everything jr stores is an *item*, of one of two kinds: a *TODO* (something to
+do, with a status) or a *note* (something to know).
+
+Binary name: =jumpring=, with a short name (default =jr=) installed alongside
+it as a link (see [[*Naming and installation]]). This document uses =jr=
+throughout.
+
+This is the /what and why/. The /how/ (layers, types, data flow, build) is in
+[[file:architecture.org][architecture.org]].
+
+* Principles
+
+- *Fast, light, simple.* Every feature has to justify itself against these.
+- *Small command surface.* =jr help= fits on one screen (~25 lines) and is the
+  whole primer an agent needs. The v1 verb list is a ceiling: a new idea has to
+  replace something or wait for v2. Plumbing that only a harness calls
+  (=jumpring hook=) isn't part of that surface and isn't listed in =jr help=.
+- *Progressive disclosure.* Point at one item; follow its links to pull in
+  only the context that matters. No giant design doc read at session start.
+- *Plain text is the source of truth.* Everything else (the index) is a
+  disposable cache.
+- *Validation everywhere.* The CLI refuses to write invalid state, and =jr check=
+  finds invalid state that arrived some other way (hand edits, git merges).
+- *Zero runtime dependencies.* One vendored test header is the only third-party
+  code (see [[*Testing]]).
+
+* Decisions
+
+Each part of the design with the reason for it, so it can be revisited
+honestly. This document always describes the design as it is now. When a
+decision changes, its section is rewritten and links to an Architecture
+Decision Record (ADR) in
+[[file:adr/][adr/]] that records what changed and why (see
+[[file:adr/0001-record-design-changes-as-adrs.org][ADR 0001]]).
+
+** Storage: one org file per item, plain text
+- Validation is needed /whatever/ the storage: once data syncs between machines,
+  two individually valid writes can merge into an invalid state (machine A adds
+  X→Y, machine B adds Y→X: a cycle). A database's write-time checks don't help
+  with that, so its main advantage over text disappears.
+- One file per item: edits to different items never conflict in git; files
+  are greppable, diffable, and editable in any editor.
+- Rejected: SQLite (binary in git, needs its own versioning story); one big file
+  (every edit conflicts); YAML frontmatter (parser dependency for no gain).
+
+** Format: org-mode, one top-level heading per file
+- Renders natively in Emacs; uses org's own slots for status, priority, dates.
+- Files are org-agenda compatible for free (=SCHEDULED=/=DEADLINE=, TODO
+  keywords), for anyone who wants them in their agenda.
+- *Standard org only.* Nothing in the format may depend on one person's org
+  configuration; files must behave the same in any stock org-mode.
+- *Parse leniently, write minimally.* Editing a file in Emacs must never feel
+  risky. jr accepts everything standard org editing produces:
+  - any keyword or priority change (e.g. marking DONE with =org-todo=);
+  - =CLOSED=, =SCHEDULED=, =DEADLINE= in any order on the planning line;
+  - tags on the heading;
+  - property drawer alignment and spacing;
+  - state-change lines, in a =:LOGBOOK:= drawer or directly under the
+    heading, and =:LAST_REPEAT:=;
+  - anything in the description, including the user's own subheadings.
+
+  These are preserved as-is. Structural damage — a changed heading level, a
+  second top-level heading, a broken property drawer — is a =jr check= finding;
+  the item stays loaded when it still can be. Deviation from the canonical
+  shape alone is a cosmetic note, never a parse failure. The parser grows a
+  little, but only by things org itself defines.
+- *Writes touch only the lines that change.* A jr write to an existing file
+  replaces, inserts or removes just the lines the change requires: the
+  heading line, the planning line, a property, the description (replaced by
+  =jr edit -d=, or with short mentions expanded in place), a comment's text
+  (mentions expanded), or an appended comment or logbook entry. Every other
+  byte stays as it was. Only a new file is written in canonical form.
+  Reformatting the whole file on every write would make noisy diffs of hand
+  edits, and under union merge (see
+  [[*Sync: the user's job, with a documented recipe]]) every reformatted line
+  would survive next to its original as a duplicate.
+
+** IDs: random Crockford base32, shortest-unique-prefix handles
+- 8 characters of Crockford base32 (no I, L, O, U; case-insensitive) = 40 bits.
+  Collisions between machines are negligible. Sequential integers were rejected:
+  two machines would both mint #42.
+- The filename is the ID: =A48K7QZ2.org=.
+- Displayed as the shortest unique prefix, minimum 3 characters: =#A48=.
+- *Stable handles:* at creation, re-roll any ID whose 3-character prefix is
+  already taken, so =#A48= keeps meaning the same item for a long time
+  (31,768 usable three-character prefixes to fill before spilling to 4).
+- *No all-digit prefixes:* also re-roll any ID whose first 3 characters are all
+  digits (1,000 of the 32,768 prefixes, leaving 31,768). A GitHub-style =#142=
+  can then never match an item.
+- An ambiguous prefix is a question, never a wrong answer: jr lists every match.
+- *Accepted risk:* each machine only checks its own store when re-rolling, so
+  two machines can mint the same 3-character prefix between syncs. After the
+  merge both handles grow to 4 characters. Stored mentions are full IDs, so
+  nothing breaks; a short handle quoted earlier in chat just becomes ambiguous,
+  and looking it up lists the matches.
+- Files always store full IDs. Short handles are for humans and prose only.
+- Input is case-insensitive, and the handle is simply a prefix of the real ID:
+  no lookup table, nothing to keep in sync.
+- Shell gotcha: =#= starts a comment in bash and PowerShell, so =jr show #A48=
+  arrives as =jr show=. The CLI takes bare =A48= (and quoted ='#A48'=); a missing
+  ID error should hint "did your shell eat a =#=?".
+
+** Status: TODO / DONE / DROPPED; "blocked" is computed
+- open = =TODO=, done = =DONE=, dropped = =DROPPED=. Each file declares
+  =#+TODO: TODO | DONE DROPPED= so org parses =DROPPED= correctly and any custom
+  keywords in a global org config can't interfere.
+- Blocked is never stored; it is derived from dependencies.
+- *CLOSED records when.* =jr done= and =jr drop= write a =CLOSED: [timestamp]=
+  on the planning line (standard org, what =org-log-done= writes); =jr reopen=
+  removes it, as Emacs does. jr accepts files with or without =CLOSED=, since
+  not every org config writes it. Makes "what did I finish this week" answerable.
+- No priority sorts as =[#B]=, org's default.
+- *Dropped is the delete.* No hard delete: it would break =:NEEDS:= references
+  and =#A48= mentions in prose.
+
+** Notes: an item with no status
+- A note is the same file with no TODO keyword on the heading (=* Title=) —
+  plain org. Everything else is identical: summary, description, properties,
+  comments, mentions. You don't "do" a note, so it has no status.
+- =:KIND: note= *marks it.* A dropped note (=* DROPPED Title=) would otherwise
+  look exactly like a dropped TODO, and =jr reopen= couldn't tell whether to
+  restore =TODO= or no keyword. jr writes =:KIND: note= on every note at
+  creation, not at drop time, so a note dropped in Emacs with =org-todo= still
+  carries it. Items with a keyword and no =:KIND:= are TODOs. A heading with
+  no keyword and no =:KIND:= (hand-written in Emacs) is still read as a note;
+  =jr check= gives a cosmetic note suggesting the property. =:KIND: note= on
+  a =TODO= or =DONE= heading is a =jr check= finding.
+- =jr add --note= creates one. =ready= only considers =TODO=; notes never block
+  or get blocked (=:NEEDS:= on or to a note is a validation error).
+- Typical use: record a finding, and mention it (=#A48=) from the item it
+  matters to.
+- *Notes as pointers to documents.* Design docs and ADRs that belong to a repo
+  stay in its =docs/=; no separate document type in jr. A short note carries
+  the gist ("auth now does X; see =docs/adr/0003.org=") and is attached to the
+  code it concerns, so =jr about= surfaces it and the full document is read
+  only when needed. Attach the note to the document as well
+  (=:FILES: src/auth/ docs/adr/0003.org=): whoever edits the document is then
+  shown the note and can update it, so the two don't drift apart. Keep such
+  notes to what changed and where to read more — less to go stale.
+- *Long planning that stays out of the repo* is a note with the project set,
+  or several: an index note mentioning one note per topic, so =jr show= on the
+  index lists the others one line each without loading them. Work that
+  proceeds in phases fits better as TODOs chained with =:NEEDS:=, so =jr ready=
+  names the next phase.
+- Retiring a note: =jr drop= works on notes too (=* DROPPED Title=), so "dropped
+  is the delete" holds for every item. =jr reopen= on a dropped note restores it
+  to no status. =done= on a note is an error.
+- Listing: plain =jr ls= shows open TODOs and notes together (both are "live"),
+  with a kind column; =--notes= shows notes only.
+
+** =ready= hides future-scheduled items
+- Org's SCHEDULED means "start working on it from this date", so =ready= means:
+  TODO, unblocked, and not scheduled after today.
+- Makes "remind me in January" (=--sched 2027-01-04=) work, and is required for
+  recurring TODOs.
+
+** Recurring TODOs: org repeaters, in v1
+- Org's repeater syntax inside the timestamp: =+1w= (shift by the interval),
+  =++1w= (shift until it lands in the future), =.+1w= (interval counted from
+  completion).
+- =jr done= on a repeating item does what Emacs does: advances the date(s)
+  and keeps it TODO. It records the completion in =:LAST_REPEAT:= and a
+  state-change line in a =:LOGBOOK:= drawer. Stock org (with
+  =org-log-into-drawer= unset) puts that line directly under the heading
+  instead; jr reads both, and writes only the drawer.
+- Nothing may =:NEEDS:= a repeating item: it never resolves (same reasoning as
+  notes). A repeating item may itself need a one-off item.
+- Month arithmetic follows Emacs, which doesn't clamp: Jan 31 + 1m is "Feb 31",
+  which rolls over to Mar 3 (Mar 2 in a leap year). jr computes the date Emacs
+  would, for repeaters and for relative dates (=+1m=) alike, so a date never
+  depends on which tool wrote it.
+- Habits (=:STYLE: habit=): jr preserves the property and logbook so Emacs can
+  render them; jr draws no graphs.
+- Why v1: the timestamp parser must understand repeater cookies anyway (Emacs
+  can write them into these files), and relative dates already need the same
+  date arithmetic. What's left is ~50 lines in =done=.
+
+** Agent scheduling: jr never runs anything
+- jr holds the what and when. A harness (cron, Claude Code's =/loop= or
+  =/schedule=) runs jr on its own schedule — never the other way around.
+- =jr ready --due= narrows =ready= to items whose SCHEDULED or DEADLINE is today
+  or earlier, so a daily agent run sees what came due rather than the whole
+  backlog.
+
+** Dependencies: stored once, on the dependent
+- =:NEEDS:= lives only in the item that is blocked. "Blocks" is computed from
+  the index. Storing both sides invites them to disagree after a merge.
+- =DONE= and =DROPPED= dependencies both count as resolved. =jr check= warns
+  about "needs a dropped item" so a human can decide what it means.
+- No cycles, no self-dependencies, no dangling references (enforced on write).
+- Completing a blocked item is allowed: =jr done= succeeds and warns on stderr
+  which open dependencies were skipped. Reality wins; =jr reopen= undoes it if
+  it wasn't really done. The state persists as a =jr check= warning until it's
+  resolved, so a lost or ignored stderr message isn't the only record.
+
+** Soft links: prose mentions
+- A =#A48= anywhere in a description or comment is a soft link. The indexer
+  collects them; =jr show= prints a "mentioned in" line.
+- This gives "related to" without a new field, verb, or vocabulary. =:NEEDS:=
+  stays the only link that blocks anything.
+- *Stored full, shown short.* When jr writes text, it resolves each =#prefix=
+  and expands it in place to the full ID (=#A48= → =#A48K7QZ2=). Display
+  (=show=, lists) shortens full IDs back to their current handle. The prose
+  stays the single source of truth — no separate mentions property that a hand
+  edit could leave out of date — and a later prefix collision can't make an
+  old mention ambiguous.
+- An ambiguous or unknown prefix in text given to the CLI is an error naming
+  the candidates, so it can be fixed before it is stored. Resolved mentions
+  are listed on stderr (=#FFF → FFF2K… "title"=) so an accidental match is
+  visible.
+- *Mentions resolve against the store as it is.* Text given to jr resolves
+  against every item that exists at write time, and is expanded to full IDs
+  there and then, so a later collision can't change what it meant. Short
+  mentions typed by hand in Emacs aren't expanded until jr sees them:
+  =jr check= reports them (with candidates, if the prefix has become
+  ambiguous), and the next jr write to that item expands those that resolve
+  uniquely, leaving the rest for =jr check=.
+  (Rejected: a "mentions only point backwards" rule bounded by creation time.
+  Descriptions are editable and carry no edit time, so a note edited to point
+  at a newer item could never resolve.)
+- =#= inside org code (inline code and verbatim spans, src/example blocks) is
+  never a mention, so =#FFF= in a CSS snippet is left alone.
+
+** File association: =:FILES:= and =jr about=
+- Problem: a note nothing links to is only findable by full-text search, and you
+  only search for what you remember exists. Attaching files lets the work itself
+  bring the note back.
+- =:FILES:= holds paths or directories. Directories are preferred: they survive
+  most file renames. Three forms:
+  - =src/auth/= — relative to the item's repo. Only valid when the item has
+    exactly one project (a bare path is ambiguous across repos).
+  - =dotfiles:nvim/= — qualified with a project name; valid on any item.
+    Each machine resolves it through its own path cache, so it works even
+    where repos are checked out in different places. Cross-repo concepts are
+    common.
+  - =~/.config/git/= — home-relative; valid on any item, including global ones.
+    Machine configuration outside any repo is a primary use case.
+- *Home is the user's profile folder.* On Windows, =~= is =%USERPROFILE%=
+  (e.g. =C:\Users\name=), never =%APPDATA%= — Emacs falls back to =%APPDATA%=
+  when =HOME= is unset, so jr can't trust whatever =HOME= a caller happens to
+  have. On Linux, =~= is =$HOME=. This is also the default parent of =~/.jr=.
+- *Paths from callers are normalized* before matching: on Windows, either slash
+  is accepted, Git Bash's =/c/Users/…= means =C:/Users/…=, and comparison is
+  case-insensitive. =jr about= gets paths from shells, Emacs and hooks, each
+  spelled its own way.
+- Absolute paths are rejected: they don't survive moving to another machine.
+  (This also keeps a drive letter like =C:= from reading as a project name.)
+- =jr about PATH= lists open TODOs and notes attached to PATH or any parent
+  directory, one line each (handle, kind, summary or title). DONE/DROPPED items
+  are excluded. No matches = no output at all.
+- =jr about= locates the repo from PATH, not from the cwd: agents read files in
+  other repos all the time. It matches all three forms: repo-relative and
+  project-qualified paths of PATH's repo, and PATH's home-relative form.
+- =jr about= answers from the index; it is called on every file an agent touches,
+  so it must be effectively instantaneous.
+- =jr check= warns about attached paths that no longer exist (only possible on a
+  machine whose path cache knows where the repo is checked out).
+
+** Surfacing: triggers live outside jr
+- jr is a passive CLI; something else has to call =jr about=. For agents: a
+  Claude Code hook on Read/Edit that adds =jr about <file>= output to the
+  agent's context (all hook recipes: [[*Integrations]]). For Emacs: a few
+  lines of elisp on =find-file=, later.
+- *No repeats:* =jr about PATH --once KEY= suppresses items already shown under
+  KEY. The hook passes its session id as KEY, plus the agent id inside a
+  subagent: a subagent starts with an empty context, so it must see notes its
+  parent has already seen. jr stays generic — it knows about "keys", not
+  Claude sessions — so the same flag serves Emacs or anything else.
+  - The seen-set records *item IDs* (not paths): a note attached to =src/auth/=
+    shows once, not once per file in that directory.
+  - Each entry also records the item's version (a content hash, kept in the
+    index). If the note is edited, it resurfaces once. Not mtime: a fresh
+    clone, or a branch switch or rebase that passes through other content and
+    back, rewrites a file whose content ends up unchanged, which would
+    resurface notes for no reason.
+  - Seen-sets live in =.cache/seen/KEY= and are pruned by age.
+  - After context compaction, assume nothing survived: the seen-set is
+    cleared (on =SessionStart= with source =compact=, or =PostCompact=), and
+    =SessionStart= shows the overview again (=PostCompact= can't add context).
+
+** Privacy: items never appear in public content
+- Items are private: =~/.jr= is the user's, and an item ID means nothing to
+  anyone reading a repo. So repo content — code, comments, commit messages,
+  tracked docs — never refers to an item (=#A48=, or a full ID). Context that
+  others should see belongs in the repo itself or in a public issue tracker.
+- This is enforced, not just asked for: =jr check --leaks [FILE|-]= scans a
+  file (or stdin, when FILE is =-= or absent) for item references, names each
+  one, and exits with 1 if it finds any.
+  - A full 8-character ID that exists in the store is always reported; false
+    positives are practically impossible.
+  - A short handle (=#= + 3–8 characters) is reported only when it resolves
+    to an existing item, so a CSS color like =#FFF= is ignored unless an item
+    happens to start with =FFF=.
+  - =--leaks= extends =check= (it validates text instead of the store), so it
+    needs no new verb.
+- The main defense runs where the leak happens: a hook before the agent
+  writes a file (and before a =git commit= it runs) checks the new text and
+  blocks the call with the finding as the reason, so the agent rewrites it
+  before it reaches a file. A git pre-commit/commit-msg hook is the backstop
+  for anything written by hand.
+- *Scope:* the hook and the shipped git-hook script check only files inside
+  a git repo (tracked or not, since untracked files can be committed later),
+  never anything under =JR_DIR=, and never a repo whose project is marked
+  private (=:PRIVATE: yes= on its entry in =projects.org=, e.g. a personal
+  notes repo that links to items on purpose). =check --leaks= itself checks
+  whatever text it's given.
+- *Reminder for agents:* bare =jr= ends with one line restating the rule. It is
+  shown when stdout isn't a terminal (an agent's shell), and always in an
+  overview delivered through a hook (SessionStart, SubagentStart), so a
+  human at a terminal doesn't see it; =JR_PRIVACY_REMINDER= (=0= / =1=)
+  overrides the guess.
+- Rejected: a commit-msg hook that records a commit on the item it mentions.
+  It would build exactly the reference this rule forbids.
+
+** Comments: under a =** Comments= subheading
+- Comments live under a subheading titled exactly =Comments=, always the last
+  child of the item. =jr comment ID= appends a =*** [timestamp]= heading there,
+  creating =** Comments= if needed. Append-only, native, foldable in Emacs.
+- The description is everything under the title except the =Comments=
+  subtree, so the user's own subheadings (=** Plan= with a checklist) are part
+  of the description, not malformed comments.
+- Rejected: a second top-level =* Comments= heading (the file would hold two
+  top-level entries, breaking the one-item-per-file shape that everything
+  else, including =jr check=, relies on); repeating the ID in the heading (it
+  can drift); =#+begin_comment= (in org it means "commented out / don't
+  export").
+- With =JR_AUTHOR= set, the author follows the timestamp:
+  =*** [2026-12-20 Sun 09:12] claude=.
+- Use case: end a session with a comment ("did X, next is Y") so the next session
+  starts from the item.
+
+** Editing: visudo-style
+- =jr edit ID= with flags changes fields directly.
+- With no flags (and an interactive terminal), it copies the file to a temp
+  file, opens the editor (=$VISUAL=, then =$EDITOR=), validates on save, and on
+  failure shows errors and offers to reopen. The real file is only replaced by
+  a valid version.
+- Editing =~/.jr/items/*.org= directly is allowed and expected: prose edits
+  and standard org commands (marking DONE, rescheduling, tagging) are safe by
+  design — see [[*Format: org-mode, one top-level heading per file]]. =jr check=
+  covers what that bypasses.
+
+** Index: a disposable cache
+- Lives under =~/.jr/.cache/=, gitignored, safe to delete, rebuilt on demand.
+- Change detection: one directory listing, comparing each file's name, mtime and
+  size with the index; only changed files are re-parsed. On Windows a directory
+  listing returns all of that without opening files, and Microsoft Defender
+  scans on open — so the fast path is one listing plus one index read.
+- Two parts, so the hot path stays small:
+  - *metadata* — IDs, status, kind, priority, title, summary, author, dates,
+    needs, projects, files, mentions, content hash. Everything =about=,
+    =ls=, =ready= and =show='s neighbor lines need.
+  - *full text* — description and comments, plus word frequencies. Loaded only
+    by =find= and the duplicate hint, so search never opens item files.
+- Whether this is fast enough is measured, not assumed: a benchmark with
+  thousands of synthetic items on Windows (Defender active) runs before the
+  CLI is built on top of the index.
+
+** Repository recognition: root-commit fingerprint + registry
+- Fingerprint = root commit hash (~git rev-list --max-parents=0 HEAD~). Survives
+  directory renames, GitHub renames, remote changes and fresh clones, and adds no
+  files to the repo.
+- A project holds a *set* of fingerprints. Edge cases:
+  - Several roots (merged histories): all go in the set.
+  - Forks share a root: they count as one project unless renamed apart by
+    hand in =projects.org=.
+  - *No commits yet:* the project is registered by path. When that path gets
+    its first commit, the fingerprint is attached to the existing project.
+  - *Shallow clones:* ~rev-list --max-parents=0~ returns the shallow boundary,
+    not the true root. If the repo is shallow (a =shallow= file in its git
+    directory: =.git/=, or for a worktree or submodule the directory that
+    =.git='s =gitdir:= line points to, following =commondir= for worktrees),
+    jr doesn't fingerprint; lookup is by path only, with a stderr hint for an
+    unseen path.
+  - *Orphan branches* (e.g. =gh-pages=) have their own root. Checking one out
+    shows a known path with an unknown root (noticed the next time git runs
+    there), which is handled like a history rewrite below: the root joins
+    the project's set. Harmless.
+  - *History rewrites* (filter-repo, a squashed first commit) change the root.
+    A known path showing an unknown root is taken as the same project: the new
+    fingerprint is added to its set, with one stderr line ("root changed at
+    ~/projects/x; added to project x"). If that guess is wrong (a different
+    repo cloned into the same folder), =projects.org= is plain text to fix by
+    hand. No new verb.
+- Read commands avoid spawning git (~30–50 ms on Windows): walk up from cwd to
+  find =.git= (a directory, or a file for worktrees/submodules), then look the
+  path up in a local path cache. git runs only for an unseen path, on write
+  commands (rare, so the cost doesn't matter) and in =jr check=. That is when
+  a known path's first commit or changed root is noticed; a read command
+  never updates the registry.
+- Unseen path whose fingerprint is already registered: the repo moved. jr
+  updates the path *silently* — paths are only lookup hints.
+- Project *names* are human labels written into item files, so jr never changes
+  them on its own. If the folder name no longer matches the project name, jr
+  prints a one-line hint on stderr suggesting =jr project rename OLD NEW=.
+  stdout stays clean for agents.
+- An item's =:PROJECT:= holds zero or more names: zero = global (outside any
+  repo, or e.g. OS configuration), several = spans repos.
+- The registry (names ↔ fingerprints) is portable and synced; the path cache is
+  per-machine and lives in =.cache/=. The exception is a repo registered by
+  path before its first commit: that path only means something on the
+  machine that registered it, until the first commit's fingerprint joins it.
+
+** Global items are visible by default
+- Inside a repo, =ls= and =ready= show that repo's items *plus* global ones,
+  with global ones marked. Rationale: a machine-wide item (e.g. "gh is pinned
+  to an old version because…") matters while working in any repo.
+- =--local= hides globals. Revisit if they get noisy.
+
+** Output: TOON for lists, org for single items; JSON only for hooks
+- =ls=, =ready=, =find= always print TOON (Token-Oriented Object Notation,
+  [[https://github.com/toon-format/spec][spec]]; tabular form: one header line, then
+  rows). Readable for a human, cheap for an agent. Lists show title + summary,
+  never the description.
+- =show= prints the org file itself, with computed fields on top (blocked by /
+  blocks / mentioned in — each neighbor one line: ID, status, summary or title).
+- =about= prints plain lines, one per item (handle, kind, summary or title),
+  not TOON: its output is injected into an agent's context, and usually
+  there's nothing to print. Bare =jr= prints a line of counts, then the top
+  of =ready= as TOON.
+- TOON is only ever produced, never parsed, so a hand-written encoder (~50
+  lines) suffices. The spec is a working draft; pin the version we implement
+  (v4.4 at time of writing) and note it in the README.
+- Summaries are full of commas, so comma-delimited rows would be quote-heavy.
+  jr uses TOON's tab-delimited tabular form (declared by a tab inside the
+  array header's brackets).
+- *JSON only at the harness boundary.* =jumpring hook= is the one place jr
+  reads and writes JSON, because that's the protocol Claude Code's hooks
+  speak (see [[*Integrations]]). No user-facing command has a JSON mode in
+  v1.
+  - The reader is a complete but minimal parser: it must handle any valid
+    JSON (nesting, escapes, =\u= sequences with surrogate pairs) to skip the
+    fields it ignores, but keeps numbers as text (nothing jr reads is
+    numeric, though number syntax is still validated) and enforces limits on
+    nesting depth and input size. Invalid input is rejected whole, never
+    guessed at; that includes a lone surrogate (=\uD800= without its pair),
+    which the grammar allows but can't be turned into UTF-8.
+  - The writer escapes strings (="=, =\=, and every character below U+0020).
+    Bytes that aren't valid UTF-8 (possible in a hand-edited file) are
+    written as U+FFFD, so the output is always valid JSON.
+  - Rejected: wrapper scripts using =jq= — a dependency on every user's
+    machine, plus a bash and a PowerShell copy of each script.
+- =--json= on list commands is deferred, not rejected: nothing consumes it
+  yet, and it would add a second output contract to keep stable. With the
+  writer already in place it's cheap to add when a real consumer appears.
+
+** Language: C++20, no dependencies
+- Perceived CLI speed is startup time; C++, Rust and Go all start in a few ms
+  (Python: 30–80 ms). The deciding factor is reviewability: every line is
+  read and understood by a human before it's committed, and the author reads
+  C++ fluently.
+- Hand-written: org parser, TOON encoder, a minimal JSON reader/writer for
+  hooks, argument handling (few verbs).
+- Build: a plain Makefile. Toolchains and compiler floor: see
+  [[file:architecture.org::*Build][architecture.org]].
+
+** Cross-platform: Windows and Linux
+- Always write LF; accept CRLF on read. Files and standard output are written
+  in binary mode, since Windows text mode turns LF into CRLF. jr writes a
+  recommended =.gitattributes= into =~/.jr= when it creates the store (see
+  [[*Sync: the user's job, with a documented recipe]]).
+- UTF-8 console output on Windows; =std::filesystem= wide paths; locating
+  the editor.
+- Atomic writes for everything, index included: write a temp file, rename into
+  place. On Windows an ordinary rename fails while any process has the target
+  open. jr uses the POSIX-semantics rename (Windows 10 1607 or later, NTFS),
+  which succeeds while the target is open with delete sharing — as jr's own
+  readers open it — and falls back to an ordinary rename. Either way it
+  retries briefly, since Microsoft Defender or the search indexer may hold the
+  file without delete sharing. Concurrent creates are already safe (unique
+  filenames).
+
+** Sync: the user's job, with a documented recipe
+- jr is local-first and stays git-free: no sync verb (the verb list is at its
+  ceiling), never runs git in the store. Syncing between machines is a goal,
+  made viable by git, but it lives outside jr.
+- The README documents a recipe: =~/.jr= as a private git repo, kept in sync by
+  a cron job or a hook (e.g. commit and pull/push on a schedule or at session
+  end).
+- The shipped =.gitattributes= makes merges mostly painless:
+  #+begin_example
+  * text eol=lf
+  items/*.org merge=union
+  #+end_example
+  The most common concurrent change — two machines commenting on the same
+  item — appends at the end of the file, which conflicts every time under a
+  normal merge. Union merge keeps both sides. Its risk is duplicated lines
+  (e.g. two =:SUMMARY:= values when both sides edited it); =jr check= reports
+  duplicate properties, and validation covers what else a merge can produce.
+- Union merge never reports a conflict, so =jr check= is where merge damage
+  shows up, and it spells out the fix for each case. The worst one: both
+  machines changed the status (one marked it DONE, the other DROPPED),
+  leaving two heading lines (=* DONE X= then =* DROPPED X=). Org now sees two
+  entries. =jr check= names both lines with their line numbers and says to
+  delete the one that's wrong; the item stays loaded from the first heading
+  until then.
+
+** Timestamps: local time, no timezone
+- Org timestamps carry no zone. Accepted: the main use is "we recorded this about
+  two weeks ago", which survives being off by a timezone.
+
+* Layout of the store
+
+#+begin_example
+~/.jr/                 (override with JR_DIR)
+├── items/
+│   └── A48K7QZ2.org   one file per item
+├── projects.org       registry: project names ↔ root-commit fingerprints;
+│                      starts with #+JR_FORMAT: 1
+├── .cache/            gitignored, per machine: index, path cache, seen-sets,
+│                      hook state, write lock
+├── .gitignore         ignores .cache/
+└── .gitattributes     eol=lf; merge=union for items/*.org
+#+end_example
+
+- *Created on first use:* the first jr command that needs the store creates
+  =items/=, =projects.org=, =.gitignore= and =.gitattributes=, taking the
+  write lock to do so even when the command is a read. After that,
+  =.gitignore= and =.gitattributes= are the user's to edit; jr never rewrites
+  them.
+- *Format number:* =#+JR_FORMAT: 1= at the top of =projects.org=, written when
+  the store is created. No migrations are written during development; the
+  number exists so later ones are possible.
+
+Turning =~/.jr= into a (private) git repo is optional and the user's business;
+the README gives a recommended recipe. jr does not need git except to read a
+repo's root commit.
+
+* Item file format
+
+#+begin_src org
+#+TODO: TODO | DONE DROPPED
+,* TODO [#B] Save the auth conversation
+SCHEDULED: <2026-12-22 Tue> DEADLINE: <2027-01-05 Tue>
+:PROPERTIES:
+:JR_ID:    A48K7QZ2
+:CREATED:  [2026-12-19 Sat 17:40]
+:SUMMARY:  Capture the token-refresh decision before it's lost
+:NEEDS:    B7QM2D9X C2D4PP1A
+:PROJECT:  webapp
+:FILES:    src/auth/ infra:auth/
+:END:
+Free-form description. See #C2D4PP1A for the earlier attempt.
+Lines that would start with stars and a space at column 0 are
+written with one leading space, so they aren't read as headings.
+
+,** Plan
+- [ ] the user's own subheadings are part of the description
+
+,** Comments
+,*** [2026-12-20 Sun 09:12] claude
+A comment.
+#+end_src
+
+- Required: title. Everything else optional or generated (=JR_ID=, =CREATED=).
+- Priority =[#A]=–=[#C]= maps to =-p 1..3=.
+- =:JR_ID:= rather than =:ID:= so org-id / org-roam never mistake these for
+  their nodes.
+- A note has no keyword on the heading and carries =:KIND: note= (see
+  [[*Notes: an item with no status]]); a TODO carries no =:KIND:=.
+- When done: =DONE=, and =CLOSED: [timestamp]= joins the planning line.
+- Markdown written by agents is the main hazard. The domain is small and jr
+  controls what it writes; the cases to handle when the writer is built:
+  - column-0 stars followed by a space (=^\*+ =) would be headings — escaped
+    with a leading space, as above (a single star then reads as a list item,
+    several as plain text);
+  - a =# Heading= line is an org comment (hidden on export, dimmed in Emacs),
+    indented or not;
+  - lines starting =#+= (keywords and blocks), also when indented;
+  - a =:NAME:= line with a later =:END:= (a drawer);
+  - lines starting =|= (an org table) or =:= followed by a space or nothing
+    (fixed-width text), also when indented;
+  - a line of five or more dashes (a horizontal rule);
+  - =[fn:N]= at column 0 (a footnote definition).
+
+* Validation rules
+
+jr refuses a write that /introduces/ any of these; problems already in the store
+are reported as warnings but never block a write, so the fix can always be
+made (see [[file:architecture.org::*Validation compares before and after][architecture.org]]).
+=jr check= reports all of them with the fix spelled out.
+
+- Title present and non-empty.
+- =JR_ID= well-formed and equal to the filename; no duplicate IDs.
+- Status is none (note), TODO, DONE or DROPPED; priority is A–C. =:KIND:=, if
+  present, is =note=, and only on a heading with no keyword or =DROPPED=.
+- Dates and repeaters parse.
+- =:NEEDS:= entries exist; no self-dependency; no cycles (report the cycle path).
+- =:NEEDS:= never points from or to a note, and never to a repeating item.
+- =:FILES:=: bare paths only on items with exactly one project; no absolute
+  paths; a qualifying project name must be registered.
+- Mentions in text given to the CLI resolve to exactly one existing item.
+- Check-only warnings:
+  - an item that needs a dropped item;
+  - a DONE item B that still needs an open item A (fix: =jr dep B rm A=, or
+    reopen B);
+  - an unknown project name; an attached path that no longer exists;
+  - duplicate properties (e.g. after a union merge);
+  - short mentions not yet expanded;
+  - structural damage: a changed heading level; a second top-level heading
+    (e.g. two status headings after a union merge — both line numbers are
+    given, and the fix is to delete the wrong one); a broken drawer;
+  - a file that doesn't parse (with line number).
+- Cosmetic notes: deviation from the canonical shape; a note without
+  =:KIND: note=; a =Comments= subtree that isn't the item's last child.
+- Every finding has a *key*: its code plus its subject IDs in a fixed form
+  (a cycle rotated to start at its smallest ID; one finding per dangling
+  reference). Messages are for humans and never part of the key. Write-time
+  validation compares keys before and after, so a
+  finding whose wording changes (=A → B → A= reported as =B → A → B=, or "3
+  dangling refs" becoming "2") isn't mistaken for a new problem.
+
+* CLI surface
+
+#+begin_example
+jr                                  overview: counts + top of =ready= in this repo
+jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
+             [--needs ID]... [--file PATH]... [--proj NAME]... [--global]
+             [--note]
+                                    PATH: repo-relative, NAME:path, or ~/path
+jr edit ID [same flags]             no flags + terminal → $EDITOR, visudo-style
+jr done ID | jr drop ID | jr reopen ID
+jr dep ID needs ID | jr dep ID rm ID
+jr ls [--local|--proj NAME|--proj all] [--open|--notes|--done|--dropped|--all]
+      [-p N] [-n N]                 default: open TODOs + notes
+jr ready [--local|--proj NAME|--proj all] [--due] [-n N]
+                                    open, unblocked, not scheduled after today;
+                                    sorted by priority, deadline, created
+jr find TEXT [--local|--proj NAME|--proj all] [-n N]
+                                    full text: title, summary, description,
+                                    comments
+jr show ID                          org file + blocked-by / blocks / mentioned-in
+jr about PATH [--once KEY]          open items attached to PATH or a parent dir
+jr comment ID [TEXT | -d -]
+jr check [--leaks [FILE|-]]         validate the store, or scan text for item IDs
+jr project rename OLD NEW
+jr help
+#+end_example
+
+Not in =jr help=: =jumpring hook HARNESS=, called only by a harness's hooks (see
+[[*Integrations]]); =jr help= ends with one line pointing to the README for
+harness integration.
+
+- =-d -= (and comment text from stdin) exists because multi-paragraph quoting in
+  PowerShell is miserable; agents pipe text in.
+- Inside a repo the project defaults to that repo; outside, to global.
+  =--global= is shorthand for =--proj none= (no project).
+- =ls= filters: =--open= shows open TODOs only (no notes); =--notes= notes
+  only; =--done=, =--dropped= and =--all= as named. =-p N= keeps only
+  priority N.
+- Scope for =ls=, =ready=, =find=: by default the current repo + global items
+  (outside a repo: global only). =--proj NAME= looks at another project (plus
+  global); =--proj all= looks at everything — most useful for =find=, since you
+  may have forgotten which project something belonged to. Reuses =add='s flag.
+- On =edit=, list-valued flags (=--needs=, =--file=, =--proj=) replace the whole
+  list; =none= clears it, as with dates. Adding or removing a single dependency
+  is =jr dep=.
+- DATE is ISO =YYYY-MM-DD= or relative =+N= with a unit =d=, =w=, =m=, =y=
+  (=+3d=, =+2w=), resolved against today at write time and stored as an org
+  timestamp. =none= clears a date on =edit=.
+
+* Agent ergonomics
+
+- =jr add= prints only the new handle on stdout, without the =#= (=A48=), so
+  it can be quoted straight away ("saved as #A48") or passed to the next
+  command without a shell eating it.
+- *Never prompt without a terminal.* =jr edit ID= with no flags and no TTY is an
+  error, not a hung agent waiting on an editor.
+- *Duplicate hint on add:* list the closest existing open items (by the index's
+  text search) on stderr, so an agent with no memory of last session doesn't
+  file the same thing twice.
+  - Measure: IDF-weighted word overlap. Lowercase the new title + summary, split
+    on non-alphanumerics, drop very short words and a small stopword list. Score
+    each open item in scope (this project + global) by the sum of IDF weights of
+    shared words — rare words like "defender" count far more than "fix". Show
+    the top 3 above a threshold. The index already holds the words for =find=,
+    so document frequencies are nearly free.
+  - Rejected: embeddings (a model dependency, and slow); edit distance on titles
+    (misses rewordings).
+- *Bare =jr= as session start:* one command for "where are we in this repo".
+  For agents it ends with the privacy reminder (see
+  [[*Privacy: items never appear in public content]]).
+- *Default list limits* (=-n=, e.g. 20) so a big backlog can't flood a context
+  window.
+- Errors name the fix ("cycle A48 → B7Q → A48; jr dep B7Q rm A48") and use stable
+  exit codes, with "ID not found" and "ID ambiguous" kept apart so an agent
+  knows whether to re-check the ID or pick from the listed matches.
+- =JR_AUTHOR= environment variable (e.g. =alice=, =claude=), when set, is stamped
+  on new items (=:AUTHOR:=) and comments, so a reader can tell a decision from a
+  guess. Unset = no stamp.
+
+* Integrations
+
+jr never calls a harness; harnesses call jr, if the user chooses to wire them
+up. Claude Code's hooks are the main target; other harnesses get support as
+needed (see [[*Other harnesses]]). Facts about each harness come from its
+documentation and are confirmed against it when that harness's recipes are
+built.
+
+** =jumpring hook HARNESS=: one adapter for every event
+- Claude Code sends each hook a JSON object on stdin and reads JSON (or plain
+  text) back. Parsing that in shell would need =jq= on every user's machine,
+  and a bash and a PowerShell copy of each script. Instead jr speaks the
+  protocol itself: =jumpring hook claude= reads the event JSON, dispatches on
+  its =hook_event_name=, calls the same functions the ordinary verbs use, and
+  writes the response JSON.
+- *The harness is named, never guessed.* Each harness's hook settings pass
+  its name (=claude=, later =codex=, =gemini=, …). Payloads from different
+  harnesses can look nearly identical while expecting different responses,
+  so sniffing the shape would risk a malformed answer. The argument is
+  required from the start, so adding a harness never changes an existing
+  user's settings.
+- *Translators around one core.* jr's hook logic (overview, =about=, leak
+  check, handoff) is written once, against jr's own events: /session start/
+  (with an "after compaction" flag), /after read or edit/ (a path), /before
+  write/ (text), /before shell command/ (a command), /subagent start/, /turn
+  end/. A translator per harness maps its event names and fields to those,
+  and jr's answer back to its response format. An answer is one of:
+  /nothing/, /add context/ (text), /deny/ (with a reason the agent sees), or
+  /continue/ (an instruction that keeps the agent working instead of
+  stopping). Adding a harness means adding one translator.
+- *jr's own format* (=jumpring hook jr=): a small JSON shape that is exactly
+  jr's events and answers, defined in architecture.org and documented in the
+  README. A harness with no translator can be
+  supported by a shim that speaks it (e.g. a plugin for a harness whose hooks
+  are in-process code rather than commands), without changing jr.
+- Every jr entry in a harness's hook settings is the same command, so adding
+  an event never adds a verb.
+- It adds no user-facing behavior: the handlers reuse the ordinary verbs'
+  functions, plus a few hook-only steps (resetting a seen-set after
+  compaction, remembering whether the handoff was asked for). That small
+  state lives in =.cache/hooks/=. The translators are the only part of jr
+  that knows any harness's protocol.
+- *Fails open.* If the input can't be read or anything goes wrong, it prints
+  the reason on stderr and answers /nothing/: a broken jr must never block
+  the user's work.
+- *Distribution:* a Claude Code plugin in the jumpring repo bundles the hook
+  settings. The repo also carries a plugin marketplace file, so setup is:
+  install the binary, then =/plugin marketplace add= the repo and
+  =/plugin install= the plugin. The README also gives the raw settings for
+  wiring it by hand. jr never edits harness settings itself.
+- What jr never does, the plugin does: the sync steps below run git in
+  =~/.jr=, so they are plain shell commands in the plugin's hook settings,
+  not part of =jumpring hook=.
+
+** Other harnesses
+v1 ships the =claude= translator and jr's own format (=jr=); translators
+for other harnesses are added when someone uses them. Notes from a first
+survey, each confirmed when its translator is built:
+- *Codex:* command hooks configured in =hooks.json=, JSON on stdin, events
+  and fields close to Claude Code's (=PreToolUse=, =PostToolUse=, =Stop=,
+  =SubagentStart=, compaction events, =session_id=, =hook_event_name=,
+  =stop_hook_active=). Two differences: file edits arrive as =apply_patch=
+  patch text (there is no separate read or write tool), so the translator
+  must parse patches for paths and added text; and =agent_id= is only on
+  subagent start/stop, not on tool hooks, so per-subagent =--once= keys don't
+  carry over. Still likely the first to add.
+- *Gemini CLI:* command hooks in =settings.json=, JSON on stdin and stdout,
+  different event names (=BeforeTool=, =AfterTool=, =SessionStart=, which
+  also fires on =/clear= and resume). A hook must print only JSON on stdout.
+  Since June 2026 it has been replaced by Antigravity CLI for unpaid users,
+  which may matter before investing in a translator.
+- *Goose:* lifecycle hooks following the Open Plugins hooks specification
+  (=hooks/hooks.json=); not yet compared with Claude Code's format.
+- *OpenCode:* no command hooks; plugins are in-process JavaScript/TypeScript.
+  Its plugin API is changing (v1 had =tool.execute.before= and session
+  events; v2 has =Plugin.define= and =ctx.tool.hook=). Support would be a
+  small plugin calling =jumpring hook jr=. Reported gap: its before-tool
+  hook doesn't see subagents' tool calls.
+- Harnesses without hooks don't get hook integration; the CLI still works
+  there like anywhere else.
+
+** v1 recipes
+- *SessionStart → overview.* The bare =jumpring= output joins the agent's
+  context, so every session opens knowing the counts and the top of =ready=
+  here. With source =compact=, the seen-set is cleared first: nothing shown
+  before compaction is assumed to have survived.
+- *PostToolUse on Read/Edit → =about=* for =tool_input.file_path=, with
+  =--once= keyed by =session_id=, plus =agent_id= inside a subagent. Returned
+  as =additionalContext=.
+- *SubagentStart → overview,* returned as =additionalContext=, so a subagent
+  starts with it too. Tool hooks also fire inside subagents, with =agent_id=
+  set; their added context is documented as going next to the tool result,
+  which implies the subagent sees it (confirmed by a test when built).
+- *PreToolUse on Edit, Write and NotebookEdit, and on Bash or PowerShell
+  running =git commit= → leak check* of =new_string= / =content= / the commit
+  message, within the scope in
+  [[*Privacy: items never appear in public content]]. On a finding it denies
+  the call with the finding as =permissionDecisionReason=, which the agent
+  sees and acts on. A commit message is only visible in the command for =-m=
+  or a heredoc; =-F= and editor commits fall to the git hook.
+- *Stop → handoff comment.* Stop fires for the main agent at the end of every
+  turn, when control returns to the user (not on an interrupt; an API error
+  fires =StopFailure= instead). Starting rule, to be tuned: ask only when the
+  session edited files since it last asked, and respect =stop_hook_active= to
+  avoid a loop. The answer is either /continue/ with "leave a comment on the
+  item you worked on: what was done, what's next", or, more gently, /add
+  context/ with the same text. See [[*Open questions]].
+- *Sync, in the plugin's shell commands:* SessionEnd (on =/exit=, =/clear=, a
+  session switch) can only run a command, and all SessionEnd hooks share a
+  1.5 s budget that a plugin's own timeouts can't raise. So it only commits
+  =~/.jr= locally; the pull and push happen at the next SessionStart.
+- *git pre-commit / commit-msg → =jumpring check --leaks=* on added lines and
+  the message, as the backstop for human-written text. Opt-in per repo.
+
+** Later
+- *Items attached to commands.* Footguns often live in commands, not files
+  (with the dotfile manager chezmoi: "never run =chezmoi apply= before
+  =chezmoi re-add="). A PreToolUse hook on
+  Bash could surface them before the command runs. Needs a way to attach an
+  item to a command pattern (e.g. a =:COMMANDS:= property); the first
+  use case for v2.
+- *UserPromptSubmit → =find= on the prompt.* Relevant notes appear when the
+  user mentions something, before any file is touched. High risk of noise,
+  which defeats the purpose: needs experiments with the relevance threshold
+  (reusing the duplicate hint's IDF scoring) before it's recommended.
+- *Status line* showing "3 ready · 2 notes here" (it receives =cwd= and
+  refreshes after each message; the index makes it cheap).
+- *CwdChanged → bare =jumpring=* when the agent moves into another repo.
+- *Emacs:* =find-file-hook= running =jumpring about= into a side buffer.
+
+* Testing
+
+- doctest, vendored as a single header (=third_party/doctest/doctest.h=, with its
+  MIT license file): =CHECK(a == b)= prints both sides on failure, =SUBCASE=
+  blocks cover fixture/parametrize-style needs, and it compiles fast.
+- Two layers — unit tests for the pure core, and in-process CLI tests that
+  never spawn processes or touch a real =~/.jr=. Details in
+  [[file:architecture.org::*Testing][architecture.org]].
+
+* Naming and installation
+
+- Name: *jumpring*. In chainmaille, a jump ring is the small ring that joins
+  pieces into something larger — as =:NEEDS:= links and mentions join items.
+- *Spelling:* anything someone might type or search for is lowercase
+  =jumpring= — the binary, paths, code, these docs, the README's prose. The
+  capitalized =JumpRing= is only a wordmark: a logo, a docs-site header, a
+  banner or social card. Nobody should be led to type =JumpRing= as a command
+  or search for a repo by that name.
+- Binary: =jumpring=. The short name (default =jr=) is shipped as a link, not a
+  shell alias, because aliases don't exist in the non-interactive shells agents
+  and scripts use: symlink on Linux; hardlink or copy on Windows (symlinks need
+  developer mode or admin rights).
+- *The short name is a choice.* Two-letter names always collide somewhere
+  (=jr= is also a Kafka mock-data generator and a Jira tool), so it's an
+  install-time variable:
+  #+begin_example
+  make install                # jumpring + jr
+  make install SHORT=jt       # jumpring + jt
+  make uninstall              # removes jumpring + jr
+  make uninstall SHORT=jt     # removes jumpring + jt
+  #+end_example
+  Changing the short name means uninstalling the old link with its =SHORT=
+  value; otherwise it stays behind.
+- A Windows hardlink or copy goes stale when the binary is replaced by a new
+  file (the link keeps the old one), so =make install= always recreates the
+  short link alongside the binary.
+- *Release binaries:* the README also gives a recipe for people who download a
+  CI-built release instead of building: put =jumpring= on PATH, and optionally
+  link or copy it under a short name (a copy is fine here — a downloaded binary
+  isn't rebuilt in place).
+- *Scripts call the full name.* Hooks, the sync recipe and anything else
+  documented call =jumpring=, never the short name, so they work on a machine
+  with a different =SHORT=. This document uses =jr= for brevity.
+
+* Publishing
+
+- MIT license. Public repo for the tool; =~/.jr= data is never in it.
+- CI on GitHub Actions for Windows and Linux.
+- Once jr works, its own backlog moves into jr items; this document stays the
+  description of the current design, and ADRs record how it changed.
+
+* Open questions
+
+- How each Markdown hazard is written (see [[*Item file format]]) — decide when
+  the writer is built.
+- The Stop handoff's exact trigger (see [[*v1 recipes]]): when a turn has
+  done enough work to deserve a handoff, without nagging every turn. The
+  alternative is no Stop hook and a user-run =/handoff= command. Decide when
+  the hook is built, by trying it.
+
+* Later (not v1)
+
+- Optional embedding-based duplicate detection, behind a config switch, with
+  cached embeddings. v1 stays with IDF word overlap for speed.
+- Integrations beyond v1: see [[*Later]] under Integrations.
+- =--json= output for list commands, when something needs it (see
+  [[*Output: TOON for lists, org for single items; JSON only for hooks]]).

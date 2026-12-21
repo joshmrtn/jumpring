@@ -1,0 +1,27 @@
+#+title: NNNN. Short decision title
+#+date: YYYY-MM-DD
+
+# Copy to NNNN-short-title.org with the next free number. Keep it short: an
+# ADR is read when someone asks "why is it like this?", not at session start.
+
+* Status
+
+Proposed | Accepted | Superseded by [[file:NNNN-short-title.org][NNNN]]
+
+* Context
+
+What forces the decision: the problem, the constraints, what's true now.
+Facts, not the answer.
+
+* Decision
+
+What we're doing, stated plainly ("jr will …").
+
+* Alternatives
+
+What else was considered, and why it lost — one line each.
+
+* Consequences
+
+What becomes easier, what becomes harder, what to watch. Which parts of
+design.org / architecture.org change as a result.
