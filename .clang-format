@@ -1,0 +1,5 @@
+# Keys must also work with clang-format 14 (Ubuntu 22.04 CI).
+BasedOnStyle: LLVM
+Standard: c++20
+PointerAlignment: Left
+DerivePointerAlignment: false
