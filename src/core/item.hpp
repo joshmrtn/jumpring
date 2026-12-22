@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/file_path.hpp"
 #include "core/id.hpp"
 #include "core/timestamp.hpp"
 
@@ -13,21 +14,6 @@ namespace jumpring {
 enum class Status { none, todo, done, dropped };
 
 enum class Kind { todo, note };
-
-// One entry of :FILES:, a file or directory.
-struct FilePath {
-  enum class Kind {
-    repo_relative, // src/auth/: in the item's only project
-    project,       // infra:auth/: in the named project
-    home,          // ~/.config/git/
-  };
-
-  Kind kind = Kind::repo_relative;
-  std::string project = {}; // only for Kind::project
-  std::string path;         // without "infra:" or "~/"; empty for ~ itself
-
-  friend bool operator==(const FilePath&, const FilePath&) = default;
-};
 
 struct Comment {
   Timestamp time;

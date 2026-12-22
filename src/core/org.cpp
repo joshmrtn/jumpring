@@ -1,5 +1,8 @@
 #include "core/org.hpp"
 
+#include "core/file_path.hpp"
+#include "core/org_lines.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -9,31 +12,6 @@
 
 namespace jumpring {
 namespace {
-
-constexpr std::string_view blanks = " \t\r\n";
-
-// Each line keeps its newline, so joining lines gives back the exact text.
-std::vector<std::string_view> split_lines(std::string_view text) {
-  std::vector<std::string_view> lines;
-  while (!text.empty()) {
-    const std::size_t newline = text.find('\n');
-    const std::size_t size = newline == text.npos ? text.size() : newline + 1;
-    lines.push_back(text.substr(0, size));
-    text.remove_prefix(size);
-  }
-  return lines;
-}
-
-std::string_view trim_left(std::string_view text) {
-  text.remove_prefix(std::min(text.find_first_not_of(blanks), text.size()));
-  return text;
-}
-
-std::string_view trim(std::string_view text) {
-  text = trim_left(text);
-  // If nothing is left, npos + 1 wraps around to 0.
-  return text.substr(0, text.find_last_not_of(blanks) + 1);
-}
 
 // Removes the first word from `text` and returns it; empty at the end.
 std::string_view take_word(std::string_view& text) {
@@ -49,12 +27,6 @@ bool equal_ignoring_case(std::string_view a, std::string_view b) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
   };
   return std::ranges::equal(a, b, {}, lower, lower);
-}
-
-// The number of stars if the line is a heading, else 0.
-std::size_t heading_level(std::string_view line) {
-  const std::size_t stars = std::min(line.find_first_not_of('*'), line.size());
-  return line.substr(stars).starts_with(' ') ? stars : 0;
 }
 
 // A property with the line it's on, for messages.
@@ -344,57 +316,6 @@ void parse_second_planning(std::string_view line, std::size_t index,
   std::ranges::move(second.findings, std::back_inserter(parse.findings));
 }
 
-// Removes the first entry of :FILES: or :PROJECT: from `text` and returns it,
-// quotes included. An entry that starts with a quote may contain spaces;
-// without a closing quote it's all the rest.
-std::string_view take_entry(std::string_view& text) {
-  text = trim_left(text);
-  std::size_t end = 0;
-  if (text.starts_with('"')) {
-    end = std::min(text.find('"', 1), text.size());
-  }
-  end = std::min(text.find_first_of(blanks, end), text.size());
-  const std::string_view entry = text.substr(0, end);
-  text.remove_prefix(end);
-  return entry;
-}
-
-// The entry without the quotes around it. Nothing if it's empty or has a
-// quote anywhere else.
-std::optional<std::string_view> unquote(std::string_view entry) {
-  if (entry.size() >= 2 && entry.starts_with('"') && entry.ends_with('"')) {
-    entry = entry.substr(1, entry.size() - 2);
-  }
-  const bool valid = !entry.empty() && entry.find('"') == entry.npos;
-  return valid ? std::optional(entry) : std::nullopt;
-}
-
-// src/auth/, infra:auth/ or ~/.config/git/, or any of these in quotes.
-std::optional<FilePath> parse_file_path(std::string_view entry) {
-  const std::optional<std::string_view> unquoted = unquote(entry);
-  if (!unquoted) {
-    return std::nullopt;
-  }
-  const std::string_view text = *unquoted;
-  if (text == "~" || text.starts_with("~/") || text.starts_with("~\\")) {
-    return FilePath{.kind = FilePath::Kind::home,
-                    .path = std::string(text.substr(text == "~" ? 1 : 2))};
-  }
-  const std::size_t colon = text.find(':');
-  const std::string_view path =
-      colon == text.npos ? text : text.substr(colon + 1);
-  // C:/ would otherwise be a project named C with an absolute path.
-  if (colon == 0 || path.starts_with('/') || path.starts_with('\\')) {
-    return std::nullopt;
-  }
-  if (colon == text.npos) {
-    return FilePath{.path = std::string(path)};
-  }
-  return FilePath{.kind = FilePath::Kind::project,
-                  .project = std::string(text.substr(0, colon)),
-                  .path = std::string(path)};
-}
-
 void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
   Item& item = parse.item;
   // An empty value counts as absent.
@@ -459,7 +380,7 @@ void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
   if (auto files = take("FILES")) {
     while (!files->value.empty()) {
       const std::string_view entry = take_entry(files->value);
-      if (std::optional<FilePath> path = parse_file_path(entry)) {
+      if (std::optional<FilePath> path = FilePath::parse(entry)) {
         item.files.push_back(std::move(*path));
       } else {
         parse.bad_value(files->line, "FILES", entry,
