@@ -512,8 +512,152 @@ TEST_CASE("Without a top-level heading or a valid ID there is no item") {
   check("*bold* text\n", "no-heading");
   check("* TODO Title\n", "no-id");
   check("* TODO Title\n:PROPERTIES:\n:JR_ID: nope\n:END:\n", "bad-id");
-  check("* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n", "no-id");
+  check("** TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n", "no-heading");
   // Org only reads a drawer right below the heading or its planning line.
   check("* TODO Title\nText.\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n",
         "no-id");
+}
+
+// merged_status.org is what `git merge-file --union` makes of todo_full.org
+// when one side marks it DONE and the other DROPPED.
+TEST_CASE("Union merge: of two status headings, the first one counts") {
+  const ParsedItem parsed = parse_item(read_fixture("merged_status.org"));
+  REQUIRE(parsed.item.has_value());
+  check_same_as_todo_full(*parsed.item);
+  CHECK(parsed.item->status == Status::done);
+  CHECK(parsed.item->closed == Timestamp::parse("[2026-12-21 Mon 11:15]"));
+  REQUIRE(
+      keys(parsed) ==
+      std::vector<std::string>{
+          "second-heading A48K7QZ2 * DROPPED [#B] Save the auth conversation",
+          "second-planning A48K7QZ2 CLOSED: [2026-12-21 Mon 14:30] "
+          "SCHEDULED: <2026-12-22 Tue> DEADLINE: <2027-01-05 Tue>"});
+  // Both headings are named, so it's clear what to choose between.
+  CHECK(parsed.findings[0].message.starts_with("line 4: "));
+  CHECK(parsed.findings[0].message.find("line 2") != std::string::npos);
+}
+
+TEST_CASE("Union merge: a second planning line adds what the first lacks") {
+  const ParsedItem parsed =
+      parse_item("* TODO Title\nSCHEDULED: <2026-12-22 Tue>\n"
+                 "SCHEDULED: <2026-12-23 Wed> DEADLINE: <2027-01-05 Tue>\n"
+                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->scheduled == Timestamp::parse("<2026-12-22 Tue>"));
+  CHECK(parsed.item->deadline == Timestamp::parse("<2027-01-05 Tue>"));
+  CHECK(keys(parsed) ==
+        std::vector<std::string>{
+            "second-planning A48K7QZ2 SCHEDULED: <2026-12-23 Wed> "
+            "DEADLINE: <2027-01-05 Tue>"});
+}
+
+TEST_CASE("Union merge: two headings may share one planning line") {
+  const ParsedItem parsed =
+      parse_item("* TODO One\n* TODO Two\nSCHEDULED: <2026-12-22 Tue>\n"
+                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->title == "One");
+  CHECK(parsed.item->scheduled == Timestamp::parse("<2026-12-22 Tue>"));
+  CHECK(keys(parsed) ==
+        std::vector<std::string>{"second-heading A48K7QZ2 * TODO Two"});
+}
+
+TEST_CASE("Union merge: an open TODO doesn't get the other side's CLOSED") {
+  const std::string rest =
+      "* DONE Old\nCLOSED: [2026-12-21 Mon 11:15] "
+      "SCHEDULED: <2026-12-22 Tue>\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n";
+  for (const std::string first :
+       {"* TODO New\n", "* TODO New\nDEADLINE: <2027-01-05 Tue>\n"}) {
+    CAPTURE(first);
+    const ParsedItem parsed = parse_item(first + rest);
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->status == Status::todo);
+    CHECK_FALSE(parsed.item->closed.has_value());
+    CHECK(parsed.item->scheduled == Timestamp::parse("<2026-12-22 Tue>"));
+  }
+}
+
+TEST_CASE("A top-level heading in the description is kept and reported") {
+  const std::string text = "Before.\n* Plan\nAfter.\n";
+  const ParsedItem parsed = parse_item(item_text("* TODO Title") + text);
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->description == text);
+  REQUIRE(keys(parsed) ==
+          std::vector<std::string>{"second-heading A48K7QZ2 * Plan"});
+  CHECK(parsed.findings[0].message.starts_with("line 6: "));
+}
+
+TEST_CASE("A comment with two stars is still a comment") {
+  const ParsedItem parsed = parse_item(
+      item_text("* TODO Title") + "** Comments\n"
+                                  "** [2026-12-20 Sun 09:12] claude\nOne.\n"
+                                  "*** [2026-12-21 Mon 10:00]\nTwo.\n");
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->description.empty());
+  REQUIRE(parsed.item->comments.size() == 2);
+  CHECK(parsed.item->comments[0].author == "claude");
+  CHECK(parsed.item->comments[0].body == "One.\n");
+  CHECK(keys(parsed) ==
+        std::vector<std::string>{
+            "wrong-level A48K7QZ2 ** [2026-12-20 Sun 09:12] claude"});
+}
+
+TEST_CASE("A broken property drawer is read as far as possible") {
+  const std::string start = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string log = "- Note taken on [2026-12-21 Mon 08:30]\n";
+
+  SUBCASE("a line that isn't a property is skipped") {
+    const ParsedItem parsed =
+        parse_item(start + "Stray.\n:AUTHOR: alice\n:END:\nText.\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->author == "alice");
+    CHECK(parsed.item->description == "Text.\n");
+    REQUIRE(keys(parsed) ==
+            std::vector<std::string>{"bad-drawer-line A48K7QZ2 Stray."});
+    CHECK(parsed.findings[0].message.starts_with("line 4: "));
+  }
+  SUBCASE("without :END: it stops at the first other line") {
+    const ParsedItem parsed =
+        parse_item(start + ":AUTHOR: alice\nText.\n** Plan\n:END:\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->author == "alice");
+    CHECK(parsed.item->description == "Text.\n** Plan\n:END:\n");
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+  }
+  SUBCASE("an indented bullet is a stray line, not a heading") {
+    const ParsedItem parsed =
+        parse_item(start + "  * bullet\n:AUTHOR: alice\n:END:\nText.\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->author == "alice");
+    CHECK(parsed.item->description == "Text.\n");
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"bad-drawer-line A48K7QZ2 * bullet"});
+  }
+  SUBCASE("a later drawer's :END: isn't taken for the missing one") {
+    const std::string body = "Text.\n:NOTES:\nMore.\n:END:\n";
+    const ParsedItem parsed = parse_item(start + body);
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->description == body);
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+  }
+  SUBCASE("without :END: at the end of the file") {
+    const ParsedItem parsed = parse_item(start);
+    REQUIRE(parsed.item.has_value());
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+  }
+  SUBCASE("the logbook's :END: isn't taken for the missing one") {
+    const ParsedItem parsed =
+        parse_item(start + ":LOGBOOK:\n" + log + ":END:\nText.\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->logbook == log);
+    CHECK(parsed.item->description == "Text.\n");
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+  }
+}
+
+TEST_CASE("Without a top-level heading, a deeper one is pointed out") {
+  const ParsedItem parsed =
+      parse_item("\n** TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  REQUIRE(parsed.findings.size() == 1);
+  CHECK(parsed.findings[0].message.starts_with("line 2: "));
 }

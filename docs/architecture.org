@@ -129,6 +129,8 @@ Free functions:
 - =parse_item(text) → {optional<Item>, vector<Finding>}= — no item when the
   text has no top-level heading or no valid =JR_ID=; the findings say why. Any
   other value that can't be read is left out of the item and reported.
+  Structural damage (a second top-level heading, a broken property drawer) is
+  reported and read as far as possible.
 - =write_item(const Item&) → text= — minimal edit of =source= if present,
   canonical otherwise
 - =validate(const Snapshot&) → vector<Finding>=
