@@ -357,6 +357,85 @@ TEST_CASE("A drawer without :END: gets new properties below the others") {
         text + ":AUTHOR:   bob\n");
 }
 
+TEST_CASE("A new description replaces the whole old one") {
+  const std::string text = read_fixture("todo_full.org");
+  const std::size_t begin = text.find("Free-form");
+  const std::size_t end = text.find("** Comments");
+  REQUIRE(begin != text.npos);
+  REQUIRE(end != text.npos);
+  const auto with = [&](const std::string& description) {
+    return text.substr(0, begin) + description + text.substr(end);
+  };
+  const auto describe = [](const std::string& description) {
+    return [=](Item& item) { item.description = description; };
+  };
+  CHECK(update(text, describe("New.\n\n** Steps\n- one\n")) ==
+        with("New.\n\n** Steps\n- one\n"));
+  CHECK(update(text, describe("")) == with(""));
+  // And back in, above the comments.
+  CHECK(update(with(""), describe("New.\n")) == with("New.\n"));
+}
+
+TEST_CASE("A new description goes below the log entries") {
+  const std::string text = read_fixture("emacs_logbook.org");
+  const Change change = [](Item& item) { item.description = "New.\n"; };
+  CHECK(update(text, change) == replace(text, "- Two litres.\n", "New.\n"));
+}
+
+TEST_CASE("A first description goes below the property drawer") {
+  const Change change = [](Item& item) {
+    item.author = "bob";
+    item.description = "New.\n";
+  };
+  // It isn't indented like the drawer.
+  const std::string text = "* TODO Title\n  :PROPERTIES:\n  :JR_ID: A48K7QZ2\n";
+  const std::string expected = text + "  :AUTHOR:   bob\n  :END:\nNew.\n";
+  CHECK(update(text + "  :END:\n", change) == expected);
+  CHECK(update(text + "  :END:", change) == expected); // no final newline
+  // Without :END:, both go below the same line, the property first.
+  CHECK(update(text, change) == text + "  :AUTHOR:   bob\nNew.\n");
+}
+
+TEST_CASE("Description below the comments is replaced too") {
+  const std::string head = file("* TODO Title", "", "");
+  const std::string comments = "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                               "A comment.\n";
+  const Change change = [](Item& item) { item.description = "New.\n"; };
+  CHECK(update(head + comments + "** Plan\n- one\n", change) ==
+        replace(head, "Text.\n", "New.\n") + comments);
+}
+
+TEST_CASE("A description that holds a second item can't be replaced") {
+  // As a bad merge can leave behind. Replacing would delete the second item.
+  const std::string text = file("* TODO Title", "", "") +
+                           "* TODO Other\n:PROPERTIES:\n"
+                           ":JR_ID:    B7QM2D9X\n:END:\nOther text.\n";
+  Item item = parse(text);
+  item.description = "New.\n";
+  CHECK(update_item(text, item) == std::nullopt);
+  item.description.clear();
+  CHECK(update_item(text, item) == std::nullopt);
+  // The rest of the item can still change.
+  CHECK(update(text, [](Item& changed) { changed.title = "New"; }) ==
+        replace(text, "* TODO Title", "* TODO New"));
+}
+
+TEST_CASE("A new description gets the file's line endings") {
+  const auto describe = [](const std::string& text,
+                           const std::string& description) {
+    Item item = parse(text);
+    item.description = description;
+    return update_item(text, item);
+  };
+  const std::string crlf = "* TODO Title\r\n:PROPERTIES:\r\n"
+                           ":JR_ID: A48K7QZ2\r\n:END:\r\n";
+  const std::string comments = "** Comments\r\n";
+  CHECK(describe(crlf + "Old.\r\n" + comments, "One.\nTwo.\r\nThree.") ==
+        crlf + "One.\r\nTwo.\r\nThree.\r\n" + comments);
+  const std::string lf = file("* TODO Title", "", "");
+  CHECK(describe(lf, "One.\r\nTwo.") == replace(lf, "Text.\n", "One.\nTwo.\n"));
+}
+
 TEST_CASE("Only a file with the same item can be updated") {
   const Item item = parse(read_fixture("todo_full.org"));
   CHECK(update_item("no item\n", item) == std::nullopt);

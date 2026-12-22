@@ -443,6 +443,26 @@ void update_properties(const Item& old, const Item& item, Update& update) {
   }
 }
 
+// Call this after update_properties(): in a drawer without :END:, a new
+// property goes below the same line, and must come first.
+void update_description(const ParsedItem& old, const Item& item,
+                        Update& update) {
+  if (!old.item || item.description == old.item->description) {
+    return;
+  }
+  for (const std::size_t i : old.description_lines) {
+    update.lines[i].clear();
+  }
+  // There's always a line above: the item has at least a heading.
+  std::string& added = update.added[old.body - 1];
+  for (std::string_view line : split_lines(item.description)) {
+    if (line.ends_with('\n')) {
+      line.remove_suffix(line.ends_with("\r\n") ? 2 : 1);
+    }
+    added += std::string(line) + update.newline;
+  }
+}
+
 } // namespace
 
 std::string write_item(const Item& item) {
@@ -467,10 +487,19 @@ std::string write_item(const Item& item) {
 
 std::optional<std::string> update_item(std::string_view text,
                                        const Item& item) {
-  const std::optional<Item> old = parse_item(text).item;
+  const ParsedItem parsed = parse_item(text);
+  const std::optional<Item>& old = parsed.item;
   const std::vector<std::string_view> old_lines = split_lines(text);
   const std::optional<Head> head = find_head(old_lines);
   if (!old || !head || old->id != item.id) {
+    return std::nullopt;
+  }
+  // The lines from a second top-level heading on are probably another item,
+  // which replacing the description would delete.
+  if (item.description != old->description &&
+      std::ranges::any_of(parsed.description_lines, [&](std::size_t i) {
+        return heading_level(old_lines[i]) == 1;
+      })) {
     return std::nullopt;
   }
   const std::string_view heading = old_lines[head->heading];
@@ -484,6 +513,7 @@ std::optional<std::string> update_item(std::string_view text,
   update_heading(*old, item, update);
   update_planning(*old, item, update);
   update_properties(*old, item, update);
+  update_description(parsed, item, update);
   return update.text();
 }
 
