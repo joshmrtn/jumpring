@@ -31,4 +31,15 @@ ParsedItem parse_item(std::string_view text);
 // saving a new file, check that parse_item() returns the same item.
 std::string write_item(const Item& item);
 
+// `text`, an existing item file, changed to hold the values of `item`. Only
+// the lines of values that differ are replaced, inserted or removed. A list
+// entry that can't be read stays when its list changes. Nothing if `text`
+// doesn't read as an item with the same ID.
+//
+// Covers the heading, the planning line and jr's own properties. Changes to
+// the rest of the item (tags, other properties, logbook, description,
+// comments) are not written. As with write_item(), check before saving that
+// the result reads back as `item`.
+std::optional<std::string> update_item(std::string_view text, const Item& item);
+
 } // namespace jumpring

@@ -1,0 +1,364 @@
+#include "core/org.hpp"
+
+#include "doctest/doctest.h"
+#include "fixture.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using jumpring::FilePath;
+using jumpring::Id;
+using jumpring::Item;
+using jumpring::Kind;
+using jumpring::parse_item;
+using jumpring::Status;
+using jumpring::Timestamp;
+using jumpring::update_item;
+
+namespace {
+
+Item parse(const std::string& text) {
+  CAPTURE(text);
+  std::optional<Item> item = parse_item(text).item;
+  REQUIRE(item.has_value());
+  return *item;
+}
+
+Id id(std::string_view text) {
+  const std::optional<Id> result = Id::parse(text);
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+using Change = std::function<void(Item&)>;
+
+// `text` after `change`. Also checks that it reads back as the changed item.
+std::string update(const std::string& text, const Change& change) {
+  Item item = parse(text);
+  change(item);
+  const std::optional<std::string> result = update_item(text, item);
+  REQUIRE(result.has_value());
+  CAPTURE(*result);
+  CHECK(parse(*result) == item);
+  return *result;
+}
+
+// `text` with its only `from` replaced.
+std::string replace(std::string text, std::string_view from,
+                    std::string_view to) {
+  const std::size_t at = text.find(from);
+  REQUIRE(at != text.npos);
+  REQUIRE(text.find(from, at + 1) == text.npos);
+  return text.replace(at, from.size(), to);
+}
+
+std::vector<std::string> fixture_names() {
+  std::vector<std::string> names;
+  for (const auto& entry :
+       std::filesystem::directory_iterator("tests/fixtures")) {
+    if (entry.path().extension() == ".org") {
+      names.push_back(entry.path().filename().string());
+    }
+  }
+  REQUIRE(!names.empty());
+  return names;
+}
+
+// A file with these lines between the heading's line and the description.
+std::string file(const std::string& heading, const std::string& planning,
+                 const std::string& properties) {
+  return heading + '\n' + planning + ":PROPERTIES:\n:JR_ID:    A48K7QZ2\n" +
+         properties + ":END:\nText.\n";
+}
+
+} // namespace
+
+TEST_CASE("Any fixture is written back byte for byte when nothing changed") {
+  for (const std::string& name : fixture_names()) {
+    CAPTURE(name);
+    const std::string text = read_fixture(name);
+    CHECK(update(text, [](Item&) {}) == text);
+  }
+}
+
+TEST_CASE("One changed field changes one line, in any fixture") {
+  const std::optional<Timestamp> time =
+      Timestamp::parse("[2026-12-24 Thu 10:00]");
+  const std::optional<Timestamp> date = Timestamp::parse("<2026-12-24 Thu>");
+  const std::vector<Change> changes{
+      [](Item& item) { item.title = "New title"; },
+      [](Item& item) { item.priority = 1; },
+      [&](Item& item) { item.scheduled = date; },
+      [&](Item& item) { item.deadline = date; },
+      [&](Item& item) { item.created = time; },
+      [&](Item& item) { item.last_repeat = time; },
+      [](Item& item) { item.author = "bob"; },
+      [](Item& item) { item.summary = "New summary"; },
+      [](Item& item) { item.needs.push_back(id("D4E5F6G7")); },
+      [](Item& item) { item.projects.emplace_back("my proj"); },
+      [](Item& item) { item.files.push_back({.path = "docs/"}); }};
+  const auto count_lines = [](const std::string& text) {
+    return std::ranges::count(text, '\n');
+  };
+  for (const std::string& name : fixture_names()) {
+    CAPTURE(name);
+    const std::string before = read_fixture(name);
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+      CAPTURE(i);
+      const std::string after = update(before, changes[i]);
+      // What's the same at the start and end leaves out only one line.
+      const auto from_start = std::ranges::mismatch(before, after).in1;
+      const auto from_end = std::ranges::mismatch(before | std::views::reverse,
+                                                  after | std::views::reverse)
+                                .in1.base();
+      CHECK(after != before);
+      CHECK((from_end <= from_start ||
+             std::count(from_start, from_end, '\n') == 0));
+      const auto added = count_lines(after) - count_lines(before);
+      CHECK((added == 0 || added == 1));
+    }
+  }
+}
+
+TEST_CASE("Marking an item done changes the heading and planning line") {
+  const Change done = [](Item& item) {
+    item.status = Status::done;
+    item.closed = Timestamp::parse("[2026-12-21 Mon 11:15]");
+  };
+  const std::string planned = read_fixture("todo_full.org");
+  CHECK(update(planned, done) ==
+        replace(replace(planned, "* TODO", "* DONE"), "<2027-01-05 Tue>",
+                "<2027-01-05 Tue> CLOSED: [2026-12-21 Mon 11:15]"));
+  const std::string minimal = read_fixture("todo_minimal.org");
+  CHECK(update(minimal, done) ==
+        replace(minimal, "* TODO Buy milk\n",
+                "* DONE Buy milk\nCLOSED: [2026-12-21 Mon 11:15]\n"));
+}
+
+TEST_CASE("Reopening keeps the rest of the planning line, and the tags") {
+  const std::string text = read_fixture("emacs_done.org");
+  const Change reopen = [](Item& item) {
+    item.status = Status::todo;
+    item.closed.reset();
+  };
+  CHECK(update(text, reopen) == replace(replace(text, "* DONE", "* TODO"),
+                                        "CLOSED: [2026-12-21 Mon 11:15] ", ""));
+  // Nothing else on the line: the line goes too.
+  CHECK(update(file("* DONE Title", "CLOSED: [2026-12-21 Mon 11:15]\n", ""),
+               reopen) == file("* TODO Title", "", ""));
+}
+
+TEST_CASE("The parts of a heading change on their own") {
+  const auto heading = [](const std::string& line, const Change& change) {
+    const std::string text = update(file(line, "", ""), change);
+    return text.substr(0, text.find('\n'));
+  };
+  const Change drop_priority = [](Item& item) { item.priority.reset(); };
+  const Change retitle = [](Item& item) { item.title = "New"; };
+  CHECK(heading("* TODO [#B] Title   :a:", drop_priority) ==
+        "* TODO Title   :a:");
+  CHECK(heading("* TODO [#B] Title   :a:", retitle) == "* TODO [#B] New   :a:");
+  CHECK(heading("* Title", retitle) == "* New");
+  CHECK(heading("* :a:", retitle) == "* New :a:");
+  // A priority jr can't use stays until it's replaced.
+  CHECK(heading("* TODO [#D] Title", retitle) == "* TODO [#D] New");
+  CHECK(heading("* TODO [#D] Title", [](Item& item) { item.priority = 3; }) ==
+        "* TODO [#C] Title");
+}
+
+TEST_CASE("New lines follow the file's line endings and indentation") {
+  const Change change = [](Item& item) {
+    item.scheduled = Timestamp::parse("<2026-12-24 Thu>");
+    item.summary = "New";
+  };
+  const std::string crlf = "* TODO Title\r\n:PROPERTIES:\r\n"
+                           ":JR_ID:    A48K7QZ2\r\n:END:\r\n";
+  CHECK(update(crlf, change) ==
+        "* TODO Title\r\nSCHEDULED: <2026-12-24 Thu>\r\n:PROPERTIES:\r\n"
+        ":JR_ID:    A48K7QZ2\r\n:SUMMARY:  New\r\n:END:\r\n");
+  const std::string indented = "* TODO Title\n  :PROPERTIES:\n"
+                               "  :JR_ID:    A48K7QZ2\n  :END:\n";
+  CHECK(update(indented, change) ==
+        "* TODO Title\n  SCHEDULED: <2026-12-24 Thu>\n  :PROPERTIES:\n"
+        "  :JR_ID:    A48K7QZ2\n  :SUMMARY:  New\n  :END:\n");
+}
+
+TEST_CASE("A property without a value is removed") {
+  const std::string text = read_fixture("todo_full.org");
+  CHECK(update(text, [](Item& item) { item.author.reset(); }) ==
+        replace(text, ":AUTHOR:   alice\n", ""));
+  CHECK(update(text, [](Item& item) { item.needs.clear(); }) ==
+        replace(text, ":NEEDS:    B7QM2D9X C2D4PP1A\n", ""));
+}
+
+TEST_CASE("The last property can go while another is added") {
+  CHECK(update(file("* TODO Title", "", ":SUMMARY:  Old\n"), [](Item& item) {
+          item.author = "bob";
+          item.summary.reset();
+        }) == file("* TODO Title", "", ":AUTHOR:   bob\n"));
+}
+
+TEST_CASE("Clearing a repeated property doesn't bring back the second one") {
+  const Change clear = [](Item& item) { item.author.reset(); };
+  const Change set = [](Item& item) { item.author = "carol"; };
+  const std::string text =
+      file("* TODO Title", "", ":author:   alice\n:AUTHOR:   bob\n");
+  CHECK(update(text, clear) ==
+        file("* TODO Title", "", ":author:\n:AUTHOR:   bob\n"));
+  CHECK(update(text, set) ==
+        file("* TODO Title", "", ":author:   carol\n:AUTHOR:   bob\n"));
+  // The first one counts even if it's empty.
+  CHECK(update(file("* TODO Title", "", ":AUTHOR:\n:AUTHOR: bob\n"), set) ==
+        file("* TODO Title", "", ":AUTHOR:   carol\n:AUTHOR: bob\n"));
+}
+
+TEST_CASE("List entries change one by one") {
+  const auto properties = [](const std::string& line, const Change& change) {
+    const std::string text = update(file("* TODO Title", "", line), change);
+    const std::size_t begin = text.find("A48K7QZ2\n") + 9;
+    return text.substr(begin, text.find(":END:") - begin);
+  };
+  const Change need = [](Item& item) { item.needs.push_back(id("D4E5F6G7")); };
+  const Change need_nothing = [](Item& item) { item.needs.clear(); };
+  const Change add_file = [](Item& item) {
+    item.files.push_back({.path = "b c/"});
+  };
+  // Lowercase IDs and unneeded quotes are left as they are.
+  CHECK(properties(":NEEDS: b7qm2d9x\n", need) ==
+        ":NEEDS: b7qm2d9x D4E5F6G7\n");
+  CHECK(properties(":FILES: \"src/\"\n", add_file) ==
+        ":FILES: \"src/\" \"b c/\"\n");
+  // What can't be read stays, at the end: an open quote would swallow what
+  // follows it.
+  CHECK(properties(":NEEDS: oops B7QM2D9X\n", need) ==
+        ":NEEDS: B7QM2D9X D4E5F6G7 oops\n");
+  CHECK(properties(":NEEDS: oops B7QM2D9X\n", need_nothing) ==
+        ":NEEDS: oops\n");
+  CHECK(properties(":FILES: src/ \"My Docs\n", add_file) ==
+        ":FILES: src/ \"b c/\" \"My Docs\n");
+  // Any order can be written.
+  CHECK(properties(":PROJECT: a b c\n", [](Item& item) {
+          item.projects = {"c", "a"};
+        }) == ":PROJECT: c a\n");
+}
+
+TEST_CASE("A note keeps :KIND: when it gets a keyword") {
+  const Change drop = [](Item& item) { item.status = Status::dropped; };
+  CHECK(update(file("* Title", "", ""), drop) ==
+        file("* DROPPED Title", "", ":KIND:     note\n"));
+  CHECK(update(file("* Title", "", ":KIND: note\n"), drop) ==
+        file("* DROPPED Title", "", ":KIND: note\n"));
+  CHECK(update(file("* Title", "", ":KIND: note\n"), [](Item& item) {
+          item.status = Status::todo;
+          item.kind = Kind::todo;
+        }) == file("* TODO Title", "", ""));
+}
+
+TEST_CASE("A date changes where it was read from") {
+  const Change reschedule = [](Item& item) {
+    item.scheduled = Timestamp::parse("<2026-12-24 Thu>");
+  };
+  const Change unschedule = [](Item& item) { item.scheduled.reset(); };
+  const auto planning = [](const std::string& lines, const Change& change) {
+    const std::string text = update(file("* TODO Title", lines, ""), change);
+    const std::size_t begin = text.find('\n') + 1;
+    return text.substr(begin, text.find(":PROPERTIES:") - begin);
+  };
+  // The first that can be read counts, on either line.
+  CHECK(
+      planning("SCHEDULED: <oops> SCHEDULED: <2026-12-22 Tue>\n", reschedule) ==
+      "SCHEDULED: <oops> SCHEDULED: <2026-12-24 Thu>\n");
+  CHECK(planning("DEADLINE: <2027-01-05 Tue>\nSCHEDULED: <2026-12-22 Tue>\n",
+                 reschedule) ==
+        "DEADLINE: <2027-01-05 Tue>\nSCHEDULED: <2026-12-24 Thu>\n");
+  CHECK(planning("SCHEDULED: <oops>\n", reschedule) ==
+        "SCHEDULED: <2026-12-24 Thu>\n");
+  CHECK(planning("SCHEDULED: DEADLINE: <2027-01-05 Tue>\n", reschedule) ==
+        "SCHEDULED: <2026-12-24 Thu> DEADLINE: <2027-01-05 Tue>\n");
+  // Cleared, it's gone from both lines: the second fills in for the first.
+  CHECK(planning("SCHEDULED: <2026-12-22 Tue>\n"
+                 "SCHEDULED: <2026-12-23 Wed> DEADLINE: <2027-01-05 Tue>\n",
+                 unschedule) == "DEADLINE: <2027-01-05 Tue>\n");
+}
+
+TEST_CASE("Text after a date outlives a change to the date") {
+  const auto with = [](const std::string& planning) {
+    return file("* TODO Title", planning, "");
+  };
+  const Change reschedule = [](Item& item) {
+    item.scheduled = Timestamp::parse("<2026-12-24 Thu>");
+  };
+  const Change unschedule = [](Item& item) { item.scheduled.reset(); };
+  CHECK(update(with("SCHEDULED: <2026-12-22 Tue> call Bob\n"), reschedule) ==
+        with("SCHEDULED: <2026-12-24 Thu> call Bob\n"));
+  // The line must still start with a field, so the text moves to its end.
+  CHECK(update(with("SCHEDULED: <2026-12-22 Tue> call Bob "
+                    "DEADLINE: <2027-01-05 Tue>\n"),
+               unschedule) == with("DEADLINE: <2027-01-05 Tue> call Bob\n"));
+  CHECK(update(with("SCHEDULED: <2026-12-22 Tue> call Bob\n"), [](Item& item) {
+          item.scheduled.reset();
+          item.deadline = Timestamp::parse("<2027-01-05 Tue>");
+        }) == with("DEADLINE: <2027-01-05 Tue> call Bob\n"));
+  // After an empty field, it would be read as that field's value.
+  CHECK(update(with("DEADLINE: <2027-01-05 Tue> CLOSED: "
+                    "SCHEDULED: <2026-12-22 Tue> call Bob\n"),
+               unschedule) == with("DEADLINE: <2027-01-05 Tue> call Bob\n"));
+  // The end of a range is part of the date.
+  CHECK(update(with("SCHEDULED: <2026-12-22 Tue>--<2026-12-23 Wed> call Bob\n"),
+               reschedule) == with("SCHEDULED: <2026-12-24 Thu> call Bob\n"));
+  // So are all the words of a date that can't be read.
+  CHECK(update(with("SCHEDULED: next week\n"), reschedule) ==
+        with("SCHEDULED: <2026-12-24 Thu>\n"));
+}
+
+TEST_CASE("A stray line in the drawer doesn't get in the way") {
+  const Change set = [](Item& item) { item.author = "carol"; };
+  const Change clear = [](Item& item) { item.author.reset(); };
+  // Below it, an empty property would look like another drawer.
+  const std::string repeated = "* TODO Title\n:PROPERTIES:\nstray\n"
+                               ":AUTHOR: alice\n:AUTHOR: bob\n"
+                               ":JR_ID: A48K7QZ2\n:END:\n";
+  CHECK(update(repeated, clear) == "* TODO Title\n:PROPERTIES:\n:AUTHOR:\n"
+                                   "stray\n:AUTHOR: bob\n"
+                                   ":JR_ID: A48K7QZ2\n:END:\n");
+  // The drawer lost its :END:, and the description has one.
+  const std::string head = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string body = "Text.\n#+begin_example\n:END:\n#+end_example\n";
+  std::string expected = head;
+  expected += ":AUTHOR:   carol\n";
+  expected += body;
+  CHECK(update(head + body, set) == expected);
+}
+
+TEST_CASE("Of two status headings, the first one changes") {
+  const std::string text = read_fixture("merged_status.org");
+  CHECK(update(text, [](Item& item) { item.priority.reset(); }) ==
+        replace(text, "* DONE [#B]", "* DONE"));
+  // The second one's CLOSED must not take the place of the first one's.
+  const std::string reopened = update(text, [](Item& item) {
+    item.status = Status::todo;
+    item.closed.reset();
+  });
+  CHECK(reopened.find("CLOSED:") == reopened.npos);
+}
+
+TEST_CASE("A drawer without :END: gets new properties below the others") {
+  const Change change = [](Item& item) { item.author = "bob"; };
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  CHECK(update(text + "Text.\n", change) == text + ":AUTHOR:   bob\nText.\n");
+  CHECK(update("* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2", change) ==
+        text + ":AUTHOR:   bob\n");
+}
+
+TEST_CASE("Only a file with the same item can be updated") {
+  const Item item = parse(read_fixture("todo_full.org"));
+  CHECK(update_item("no item\n", item) == std::nullopt);
+  CHECK(update_item(read_fixture("note.org"), item) == std::nullopt);
+}
