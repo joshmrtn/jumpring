@@ -1,6 +1,7 @@
 #include "core/org.hpp"
 
 #include "core/file_path.hpp"
+#include "core/org_head.hpp"
 #include "core/org_lines.hpp"
 
 #include <algorithm>
@@ -12,101 +13,6 @@
 
 namespace jumpring {
 namespace {
-
-// Removes the first word from `text` and returns it; empty at the end.
-std::string_view take_word(std::string_view& text) {
-  text = trim_left(text);
-  const std::string_view word = text.substr(0, text.find_first_of(blanks));
-  text.remove_prefix(word.size());
-  return word;
-}
-
-// ASCII only, like org's own names for drawers and properties.
-bool equal_ignoring_case(std::string_view a, std::string_view b) {
-  const auto lower = [](char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-  };
-  return std::ranges::equal(a, b, {}, lower, lower);
-}
-
-// A property with the line it's on, for messages.
-struct PropertyLine {
-  std::string_view name;
-  std::string_view value;
-  std::size_t line = 0; // index into the file's lines
-};
-
-// :NAME: value. As in org, the name may be anything without blanks.
-std::optional<PropertyLine> parse_property(std::string_view line,
-                                           std::size_t index) {
-  const std::string_view name = take_word(line);
-  if (name.size() < 3 || !name.starts_with(':') || !name.ends_with(':')) {
-    return std::nullopt;
-  }
-  return PropertyLine{.name = name.substr(1, name.size() - 2),
-                      .value = trim(line),
-                      .line = index};
-}
-
-struct Drawer {
-  std::vector<PropertyLine> properties = {};
-  std::vector<std::size_t> bad_lines = {}; // the ones that aren't properties
-  bool closed = false;                     // whether it has an :END:
-  std::size_t end = 0;                     // the line after the drawer
-};
-
-// The line with the :END: of the property drawer that starts at line `begin`,
-// or nothing if a heading or another drawer comes first: a later :END: belongs
-// to that. A line with only :NAME: can be an empty property or start a drawer;
-// after a line that isn't a property, it's taken for a drawer.
-std::optional<std::size_t>
-find_drawer_close(const std::vector<std::string_view>& lines,
-                  std::size_t begin) {
-  bool only_properties = true;
-  for (std::size_t i = begin + 1; i < lines.size(); ++i) {
-    const std::string_view line = trim(lines[i]);
-    if (equal_ignoring_case(line, ":END:")) {
-      return i;
-    }
-    const std::optional<PropertyLine> property = parse_property(line, i);
-    if (heading_level(lines[i]) > 0 || equal_ignoring_case(line, ":LOGBOOK:") ||
-        (!only_properties && property && property->value.empty())) {
-      break;
-    }
-    only_properties = only_properties && property.has_value();
-  }
-  return std::nullopt;
-}
-
-// The property drawer that starts at line `begin`. Org ignores the whole
-// drawer if one line isn't a property or :END: is missing. Here the item
-// should stay loaded, so the other lines still count; without an :END:, the
-// drawer stops at the first line that isn't a property.
-std::optional<Drawer> parse_drawer(const std::vector<std::string_view>& lines,
-                                   std::size_t begin) {
-  if (begin >= lines.size() ||
-      !equal_ignoring_case(trim(lines[begin]), ":PROPERTIES:")) {
-    return std::nullopt;
-  }
-  const std::optional<std::size_t> close = find_drawer_close(lines, begin);
-  Drawer drawer{.closed = close.has_value()};
-  std::size_t i = begin + 1;
-  for (; i < close.value_or(lines.size()); ++i) {
-    // Only reachable without an :END:; it would pass for a property.
-    if (equal_ignoring_case(trim(lines[i]), ":LOGBOOK:")) {
-      break;
-    }
-    if (const auto property = parse_property(lines[i], i)) {
-      drawer.properties.push_back(*property);
-    } else if (drawer.closed) {
-      drawer.bad_lines.push_back(i);
-    } else {
-      break;
-    }
-  }
-  drawer.end = drawer.closed ? i + 1 : i;
-  return drawer;
-}
 
 // Removes the first property called `name` and returns it. What nobody takes
 // is left over as the item's other properties.
@@ -170,90 +76,35 @@ constexpr std::string_view active_fix = "write it like <2026-12-22 Tue>";
 constexpr std::string_view inactive_fix =
     "write it like [2026-12-22 Tue 09:00]";
 
-// As in org: ASCII letters and digits, _@#%, and the colons between tags. Org
-// also allows letters outside ASCII; here any such character counts as one.
-bool is_tag_char(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-         (c >= '0' && c <= '9') || static_cast<unsigned char>(c) >= 0x80 ||
-         std::string_view("_@#%:").find(c) != std::string_view::npos;
-}
-
-// Removes :tag:tag: from the end of `title` and returns the tags. They must
-// be a word of their own, so "Title:a:" has none.
-std::vector<std::string> take_tags(std::string_view& title) {
-  // If there is no blank, npos + 1 wraps around to 0: the whole title.
-  const std::size_t begin = title.find_last_of(blanks) + 1;
-  std::string_view word = title.substr(begin);
-  if (word.size() < 3 || !word.starts_with(':') || !word.ends_with(':') ||
-      !std::ranges::all_of(word, is_tag_char)) {
-    return {};
-  }
-  title = trim(title.substr(0, begin));
-
-  std::vector<std::string> tags;
-  while (!word.empty()) {
-    const std::size_t size = word.find(':'); // word ends with one
-    if (size > 0) {
-      tags.emplace_back(word.substr(0, size));
-    }
-    word.remove_prefix(size + 1);
-  }
-  return tags;
-}
-
 // * TODO [#B] Title :tag:tag:
 void parse_heading(std::string_view line, std::size_t index, Parse& parse) {
   Item& item = parse.item;
-  std::string_view rest = trim(line.substr(1)); // after the star
-
-  std::string_view after_word = rest;
-  const std::string_view keyword = take_word(after_word);
-  if (keyword == "TODO") {
+  const Heading heading = split_heading(line);
+  if (heading.keyword == "TODO") {
     item.status = Status::todo;
-  } else if (keyword == "DONE") {
+  } else if (heading.keyword == "DONE") {
     item.status = Status::done;
-  } else if (keyword == "DROPPED") {
+  } else if (heading.keyword == "DROPPED") {
     item.status = Status::dropped;
   }
-  if (item.status != Status::none) {
-    rest = trim_left(after_word);
-  }
-
-  // Org's priorities are [#A] to [#Z]. Anything else is part of the title.
-  if (rest.size() >= 4 && rest.starts_with("[#") && rest[3] == ']' &&
-      rest[2] >= 'A' && rest[2] <= 'Z') {
-    if (rest[2] <= 'C') {
-      item.priority = rest[2] - 'A' + 1;
+  if (!heading.priority.empty()) {
+    const char letter = heading.priority[2]; // [#B]
+    if (letter <= 'C') {
+      item.priority = letter - 'A' + 1;
     } else {
-      parse.bad_value(index, "priority", rest.substr(0, 4),
+      parse.bad_value(index, "priority", heading.priority,
                       "use [#A], [#B] or [#C]");
     }
-    rest = trim_left(rest.substr(4));
   }
-  item.tags = take_tags(rest);
-  item.title = rest;
-}
-
-// Where the next SCHEDULED:, DEADLINE: or CLOSED: starts, or the text's size.
-std::size_t find_planning_keyword(std::string_view text) {
-  return std::min({text.find("SCHEDULED:"), text.find("DEADLINE:"),
-                   text.find("CLOSED:"), text.size()});
-}
-
-bool is_planning_line(std::string_view line) {
-  line = trim(line);
-  return !line.empty() && find_planning_keyword(line) == 0;
-}
-
-// The value at the start of `text`: a timestamp up to its closing bracket, or
-// else one word. A timestamp that is never closed ends where the next begins.
-std::string_view planning_value(std::string_view text) {
-  if (!text.starts_with('<') && !text.starts_with('[')) {
-    return text.substr(0, text.find_first_of(blanks));
+  item.title = heading.title;
+  std::string_view tags = heading.tags;
+  while (!tags.empty()) {
+    const std::size_t size = tags.find(':'); // tags end with one
+    if (size > 0) {
+      item.tags.emplace_back(tags.substr(0, size));
+    }
+    tags.remove_prefix(size + 1);
   }
-  const std::size_t end = std::min(text.find_first_of("<>[]", 1), text.size());
-  const bool closed = text.substr(end).find_first_of(">]") == 0;
-  return trim(text.substr(0, closed ? end + 1 : end));
 }
 
 // SCHEDULED: <...> DEADLINE: <...> CLOSED: [...], in any order. As in org,
@@ -272,18 +123,10 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
           .name = "DEADLINE", .value = parse.item.deadline, .fix = active_fix},
       Field{.name = "CLOSED", .value = parse.item.closed, .fix = inactive_fix}};
 
-  line = trim(line);
-  while (!line.empty()) { // each round reads one field, up to the next keyword
-    const std::size_t colon = line.find(':');
-    const std::string_view name = line.substr(0, colon);
-    line.remove_prefix(colon + 1);
-    const std::size_t next = find_planning_keyword(line);
-    const std::string_view value = planning_value(trim(line.substr(0, next)));
-    line.remove_prefix(next);
+  for (const auto& [name, value, text] : split_planning(line)) {
     if (value.empty()) {
       continue; // counts as absent
     }
-
     const auto field = std::ranges::find(fields, name, &Field::name);
     const std::optional<Timestamp> time = Timestamp::parse(value);
     if (!time) {
@@ -609,9 +452,8 @@ ParsedItem unreadable(std::string key, std::string message, std::string fix) {
 
 ParsedItem parse_item(std::string_view text) {
   const std::vector<std::string_view> lines = split_lines(text);
-  const auto heading_line =
-      std::ranges::find(lines, std::size_t{1}, heading_level);
-  if (heading_line == lines.end()) {
+  std::optional<Head> head = find_head(lines);
+  if (!head) {
     const auto deeper = std::ranges::find_if(
         lines, [](std::string_view line) { return heading_level(line) > 1; });
     if (deeper != lines.end()) {
@@ -624,19 +466,10 @@ ParsedItem parse_item(std::string_view text) {
     return unreadable("no-heading", "line 1: no top-level heading",
                       "start the item with a line like: * TODO Title");
   }
-  const auto heading = static_cast<std::size_t>(heading_line - lines.begin());
+  auto& [heading, drawer_line, drawer] = *head;
   const std::string at_heading = "line " + std::to_string(heading + 1) + ": ";
 
-  // Find the ID first: every other finding names the item it's about. Org
-  // wants the drawer right below the heading or its planning line, but a union
-  // merge can leave several of both above it.
-  std::size_t drawer_line = heading + 1;
-  while (drawer_line < lines.size() &&
-         (heading_level(lines[drawer_line]) == 1 ||
-          is_planning_line(lines[drawer_line]))) {
-    ++drawer_line;
-  }
-  Drawer drawer = parse_drawer(lines, drawer_line).value_or(Drawer{});
+  // The ID comes first: every other finding names the item it's about.
   const std::optional<PropertyLine> id_property =
       take_property(drawer.properties, "JR_ID");
   if (!id_property) {
