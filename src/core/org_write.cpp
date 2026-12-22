@@ -1,11 +1,17 @@
 #include "core/file_path.hpp"
 #include "core/item.hpp"
 #include "core/org.hpp"
+#include "core/org_head.hpp"
+#include "core/org_lines.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace jumpring {
@@ -25,6 +31,12 @@ std::string_view keyword(Status status) {
   return "";
 }
 
+std::string priority_text(std::optional<int> priority) {
+  return priority
+             ? std::string("[#") + static_cast<char>('A' + *priority - 1) + ']'
+             : "";
+}
+
 // * TODO [#B] Title :tag:tag:
 std::string heading_line(const Item& item) {
   std::string line = "*";
@@ -32,9 +44,7 @@ std::string heading_line(const Item& item) {
     line += ' ' + std::string(keyword(item.status));
   }
   if (item.priority) {
-    line += " [#";
-    line += static_cast<char>('A' + *item.priority - 1);
-    line += ']';
+    line += ' ' + priority_text(item.priority);
   }
   line += ' ' + item.title;
   if (!item.tags.empty()) {
@@ -62,8 +72,9 @@ std::string planning_line(const Item& item) {
   return line.empty() ? "" : line + '\n';
 }
 
-// Values line up as Emacs aligns them (org-property-format, "%-10s %s").
-std::string property_line(std::string_view name, std::string_view value) {
+// Without a newline. Values line up as Emacs aligns them
+// (org-property-format, "%-10s %s").
+std::string property_text(std::string_view name, std::string_view value) {
   constexpr std::size_t name_width = 10;
   std::string line = ':' + std::string(name) + ':';
   if (!value.empty()) {
@@ -72,7 +83,7 @@ std::string property_line(std::string_view name, std::string_view value) {
     }
     line += ' ' + std::string(value);
   }
-  return line + '\n';
+  return line;
 }
 
 // The entries as text, separated by spaces.
@@ -81,17 +92,19 @@ std::string join(const std::vector<Entry>& entries, ToText to_text) {
   std::string result;
   for (const Entry& entry : entries) {
     result += result.empty() ? "" : " ";
-    result += to_text(entry);
+    result += std::invoke(to_text, entry);
   }
   return result;
 }
+
+std::string id_text(const Id& id) { return std::string(id.text()); }
 
 std::string property_drawer(const Item& item) {
   std::string drawer = ":PROPERTIES:\n";
   // Leaves out what the item doesn't have.
   const auto add = [&](std::string_view name, std::string_view value) {
     if (!value.empty()) {
-      drawer += property_line(name, value);
+      drawer += property_text(name, value) + '\n';
     }
   };
   add("JR_ID", item.id.text());
@@ -99,14 +112,13 @@ std::string property_drawer(const Item& item) {
   add("KIND", item.kind == Kind::note ? "note" : "");
   add("AUTHOR", item.author.value_or(""));
   add("SUMMARY", item.summary.value_or(""));
-  add("NEEDS",
-      join(item.needs, [](const Id& id) { return std::string(id.text()); }));
+  add("NEEDS", join(item.needs, id_text));
   add("PROJECT", join(item.projects, quote));
-  add("FILES",
-      join(item.files, [](const FilePath& path) { return path.text(); }));
+  add("FILES", join(item.files, &FilePath::text));
   add("LAST_REPEAT", item.last_repeat ? item.last_repeat->text() : "");
   for (const Property& property : item.other_properties) {
-    drawer += property_line(property.name, property.value); // even if empty
+    drawer +=
+        property_text(property.name, property.value) + '\n'; // even if empty
   }
   return drawer + ":END:\n";
 }
@@ -114,6 +126,321 @@ std::string property_drawer(const Item& item) {
 // Raw text, with a newline at the end so that the next part starts a line.
 std::string whole_lines(const std::string& text) {
   return text.empty() || text.ends_with('\n') ? text : text + '\n';
+}
+
+// An existing file being changed. Removed lines become empty and new ones are
+// kept apart, so the indexes that `head` holds stay valid.
+struct Update {
+  std::vector<std::string_view> old_lines; // what the views in `head` point to
+  Head head;
+  std::vector<std::string> lines;
+  std::vector<std::string> added; // for each line, the new ones below it
+  std::string newline;            // "\n" or "\r\n"
+  std::string indentation;        // of the property drawer
+
+  // The property that counts: the first with this name, even if it's empty.
+  [[nodiscard]] const PropertyLine* find_property(std::string_view name) const {
+    const auto it =
+        std::ranges::find_if(head.drawer.properties, [&](const auto& property) {
+          return equal_ignoring_case(property.name, name);
+        });
+    return it == head.drawer.properties.end() ? nullptr : &*it;
+  }
+
+  void insert_below(std::size_t index, const std::string& line) {
+    added[index] += indentation + line + newline;
+  }
+
+  [[nodiscard]] std::string text() const {
+    std::string result;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      result += lines[i];
+      // The file's last line may lack a newline.
+      if (!added[i].empty() && !result.ends_with('\n')) {
+        result += newline;
+      }
+      result += added[i];
+    }
+    return result;
+  }
+};
+
+// The blanks at the end of `line`, newline included.
+std::string_view trailing_blanks(std::string_view line) {
+  return line.substr(line.find_last_not_of(blanks) + 1);
+}
+
+std::string_view leading_blanks(std::string_view line) {
+  return line.substr(0, line.size() - trim_left(line).size());
+}
+
+// Keeps what follows the title as it is: tags, and the blanks around them.
+void update_heading(const Item& old, const Item& item, Update& update) {
+  if (item.status == old.status && item.priority == old.priority &&
+      item.title == old.title) {
+    return;
+  }
+  const Heading heading = split_heading(update.old_lines[update.head.heading]);
+  // An unchanged priority may be one that jr can't read, like [#D].
+  const std::string priority = item.priority == old.priority
+                                   ? std::string(heading.priority)
+                                   : priority_text(item.priority);
+  std::string line = "*";
+  for (const std::string_view word :
+       {keyword(item.status), std::string_view(priority),
+        std::string_view(item.title)}) {
+    if (!word.empty()) {
+      line += ' ' + std::string(word);
+    }
+  }
+  update.lines[update.head.heading] = line + std::string(heading.tail);
+}
+
+// There can be several planning lines after a union merge, and a field can be
+// on them more than once. As in parse_item(), the first that can be read
+// counts.
+void update_planning(const Item& old, const Item& item, Update& update) {
+  struct Field {
+    std::string_view name;
+    std::string_view value = {};
+    std::string_view extra = {};
+    std::string text = {}; // the new text; the views are of the old one
+  };
+  struct Line {
+    std::size_t index;
+    std::vector<Field> fields = {};
+    std::string extra = {}; // the text after dates that were removed
+    bool changed = false;
+  };
+  std::vector<Line> lines;
+  for (std::size_t i = update.head.heading + 1; i < update.head.drawer_line;
+       ++i) {
+    if (!is_planning_line(update.old_lines[i])) {
+      continue; // a second heading
+    }
+    Line line{.index = i};
+    for (const PlanningField& field : split_planning(update.old_lines[i])) {
+      line.fields.push_back({.name = field.name,
+                             .value = field.value,
+                             .extra = field.extra,
+                             .text = std::string(field.text)});
+    }
+    lines.push_back(std::move(line));
+  }
+  const bool is_new = lines.empty();
+  if (is_new) {
+    lines.push_back({.index = update.head.heading});
+  }
+
+  const auto set = [&](std::string_view name, const Timestamp& time) {
+    Line* found_line = nullptr;
+    Field* found = nullptr;
+    bool readable = false;
+    for (Line& line : lines) {
+      for (Field& field : line.fields) {
+        if (field.name != name || readable) {
+          continue;
+        }
+        readable = Timestamp::parse(field.value).has_value();
+        if (readable || found == nullptr) {
+          found_line = &line;
+          found = &field;
+        }
+      }
+    }
+    if (found == nullptr) {
+      found_line = &lines.front();
+      found = &found_line->fields.emplace_back(Field{.name = name});
+    }
+    found->text = std::string(name) + ": " + time.text() + ' ' +
+                  std::string(found->extra);
+    found_line->changed = true;
+  };
+  // From every line, or the next one would count instead.
+  const auto clear = [&](std::string_view name) {
+    for (Line& line : lines) {
+      std::erase_if(line.fields, [&](const Field& field) {
+        if (field.name != name || !Timestamp::parse(field.value)) {
+          return false;
+        }
+        line.extra += ' ' + std::string(field.extra);
+        line.changed = true;
+        return true;
+      });
+    }
+  };
+  const auto change = [&](std::string_view name,
+                          const std::optional<Timestamp>& from,
+                          const std::optional<Timestamp>& to) {
+    if (to && to != from) {
+      set(name, *to);
+    } else if (!to && from) {
+      clear(name);
+    }
+  };
+  change("SCHEDULED", old.scheduled, item.scheduled);
+  change("DEADLINE", old.deadline, item.deadline);
+  change("CLOSED", old.closed, item.closed);
+
+  for (Line& line : lines) {
+    if (!line.changed) {
+      continue;
+    }
+    // Text after a removed date moves to the end: the line must start with a
+    // field, or it isn't a planning line. If no field is left, the text goes
+    // too. After an empty field, it would be read as that field's value.
+    if (!trim(line.extra).empty()) {
+      std::erase_if(line.fields, [](const Field& field) {
+        return trim(field.text).ends_with(':') && field.value.empty();
+      });
+    }
+    std::string text;
+    for (const Field& field : line.fields) {
+      // The line's last field has no blank after it.
+      const bool joined = text.empty() || !trailing_blanks(text).empty();
+      text += (joined ? "" : " ") + field.text;
+    }
+    text = trim(text);
+    if (!text.empty() && !trim(line.extra).empty()) {
+      text += ' ' + std::string(trim(line.extra));
+    }
+    if (is_new) {
+      update.insert_below(line.index, text);
+    } else if (text.empty()) {
+      update.lines[line.index].clear();
+    } else {
+      const std::string_view old_line = update.old_lines[line.index];
+      update.lines[line.index] = std::string(leading_blanks(old_line)) + text +
+                                 std::string(trailing_blanks(old_line));
+    }
+  }
+}
+
+// The line that new properties go below: the drawer's last property, or the
+// last one above a line that isn't a property. What's below such a line may be
+// description, if the drawer lost its :END: and a later one was taken for it.
+std::size_t last_property_line(const Drawer& drawer) {
+  if (!drawer.bad_lines.empty()) {
+    return drawer.bad_lines.front() - 1;
+  }
+  return drawer.end - (drawer.closed ? 2 : 1);
+}
+
+// An empty value removes the property.
+void set_property(std::string_view name, const std::string& value,
+                  Update& update) {
+  const Drawer& drawer = update.head.drawer;
+  const PropertyLine* property = update.find_property(name);
+  if (property == nullptr) {
+    if (!value.empty()) {
+      update.insert_below(last_property_line(drawer),
+                          property_text(name, value));
+    }
+    return;
+  }
+  const std::string_view old_line = update.old_lines[property->line];
+  std::string& line = update.lines[property->line];
+  if (!value.empty() && !property->value.empty()) {
+    line.replace(
+        static_cast<std::size_t>(property->value.data() - old_line.data()),
+        property->value.size(), value);
+    return;
+  }
+  // Without the first of several, the second would count: leave it, empty.
+  const bool repeated =
+      std::ranges::count_if(drawer.properties, [&](const auto& other) {
+        return equal_ignoring_case(other.name, name);
+      }) > 1;
+  if (value.empty() && !repeated) {
+    line.clear();
+    return;
+  }
+  // Below a line that isn't a property, an empty one looks like the start of
+  // another drawer.
+  if (value.empty() && last_property_line(drawer) < property->line) {
+    line.clear();
+    update.insert_below(last_property_line(drawer),
+                        property_text(property->name, value));
+    return;
+  }
+  line = std::string(leading_blanks(old_line)) +
+         property_text(property->name, value) +
+         std::string(trailing_blanks(old_line));
+}
+
+// The list `text`, changed to hold `entries`. An entry that stays keeps its
+// spelling. Those that `read` can't read stay too, but go last: one that opens
+// a quote and never closes it would swallow what follows.
+template <typename Entry, typename Take, typename Read, typename ToText>
+std::string update_list(std::string_view text,
+                        const std::vector<Entry>& entries, Take take, Read read,
+                        ToText to_text) {
+  std::vector<std::string> result;
+  std::vector<std::string> unreadable;
+  auto next = entries.begin();
+  while (!trim(text).empty()) {
+    const std::string_view word = take(text);
+    const auto entry = read(word);
+    if (!entry) {
+      unreadable.emplace_back(word);
+    } else if (next != entries.end() && *entry == *next) {
+      result.emplace_back(word);
+      ++next;
+    }
+  }
+  for (; next != entries.end(); ++next) {
+    result.push_back(std::invoke(to_text, *next));
+  }
+  std::ranges::move(unreadable, std::back_inserter(result));
+  return join(result, std::identity());
+}
+
+void update_properties(const Item& old, const Item& item, Update& update) {
+  const auto old_value = [&](std::string_view name) {
+    const PropertyLine* property = update.find_property(name);
+    return property == nullptr ? std::string_view() : property->value;
+  };
+  const auto time_text = [](const std::optional<Timestamp>& time) {
+    return time ? time->text() : "";
+  };
+
+  if (item.created != old.created) {
+    set_property("CREATED", time_text(item.created), update);
+  }
+  // A heading without a keyword is a note, with or without the property.
+  const bool marked = old_value("KIND") == "note";
+  if (item.kind == Kind::note && item.status != Status::none && !marked) {
+    set_property("KIND", "note", update);
+  } else if (item.kind == Kind::todo && marked) {
+    set_property("KIND", "", update);
+  }
+  if (item.author != old.author) {
+    set_property("AUTHOR", item.author.value_or(""), update);
+  }
+  if (item.summary != old.summary) {
+    set_property("SUMMARY", item.summary.value_or(""), update);
+  }
+  if (item.needs != old.needs) {
+    set_property("NEEDS",
+                 update_list(old_value("NEEDS"), item.needs, take_word,
+                             Id::parse, id_text),
+                 update);
+  }
+  if (item.projects != old.projects) {
+    set_property("PROJECT",
+                 update_list(old_value("PROJECT"), item.projects, take_entry,
+                             unquote, quote),
+                 update);
+  }
+  if (item.files != old.files) {
+    set_property("FILES",
+                 update_list(old_value("FILES"), item.files, take_entry,
+                             FilePath::parse, &FilePath::text),
+                 update);
+  }
+  if (item.last_repeat != old.last_repeat) {
+    set_property("LAST_REPEAT", time_text(item.last_repeat), update);
+  }
 }
 
 } // namespace
@@ -136,6 +463,28 @@ std::string write_item(const Item& item) {
     text += '\n' + whole_lines(comment.body);
   }
   return text;
+}
+
+std::optional<std::string> update_item(std::string_view text,
+                                       const Item& item) {
+  const std::optional<Item> old = parse_item(text).item;
+  const std::vector<std::string_view> old_lines = split_lines(text);
+  const std::optional<Head> head = find_head(old_lines);
+  if (!old || !head || old->id != item.id) {
+    return std::nullopt;
+  }
+  const std::string_view heading = old_lines[head->heading];
+  const std::string_view drawer = old_lines[head->drawer_line];
+  Update update{.old_lines = old_lines,
+                .head = *head,
+                .lines = {old_lines.begin(), old_lines.end()},
+                .added = std::vector<std::string>(old_lines.size()),
+                .newline = heading.ends_with("\r\n") ? "\r\n" : "\n",
+                .indentation = std::string(leading_blanks(drawer))};
+  update_heading(*old, item, update);
+  update_planning(*old, item, update);
+  update_properties(*old, item, update);
+  return update.text();
 }
 
 } // namespace jumpring

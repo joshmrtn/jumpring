@@ -87,12 +87,12 @@ Nothing in =core= includes anything from another layer.
     order).
   - =comments=: =vector<Comment>=, read from the =** Comments= subtree. jr
     appends comments and may expand short mentions in their bodies.
-  - =source=: the file's original lines, and for each part above the lines it
-    came from. An =Item= built by =jr add= has no source.
+  - Plain data: it doesn't know which lines it came from, so two items are
+    equal when their content is.
   - Parsing is lenient (anything standard org editing produces). Writing is
-    minimal: an item with a source is written back as that source with only
-    the changed parts' lines replaced, inserted or removed; an item without
-    one is written canonically.
+    minimal: =update_item()= compares the item with the existing file and
+    replaces, inserts or removes only the lines of what differs. Only a new
+    file is written canonically, by =write_item()=.
 - =Finding= — ={severity, key, item id, message, fix}=. The single currency of
   validation, =jr check= and parse warnings. =key= = code + subject IDs in a
   fixed form (cycles rotated to start at the smallest ID; one finding per
@@ -131,8 +131,11 @@ Free functions:
   other value that can't be read is left out of the item and reported.
   Structural damage (a second top-level heading, a broken property drawer) is
   reported and read as far as possible.
-- =write_item(const Item&) → text= — minimal edit of =source= if present,
-  canonical otherwise
+- =write_item(const Item&) → text= — a new file, in canonical form
+- =update_item(text, const Item&) → optional<text>= — the existing file with
+  only the changed lines edited; nothing if it doesn't hold that item. It finds
+  the lines with the same code as =parse_item()= (=org_head=), so a value
+  changes where it was read from.
 - =validate(const Snapshot&) → vector<Finding>=
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
@@ -250,7 +253,8 @@ Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
    =jr check=.
 6. =validate()= the snapshot before and after the change; refuse only if the
    change *adds* finding keys (see [[*Validation compares before and after]]).
-7. =write_item()= → atomic write of the item file.
+7. =update_item()=, or =write_item()= for a new item; check that the result
+   reads back as the same item → atomic write of the item file.
 8. Update and save the =Index=.
 9. Release the lock (destructor); print.
 
