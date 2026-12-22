@@ -33,10 +33,10 @@ std::size_t find_planning_keyword(std::string_view text) {
 }
 
 // The value at the start of `text`: a timestamp up to its closing bracket, or
-// else one word. A timestamp that is never closed ends where the next begins.
+// else all of it. A timestamp that is never closed ends where the next begins.
 std::string_view planning_value(std::string_view text) {
   if (!text.starts_with('<') && !text.starts_with('[')) {
-    return text.substr(0, text.find_first_of(blanks));
+    return text;
   }
   const std::size_t end = std::min(text.find_first_of("<>[]", 1), text.size());
   const bool closed = text.substr(end).find_first_of(">]") == 0;
@@ -151,8 +151,18 @@ std::vector<PlanningField> split_planning(std::string_view line) {
     const std::size_t next =
         colon + 1 + find_planning_keyword(line.substr(colon + 1));
     const std::string_view text = line.substr(0, next);
+    std::string_view rest = trim(text.substr(colon + 1));
+    const std::string_view value = planning_value(rest);
+    rest.remove_prefix(value.size());
+    std::string_view range_end;
+    if (rest.starts_with("--<") || rest.starts_with("--[")) {
+      range_end = rest.substr(0, 2 + planning_value(rest.substr(2)).size());
+      rest.remove_prefix(range_end.size());
+    }
     fields.push_back({.name = text.substr(0, colon),
-                      .value = planning_value(trim(text.substr(colon + 1))),
+                      .value = value,
+                      .range_end = range_end,
+                      .extra = trim(rest),
                       .text = text});
     line.remove_prefix(next);
   }

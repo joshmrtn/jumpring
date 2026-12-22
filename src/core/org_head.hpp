@@ -23,9 +23,11 @@ Heading split_heading(std::string_view line);
 
 // SCHEDULED: <...>
 struct PlanningField {
-  std::string_view name;  // without the colon
-  std::string_view value; // a timestamp, or one word if it doesn't look so
-  std::string_view text;  // from the name to where the next field starts
+  std::string_view name;      // without the colon
+  std::string_view value;     // a timestamp, or all the text if it isn't one
+  std::string_view range_end; // --<...> right after the timestamp
+  std::string_view extra;     // any other text up to the next field
+  std::string_view text;      // all of the field, from its name to the next
 };
 
 bool is_planning_line(std::string_view line);
