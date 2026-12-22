@@ -33,6 +33,7 @@ std::optional<PropertyLine> take_property(std::vector<PropertyLine>& properties,
 struct Parse {
   Item item;
   std::vector<Finding> findings = {};
+  std::vector<std::size_t> description_lines = {};
 
   // `what` is the text the problem is about; with the code and the ID it makes
   // up the key. It may be empty if an item can have the problem only once.
@@ -435,6 +436,7 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
     }
     if (!in_comments) {
       item.description += line;
+      parse.description_lines.push_back(i);
       continue;
     }
     // Text before the first comment belongs to none, and a level-3 heading
@@ -529,7 +531,10 @@ ParsedItem parse_item(std::string_view text) {
   parse_properties(std::move(drawer.properties), parse);
   const std::size_t body = parse_logbook(lines, drawer.end, parse.item);
   parse_body(lines, body, heading, parse);
-  return {.item = std::move(parse.item), .findings = std::move(parse.findings)};
+  return {.item = std::move(parse.item),
+          .findings = std::move(parse.findings),
+          .body = body,
+          .description_lines = std::move(parse.description_lines)};
 }
 
 } // namespace jumpring

@@ -126,7 +126,8 @@ Nothing in =core= includes anything from another layer.
   first).
 
 Free functions:
-- =parse_item(text) → {optional<Item>, vector<Finding>}= — no item when the
+- =parse_item(text) → ParsedItem= — an =optional<Item>=, a =vector<Finding>=, and
+  which lines hold the description (for =update_item()=). No item when the
   text has no top-level heading or no valid =JR_ID=; the findings say why. Any
   other value that can't be read is left out of the item and reported.
   Structural damage (a second top-level heading, a broken property drawer) is
@@ -134,8 +135,9 @@ Free functions:
 - =write_item(const Item&) → text= — a new file, in canonical form
 - =update_item(text, const Item&) → optional<text>= — the existing file with
   only the changed lines edited; nothing if it doesn't hold that item. It finds
-  the lines with the same code as =parse_item()= (=org_head=), so a value
-  changes where it was read from.
+  the lines with the same code as =parse_item()= (=org_head=), or is told them
+  (the description), so a value changes where it was read from. A new
+  description gets the file's line endings.
 - =validate(const Snapshot&) → vector<Finding>=
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
@@ -254,7 +256,8 @@ Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
 6. =validate()= the snapshot before and after the change; refuse only if the
    change *adds* finding keys (see [[*Validation compares before and after]]).
 7. =update_item()=, or =write_item()= for a new item; check that the result
-   reads back as the same item → atomic write of the item file.
+   reads back as the same item, line endings and a final newline aside →
+   atomic write of the item file.
 8. Update and save the =Index=.
 9. Release the lock (destructor); print.
 
