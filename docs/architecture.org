@@ -83,7 +83,7 @@ Nothing in =core= includes anything from another layer.
     =:LOGBOOK:= drawer; loose log entries below the property drawer are read
     and left alone). Loose entries are recognized by org's default
     =org-log-note-headings=; anything else there is description.
-  - Preserved verbatim, never written: tags, unknown properties (in original
+  - Preserved verbatim, never changed by jr: tags, unknown properties (in original
     order).
   - =comments=: =vector<Comment>=, read from the =** Comments= subtree. jr
     appends comments and may expand short mentions in their bodies.

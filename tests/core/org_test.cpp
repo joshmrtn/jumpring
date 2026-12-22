@@ -1,10 +1,9 @@
 #include "core/org.hpp"
 
 #include "doctest/doctest.h"
+#include "fixture.hpp"
 
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,14 +21,6 @@ using jumpring::Status;
 using jumpring::Timestamp;
 
 namespace {
-
-// `make test` runs from the repo root.
-std::string read_fixture(const std::string& name) {
-  CAPTURE(name);
-  std::ifstream file("tests/fixtures/" + name, std::ios::binary);
-  REQUIRE(file.is_open());
-  return {std::istreambuf_iterator<char>(file), {}};
-}
 
 Item parse_clean(std::string_view text) {
   const ParsedItem parsed = parse_item(text);
