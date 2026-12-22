@@ -16,6 +16,12 @@ std::vector<std::string_view> split_lines(std::string_view text);
 std::string_view trim_left(std::string_view text);
 std::string_view trim(std::string_view text);
 
+// Removes the first word from `text` and returns it; empty at the end.
+std::string_view take_word(std::string_view& text);
+
+// ASCII only, like org's own names for drawers and properties.
+bool equal_ignoring_case(std::string_view a, std::string_view b);
+
 // The number of stars if the line is a heading, else 0.
 std::size_t heading_level(std::string_view line);
 

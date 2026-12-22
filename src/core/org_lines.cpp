@@ -26,6 +26,20 @@ std::string_view trim(std::string_view text) {
   return text.substr(0, text.find_last_not_of(blanks) + 1);
 }
 
+std::string_view take_word(std::string_view& text) {
+  text = trim_left(text);
+  const std::string_view word = text.substr(0, text.find_first_of(blanks));
+  text.remove_prefix(word.size());
+  return word;
+}
+
+bool equal_ignoring_case(std::string_view a, std::string_view b) {
+  const auto lower = [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+  };
+  return std::ranges::equal(a, b, {}, lower, lower);
+}
+
 std::size_t heading_level(std::string_view line) {
   const std::size_t stars = std::min(line.find_first_not_of('*'), line.size());
   return line.substr(stars).starts_with(' ') ? stars : 0;
