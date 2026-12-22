@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# CRLF on purpose: an item saved with Windows line endings.
+tests/fixtures/emacs_crlf.org -text

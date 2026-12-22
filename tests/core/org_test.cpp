@@ -2,6 +2,7 @@
 
 #include "doctest/doctest.h"
 
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -42,6 +43,38 @@ std::string item_text(const std::string& heading,
                       const std::string& properties = "") {
   return heading + "\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n" + properties +
          ":END:\n";
+}
+
+std::string with_crlf(std::string_view text) {
+  std::string result;
+  for (const char c : text) {
+    result += c == '\n' ? "\r\n" : std::string(1, c);
+  }
+  return result;
+}
+
+// Fields of todo_full.org that no Emacs edit in the fixtures changes.
+void check_same_as_todo_full(const Item& item) {
+  const Item original = parse_clean(read_fixture("todo_full.org"));
+  CHECK(item.id == original.id);
+  CHECK(item.title == original.title);
+  CHECK(item.kind == original.kind);
+  CHECK(item.priority == original.priority);
+  CHECK(item.scheduled == original.scheduled);
+  CHECK(item.deadline == original.deadline);
+  CHECK(item.created == original.created);
+  CHECK(item.author == original.author);
+  CHECK(item.summary == original.summary);
+  CHECK(item.needs == original.needs);
+  CHECK(item.projects == original.projects);
+  CHECK(item.files == original.files);
+  CHECK(item.other_properties.empty());
+  CHECK(item.logbook.empty());
+  REQUIRE(item.comments.size() == original.comments.size());
+  for (std::size_t i = 0; i < item.comments.size(); ++i) {
+    CHECK(item.comments[i].time == original.comments[i].time);
+    CHECK(item.comments[i].author == original.comments[i].author);
+  }
 }
 
 std::vector<std::string> keys(const ParsedItem& parsed) {
@@ -164,6 +197,146 @@ TEST_CASE("A subheading after Comments is part of the description") {
 
 TEST_CASE("A last line without a newline is read") {
   CHECK(parse_clean(item_text("* TODO Title") + "End").description == "End");
+}
+
+TEST_CASE("Emacs: tags, and DONE with a CLOSED time") {
+  const Item item = parse_clean(read_fixture("emacs_done.org"));
+  check_same_as_todo_full(item);
+  CHECK(item.status == Status::done);
+  CHECK(item.closed == Timestamp::parse("[2026-12-21 Mon 11:15]"));
+  CHECK(item.tags == std::vector<std::string>{"auth", "@work"});
+}
+
+TEST_CASE("Emacs: indented text and realigned properties") {
+  const Item item = parse_clean(read_fixture("emacs_indented.org"));
+  check_same_as_todo_full(item);
+  CHECK(item.description ==
+        "  Free-form description. See #C2D4PP1A for the earlier attempt.\n"
+        "\n"
+        "** Plan\n"
+        "   - [ ] the user's own subheadings are part of the description\n"
+        "\n");
+  CHECK(item.comments[1].body == "    No author on this one.\n");
+}
+
+TEST_CASE("Emacs: Windows line endings are kept in raw text only") {
+  const Item item = parse_clean(read_fixture("emacs_crlf.org"));
+  const Item original = parse_clean(read_fixture("todo_full.org"));
+  check_same_as_todo_full(item);
+  CHECK(item.description == with_crlf(original.description));
+  CHECK(item.comments[0].body == with_crlf(original.comments[0].body));
+}
+
+TEST_CASE("Emacs: a repeating item's log isn't part of the description") {
+  // One logs into a drawer, the other right below the properties.
+  for (const std::string name : {"emacs_logbook.org", "emacs_repeat.org"}) {
+    CAPTURE(name);
+    const Item item = parse_clean(read_fixture(name));
+    CHECK(item.status == Status::todo);
+    CHECK(item.scheduled == Timestamp::parse("<2027-01-04 Mon +1w>"));
+    CHECK(item.last_repeat == Timestamp::parse("[2026-12-28 Mon 09:05]"));
+    CHECK(
+        item.logbook ==
+        "- State \"DONE\"       from \"TODO\"       [2026-12-28 Mon 09:05]\n"
+        "- State \"DONE\"       from \"TODO\"       [2026-12-21 Mon 08:30]\n");
+    CHECK(item.description == "- Two litres.\n");
+  }
+}
+
+TEST_CASE("Emacs: a note above the state changes, after a blank line") {
+  const Item item = parse_clean(read_fixture("emacs_note.org"));
+  CHECK(item.logbook ==
+        "- Note taken on [2026-12-22 Tue 12:00] \\\\\n"
+        "  Went to the corner shop.\n"
+        "\n"
+        "  It was open.\n"
+        "- State \"DONE\"       from \"TODO\"       [2026-12-21 Mon 08:30]\n");
+  CHECK(item.description == "  Two litres.\n");
+}
+
+TEST_CASE("Every kind of log entry org writes by default is read") {
+  const std::string time = "[2026-12-21 Mon 08:30]";
+  for (const std::string entry :
+       {"State \"DONE\"       from              ",
+        "State              from \"TODO\"       ", "CLOSING NOTE ",
+        "Note taken on ", "Rescheduled from \"[2026-12-20 Sun]\" on ",
+        "Not scheduled, was \"[2026-12-20 Sun]\" on ",
+        "New deadline from \"[2026-12-20 Sun]\" on ",
+        "Removed deadline, was \"[2026-12-20 Sun]\" on ", "Refiled on "}) {
+    CAPTURE(entry);
+    std::string line = "- ";
+    line.append(entry).append(time).append("\n");
+    // Without the two backslashes no note follows, even if text is indented.
+    const Item item =
+        parse_clean(item_text("* TODO Title") + line + "  Description.\n");
+    CHECK(item.logbook == line);
+    CHECK(item.description == "  Description.\n");
+  }
+}
+
+TEST_CASE("A blank line before the log belongs to neither part") {
+  const std::string entry = "- Note taken on [2026-12-21 Mon 08:30]\n";
+  const Item item =
+      parse_clean(item_text("* TODO Title") + "\n:LOGBOOK:\n" + entry +
+                  ":END:\n\n" + entry + "\nDescription.\n");
+  CHECK(item.logbook == entry + entry);
+  CHECK(item.description == "\nDescription.\n");
+}
+
+TEST_CASE("A note ends where org's list item does") {
+  const std::string entry = "  - Note taken on [2026-12-21 Mon 08:30] \\\\\n";
+  const auto check = [&](const std::string& note, const std::string& rest) {
+    CAPTURE(note);
+    const Item item =
+        parse_clean(item_text("* TODO Title") + entry + note + rest);
+    CHECK(item.logbook == entry + note);
+    CHECK(item.description == rest);
+  };
+  check("\tA tab reaches column 8.\n", "  Description.\n");
+  check("    Note.\n", "\n\n    Two blank lines end it.\n");
+}
+
+TEST_CASE("A note on a state change belongs to the log") {
+  const std::string entry = "- State \"DONE\"       from \"TODO\"       "
+                            "[2026-12-21 Mon 08:30] \\\\\n"
+                            "  Went to the corner shop.\n"
+                            "\n"
+                            "  It was open.\n";
+  const Item item =
+      parse_clean(item_text("* TODO Title") + entry + "\nDescription.\n");
+  CHECK(item.logbook == entry);
+  CHECK(item.description == "\nDescription.\n");
+}
+
+TEST_CASE("Text that only looks like a log is part of the description") {
+  for (const std::string text :
+       {"- State of play\n", "- State \"DONE\" is final\n",
+        "- State \"ready\" comes from the server\n",
+        "- Note taken on [2026-12-21 Mon 08:30] by me\n",
+        ":LOGBOOK:\n** Plan\n:END:\n", ":LOGBOOK:\nNever closed.\n",
+        "Text.\n- State \"DONE\" from \"TODO\" [2026-12-21 Mon 08:30]\n"}) {
+    const Item item = parse_clean(item_text("* TODO Title") + text);
+    CHECK(item.logbook.empty());
+    CHECK(item.description == text);
+  }
+}
+
+TEST_CASE("Tags are split from the title as org does") {
+  const auto check = [](const std::string& heading, const std::string& title,
+                        const std::vector<std::string>& tags) {
+    CAPTURE(heading);
+    const Item item = parse_clean(item_text(heading));
+    CHECK(item.title == title);
+    CHECK(item.tags == tags);
+  };
+  check("* TODO Title :a:b_1:  ", "Title", {"a", "b_1"});
+  check("* TODO Title\t:@home:#x:50%:", "Title", {"@home", "#x", "50%"});
+  check("* TODO Title :größe:", "Title", {"größe"});
+  check("* TODO [#A] :a:", "", {"a"});
+  check("* TODO Title:a:", "Title:a:", {});
+  check("* TODO Title :a b:", "Title :a b:", {});
+  check("* TODO Title :a-b:", "Title :a-b:", {});
+  check("* TODO Title :a: more", "Title :a: more", {});
 }
 
 TEST_CASE("Values that can't be read are reported and left out") {

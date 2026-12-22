@@ -48,7 +48,8 @@ struct Item {
   std::string title = {};
   Status status = Status::none;
   Kind kind = Kind::note;
-  std::optional<int> priority = {}; // 1 to 3, for [#A] to [#C]
+  std::optional<int> priority = {};   // 1 to 3, for [#A] to [#C]
+  std::vector<std::string> tags = {}; // without the colons
   std::optional<Timestamp> scheduled = {};
   std::optional<Timestamp> deadline = {};
   std::optional<Timestamp> closed = {};
@@ -61,6 +62,9 @@ struct Item {
   std::vector<FilePath> files = {};
   // Properties jr doesn't know, and repeats of ones it does, in file order.
   std::vector<Property> other_properties = {};
+  // Raw text of the log entries, line endings included: the lines inside
+  // :LOGBOOK:, and entries that org wrote right below the properties.
+  std::string logbook = {};
   // Raw text, line endings included. Holds the user's own subheadings.
   std::string description = {};
   std::vector<Comment> comments = {};
