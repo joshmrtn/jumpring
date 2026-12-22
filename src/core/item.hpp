@@ -19,6 +19,8 @@ struct Comment {
   Timestamp time;
   std::optional<std::string> author = {};
   std::string body = {}; // raw text, line endings included
+
+  friend bool operator==(const Comment&, const Comment&) = default;
 };
 
 struct Property {
@@ -54,6 +56,8 @@ struct Item {
   // Raw text, line endings included. Holds the user's own subheadings.
   std::string description = {};
   std::vector<Comment> comments = {};
+
+  friend bool operator==(const Item&, const Item&) = default;
 };
 
 } // namespace jumpring

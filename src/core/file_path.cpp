@@ -32,6 +32,18 @@ std::optional<FilePath> FilePath::parse(std::string_view entry) {
                   .path = std::string(path)};
 }
 
+std::string FilePath::text() const {
+  switch (kind) {
+  case Kind::repo_relative:
+    break;
+  case Kind::project:
+    return quote(project + ':' + path);
+  case Kind::home:
+    return quote("~/" + path);
+  }
+  return quote(path);
+}
+
 std::string_view take_entry(std::string_view& text) {
   text = trim_left(text);
   std::size_t end = 0;
@@ -50,6 +62,11 @@ std::optional<std::string_view> unquote(std::string_view entry) {
   }
   const bool valid = !entry.empty() && entry.find('"') == entry.npos;
   return valid ? std::optional(entry) : std::nullopt;
+}
+
+std::string quote(std::string_view text) {
+  const std::string result(text);
+  return text.find_first_of(blanks) == text.npos ? result : '"' + result + '"';
 }
 
 } // namespace jumpring

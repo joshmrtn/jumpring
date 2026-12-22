@@ -21,6 +21,9 @@ struct FilePath {
   // Reads src/auth/, infra:auth/ or ~/.config/git/, or any of these in quotes.
   static std::optional<FilePath> parse(std::string_view entry);
 
+  // The entry for :FILES:, in quotes if it needs them.
+  std::string text() const;
+
   friend bool operator==(const FilePath&, const FilePath&) = default;
 };
 
@@ -32,5 +35,9 @@ std::string_view take_entry(std::string_view& text);
 // The entry without the quotes around it. Nothing if it's empty or has a
 // quote anywhere else.
 std::optional<std::string_view> unquote(std::string_view entry);
+
+// `text` as an entry: in quotes if it contains blanks. It can't contain a
+// quote itself; there is no way to write that.
+std::string quote(std::string_view text);
 
 } // namespace jumpring
