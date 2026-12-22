@@ -17,7 +17,8 @@ struct ParsedItem {
 };
 
 // Reads one item file. A value that can't be read (a broken date, say) is
-// left out of the item and reported.
+// left out of the item and reported. Structural damage (a second top-level
+// heading, a broken property drawer) is reported and read as far as possible.
 ParsedItem parse_item(std::string_view text);
 
 } // namespace jumpring

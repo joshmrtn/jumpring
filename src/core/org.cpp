@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -76,31 +77,63 @@ std::optional<PropertyLine> parse_property(std::string_view line,
 }
 
 struct Drawer {
-  std::vector<PropertyLine> properties;
-  std::size_t end = 0; // the line after :END:
+  std::vector<PropertyLine> properties = {};
+  std::vector<std::size_t> bad_lines = {}; // the ones that aren't properties
+  bool closed = false;                     // whether it has an :END:
+  std::size_t end = 0;                     // the line after the drawer
 };
 
-// The property drawer that starts at line `begin`. As in org, one line that
-// isn't a property, or a missing :END:, means there is no property drawer.
+// The line with the :END: of the property drawer that starts at line `begin`,
+// or nothing if a heading or another drawer comes first: a later :END: belongs
+// to that. A line with only :NAME: can be an empty property or start a drawer;
+// after a line that isn't a property, it's taken for a drawer.
+std::optional<std::size_t>
+find_drawer_close(const std::vector<std::string_view>& lines,
+                  std::size_t begin) {
+  bool only_properties = true;
+  for (std::size_t i = begin + 1; i < lines.size(); ++i) {
+    const std::string_view line = trim(lines[i]);
+    if (equal_ignoring_case(line, ":END:")) {
+      return i;
+    }
+    const std::optional<PropertyLine> property = parse_property(line, i);
+    if (heading_level(lines[i]) > 0 || equal_ignoring_case(line, ":LOGBOOK:") ||
+        (!only_properties && property && property->value.empty())) {
+      break;
+    }
+    only_properties = only_properties && property.has_value();
+  }
+  return std::nullopt;
+}
+
+// The property drawer that starts at line `begin`. Org ignores the whole
+// drawer if one line isn't a property or :END: is missing. Here the item
+// should stay loaded, so the other lines still count; without an :END:, the
+// drawer stops at the first line that isn't a property.
 std::optional<Drawer> parse_drawer(const std::vector<std::string_view>& lines,
                                    std::size_t begin) {
   if (begin >= lines.size() ||
       !equal_ignoring_case(trim(lines[begin]), ":PROPERTIES:")) {
     return std::nullopt;
   }
-  Drawer drawer;
-  for (std::size_t i = begin + 1; i < lines.size(); ++i) {
-    if (equal_ignoring_case(trim(lines[i]), ":END:")) {
-      drawer.end = i + 1;
-      return drawer;
+  const std::optional<std::size_t> close = find_drawer_close(lines, begin);
+  Drawer drawer{.closed = close.has_value()};
+  std::size_t i = begin + 1;
+  for (; i < close.value_or(lines.size()); ++i) {
+    // Only reachable without an :END:; it would pass for a property.
+    if (equal_ignoring_case(trim(lines[i]), ":LOGBOOK:")) {
+      break;
     }
-    const std::optional<PropertyLine> property = parse_property(lines[i], i);
-    if (!property) {
-      return std::nullopt;
+    if (const auto property = parse_property(lines[i], i)) {
+      drawer.properties.push_back(*property);
+    } else if (drawer.closed) {
+      drawer.bad_lines.push_back(i);
+    } else {
+      break;
     }
-    drawer.properties.push_back(*property);
   }
-  return std::nullopt;
+  drawer.end = drawer.closed ? i + 1 : i;
+  return drawer;
 }
 
 // Removes the first property called `name` and returns it. What nobody takes
@@ -123,29 +156,40 @@ struct Parse {
   Item item;
   std::vector<Finding> findings = {};
 
+  // `what` is the text the problem is about; with the code and the ID it makes
+  // up the key. It may be empty if an item can have the problem only once.
+  void add(const std::string& code, std::size_t line,
+           const std::string& problem, std::string_view what, std::string fix) {
+    const std::string suffix = what.empty() ? "" : ' ' + std::string(what);
+    findings.push_back(
+        {.key = code + ' ' + std::string(item.id.text()) + suffix,
+         .item = item.id,
+         .message =
+             "line " + std::to_string(line + 1) + ": " + problem + suffix,
+         .fix = std::move(fix)});
+  }
+
   // `field` names the property or part of the file that `value` is in.
   void bad_value(std::size_t line, std::string_view field,
                  std::string_view value, std::string fix) {
-    add("bad-value", "can't read", line, field, value, std::move(fix));
+    add("bad-value", line, "can't read",
+        std::string(field) + ' ' + std::string(value), std::move(fix));
   }
 
   void repeated_value(std::size_t line, std::string_view field,
                       std::string_view value) {
-    add("repeated-value", "ignoring repeated", line, field, value,
+    add("repeated-value", line, "ignoring repeated",
+        std::string(field) + ' ' + std::string(value),
         "keep only one " + std::string(field));
   }
 
-private:
-  void add(const std::string& code, const std::string& problem,
-           std::size_t line, std::string_view field, std::string_view value,
-           std::string fix) {
-    const std::string what = std::string(field) + ' ' + std::string(value);
-    findings.push_back(
-        {.key = code + ' ' + std::string(item.id.text()) + ' ' + what,
-         .item = item.id,
-         .message =
-             "line " + std::to_string(line + 1) + ": " + problem + ' ' + what,
-         .fix = std::move(fix)});
+  // `first` is the line of the item's own heading.
+  void second_heading(std::size_t line, std::size_t first,
+                      std::string_view heading, std::string fix) {
+    add("second-heading", line,
+        "second top-level heading, after line " + std::to_string(first + 1) +
+            ':',
+        trim(heading), std::move(fix));
   }
 };
 
@@ -280,6 +324,26 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
   }
 }
 
+// A planning line after the first, as a union merge can leave behind. Org
+// reads only the first; this one fills in what that lacks.
+void parse_second_planning(std::string_view line, std::size_t index,
+                           Parse& parse) {
+  parse.add("second-planning", index, "second planning line:", trim(line),
+            "keep one line with SCHEDULED, DEADLINE and CLOSED");
+  Parse second{.item = {.id = parse.item.id}};
+  parse_planning(line, index, second);
+  const auto fill = [](std::optional<Timestamp>& value,
+                       const std::optional<Timestamp>& other) {
+    if (!value) {
+      value = other;
+    }
+  };
+  fill(parse.item.scheduled, second.item.scheduled);
+  fill(parse.item.deadline, second.item.deadline);
+  fill(parse.item.closed, second.item.closed);
+  std::ranges::move(second.findings, std::back_inserter(parse.findings));
+}
+
 // Removes the first entry of :FILES: or :PROJECT: from `text` and returns it,
 // quotes included. An entry that starts with a quote may contain spaces;
 // without a closing quote it's all the rest.
@@ -411,12 +475,10 @@ void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
   }
 }
 
-// *** [2026-12-20 Sun 09:12] author
-std::optional<Comment> parse_comment_heading(std::string_view line) {
-  if (heading_level(line) != 3) {
-    return std::nullopt;
-  }
-  const std::string_view text = trim(line.substr(3));
+// *** [2026-12-20 Sun 09:12] author, where the heading has `level` stars.
+std::optional<Comment> parse_comment_heading(std::string_view line,
+                                             std::size_t level) {
+  const std::string_view text = trim(line.substr(level));
   const std::size_t close = text.find(']');
   if (close == text.npos) {
     return std::nullopt;
@@ -571,13 +633,29 @@ std::size_t parse_logbook(const std::vector<std::string_view>& lines,
 }
 
 // Everything after the log entries: the description and the comments.
+// `heading` is the line of the item's own heading.
 void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
-                Parse& parse) {
+                std::size_t heading, Parse& parse) {
   Item& item = parse.item;
   bool in_comments = false;
   for (std::size_t i = begin; i < lines.size(); ++i) {
     const std::string_view line = lines[i];
     const std::size_t level = heading_level(line);
+    if (level == 1) {
+      parse.second_heading(i, heading, line,
+                           "add a star, or move it to an item of its own");
+    }
+    if (in_comments && (level == 2 || level == 3)) {
+      if (std::optional<Comment> comment = parse_comment_heading(line, level)) {
+        // Were this a subheading, all comments below it would be lost too.
+        if (level == 2) {
+          parse.add("wrong-level", i, "comment with two stars:", trim(line),
+                    "start each comment with three stars");
+        }
+        item.comments.push_back(std::move(*comment));
+        continue;
+      }
+    }
     if (level == 1 || level == 2) {
       in_comments = level == 2 && trim(line.substr(2)) == "Comments";
       if (in_comments) {
@@ -586,10 +664,6 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
     }
     if (!in_comments) {
       item.description += line;
-      continue;
-    }
-    if (std::optional<Comment> comment = parse_comment_heading(line)) {
-      item.comments.push_back(std::move(*comment));
       continue;
     }
     // Text before the first comment belongs to none, and a level-3 heading
@@ -617,6 +691,15 @@ ParsedItem parse_item(std::string_view text) {
   const auto heading_line =
       std::ranges::find(lines, std::size_t{1}, heading_level);
   if (heading_line == lines.end()) {
+    const auto deeper = std::ranges::find_if(
+        lines, [](std::string_view line) { return heading_level(line) > 1; });
+    if (deeper != lines.end()) {
+      return unreadable("no-heading",
+                        "line " + std::to_string(deeper - lines.begin() + 1) +
+                            ": the first heading has more than one star",
+                        "give the item's own heading one star, and its "
+                        "subheadings two or more");
+    }
     return unreadable("no-heading", "line 1: no top-level heading",
                       "start the item with a line like: * TODO Title");
   }
@@ -624,11 +707,15 @@ ParsedItem parse_item(std::string_view text) {
   const std::string at_heading = "line " + std::to_string(heading + 1) + ": ";
 
   // Find the ID first: every other finding names the item it's about. Org
-  // wants the drawer right below the heading or its planning line.
-  const bool has_planning =
-      heading + 1 < lines.size() && is_planning_line(lines[heading + 1]);
-  Drawer drawer =
-      parse_drawer(lines, heading + (has_planning ? 2 : 1)).value_or(Drawer{});
+  // wants the drawer right below the heading or its planning line, but a union
+  // merge can leave several of both above it.
+  std::size_t drawer_line = heading + 1;
+  while (drawer_line < lines.size() &&
+         (heading_level(lines[drawer_line]) == 1 ||
+          is_planning_line(lines[drawer_line]))) {
+    ++drawer_line;
+  }
+  Drawer drawer = parse_drawer(lines, drawer_line).value_or(Drawer{});
   const std::optional<PropertyLine> id_property =
       take_property(drawer.properties, "JR_ID");
   if (!id_property) {
@@ -646,12 +733,41 @@ ParsedItem parse_item(std::string_view text) {
 
   Parse parse{.item = {.id = *id}};
   parse_heading(lines[heading], heading, parse);
-  if (has_planning) {
-    parse_planning(lines[heading + 1], heading + 1, parse);
+  const bool open =
+      parse.item.status == Status::todo || parse.item.status == Status::none;
+  bool has_planning = false;
+  bool below_second = false; // a second heading
+  for (std::size_t i = heading + 1; i < drawer_line; ++i) {
+    if (heading_level(lines[i]) == 1) {
+      parse.second_heading(i, heading, lines[i], "delete the wrong one");
+      below_second = true;
+      continue;
+    }
+    const std::optional<Timestamp> closed = parse.item.closed;
+    if (has_planning) {
+      parse_second_planning(lines[i], i, parse);
+    } else {
+      parse_planning(lines[i], i, parse);
+      has_planning = true;
+    }
+    // There, CLOSED goes with the other heading's DONE or DROPPED.
+    if (below_second && open) {
+      parse.item.closed = closed;
+    }
+  }
+  for (const std::size_t i : drawer.bad_lines) {
+    const std::string_view line = trim(lines[i]);
+    parse.add("bad-drawer-line", i,
+              "not a property:", line.empty() ? "(blank line)" : line,
+              "remove it from the property drawer");
+  }
+  if (!drawer.closed) {
+    parse.add("open-drawer", drawer_line, "property drawer without :END:", "",
+              "add :END: after the last property");
   }
   parse_properties(std::move(drawer.properties), parse);
   const std::size_t body = parse_logbook(lines, drawer.end, parse.item);
-  parse_body(lines, body, parse);
+  parse_body(lines, body, heading, parse);
   return {.item = std::move(parse.item), .findings = std::move(parse.findings)};
 }
 
