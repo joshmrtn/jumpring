@@ -75,8 +75,9 @@ Decision Record (ADR) in
   - =CLOSED=, =SCHEDULED=, =DEADLINE= in any order on the planning line;
   - tags on the heading;
   - property drawer alignment and spacing;
-  - state-change lines, in a =:LOGBOOK:= drawer or directly under the
-    heading, and =:LAST_REPEAT:=;
+  - log entries as stock org writes them (state changes, notes, rescheduling
+    and so on), in a =:LOGBOOK:= drawer or loose below the property drawer,
+    and =:LAST_REPEAT:=;
   - anything in the description, including the user's own subheadings.
 
   These are preserved as-is. Structural damage — a changed heading level, a

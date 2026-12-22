@@ -1,0 +1,11 @@
+#+TODO: TODO | DONE DROPPED
+* TODO Buy milk
+SCHEDULED: <2027-01-04 Mon +1w>
+:PROPERTIES:
+:JR_ID:    B7QM2D9X
+:CREATED:  [2026-12-19 Sat 17:40]
+:LAST_REPEAT: [2026-12-28 Mon 09:05]
+:END:
+- State "DONE"       from "TODO"       [2026-12-28 Mon 09:05]
+- State "DONE"       from "TODO"       [2026-12-21 Mon 08:30]
+- Two litres.

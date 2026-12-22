@@ -154,7 +154,38 @@ constexpr std::string_view active_fix = "write it like <2026-12-22 Tue>";
 constexpr std::string_view inactive_fix =
     "write it like [2026-12-22 Tue 09:00]";
 
-// * TODO [#B] Title
+// As in org: ASCII letters and digits, _@#%, and the colons between tags. Org
+// also allows letters outside ASCII; here any such character counts as one.
+bool is_tag_char(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || static_cast<unsigned char>(c) >= 0x80 ||
+         std::string_view("_@#%:").find(c) != std::string_view::npos;
+}
+
+// Removes :tag:tag: from the end of `title` and returns the tags. They must
+// be a word of their own, so "Title:a:" has none.
+std::vector<std::string> take_tags(std::string_view& title) {
+  // If there is no blank, npos + 1 wraps around to 0: the whole title.
+  const std::size_t begin = title.find_last_of(blanks) + 1;
+  std::string_view word = title.substr(begin);
+  if (word.size() < 3 || !word.starts_with(':') || !word.ends_with(':') ||
+      !std::ranges::all_of(word, is_tag_char)) {
+    return {};
+  }
+  title = trim(title.substr(0, begin));
+
+  std::vector<std::string> tags;
+  while (!word.empty()) {
+    const std::size_t size = word.find(':'); // word ends with one
+    if (size > 0) {
+      tags.emplace_back(word.substr(0, size));
+    }
+    word.remove_prefix(size + 1);
+  }
+  return tags;
+}
+
+// * TODO [#B] Title :tag:tag:
 void parse_heading(std::string_view line, std::size_t index, Parse& parse) {
   Item& item = parse.item;
   std::string_view rest = trim(line.substr(1)); // after the star
@@ -183,6 +214,7 @@ void parse_heading(std::string_view line, std::size_t index, Parse& parse) {
     }
     rest = trim_left(rest.substr(4));
   }
+  item.tags = take_tags(rest);
   item.title = rest;
 }
 
@@ -402,7 +434,143 @@ std::optional<Comment> parse_comment_heading(std::string_view line) {
   return comment;
 }
 
-// Everything after the property drawer: the description and the comments.
+// The column the text starts in. As in org, a tab reaches the next multiple
+// of 8.
+std::size_t indentation(std::string_view line) {
+  std::size_t column = 0;
+  for (const char c : line) {
+    if (c == '\t') {
+      column += 8 - column % 8;
+    } else if (c == ' ') {
+      ++column;
+    } else {
+      break;
+    }
+  }
+  return column;
+}
+
+// The line after the :LOGBOOK: drawer that starts at line `begin`, or `begin`
+// if there is none. A drawer can't contain a heading.
+std::size_t find_logbook_end(const std::vector<std::string_view>& lines,
+                             std::size_t begin) {
+  if (!equal_ignoring_case(trim(lines[begin]), ":LOGBOOK:")) {
+    return begin;
+  }
+  for (std::size_t i = begin + 1;
+       i < lines.size() && heading_level(lines[i]) == 0; ++i) {
+    if (equal_ignoring_case(trim(lines[i]), ":END:")) {
+      return i + 1;
+    }
+  }
+  return begin;
+}
+
+// Whether `text` has the words of `pattern`, in which % stands for a quoted
+// state or date that may be missing.
+bool matches_log_heading(std::string_view text, std::string_view pattern) {
+  while (!trim(pattern).empty()) {
+    const std::string_view word = take_word(pattern);
+    if (word != "%") {
+      if (take_word(text) != word) {
+        return false;
+      }
+      continue;
+    }
+    text = trim_left(text);
+    if (text.starts_with('"')) {
+      const std::size_t close = text.find('"', 1);
+      if (close == text.npos) {
+        return false;
+      }
+      text.remove_prefix(close + 1);
+    }
+  }
+  return trim(text).empty();
+}
+
+// The line after the log entry that starts at line `begin`, or `begin` if
+// there is none. Two backslashes at the end of the first line (left out here,
+// since they'd continue the comment) announce a note:
+//   - State "DONE"       from "TODO"       [2026-12-21 Mon 08:30]
+//     A note, indented deeper than the dash. It may contain blank lines, but
+//     two in a row end it, as they end any org list item.
+std::size_t find_log_entry_end(const std::vector<std::string_view>& lines,
+                               std::size_t begin) {
+  // Org's defaults (org-log-note-headings), without the timestamp at the end.
+  constexpr std::array<std::string_view, 8> headings{
+      "State % from %",
+      "CLOSING NOTE",
+      "Note taken on",
+      "Rescheduled from % on",
+      "Not scheduled, was % on",
+      "New deadline from % on",
+      "Removed deadline, was % on",
+      "Refiled on"};
+
+  std::string_view first = trim(lines[begin]);
+  if (!first.starts_with("- ")) {
+    return begin;
+  }
+  first.remove_prefix(2);
+  const bool has_note = first.ends_with("\\\\");
+  if (has_note) {
+    first = trim(first.substr(0, first.size() - 2));
+  }
+  const std::size_t time = first.rfind('[');
+  if (time == first.npos || !Timestamp::parse(first.substr(time)) ||
+      std::ranges::none_of(headings, [&](std::string_view heading) {
+        return matches_log_heading(first.substr(0, time), heading);
+      })) {
+    return begin;
+  }
+
+  std::size_t end = begin + 1;
+  // `end` stays put on a blank line, which counts only if more text follows.
+  for (std::size_t i = end; has_note && i < lines.size() && i <= end + 1; ++i) {
+    if (trim(lines[i]).empty()) {
+      continue;
+    }
+    if (indentation(lines[i]) <= indentation(lines[begin])) {
+      break;
+    }
+    end = i + 1;
+  }
+  return end;
+}
+
+// Reads the log entries at line `begin`, the first below the property drawer,
+// and returns the line after them. Org leaves blank lines there alone and logs
+// below them; blank lines with no log entry after them are description.
+std::size_t parse_logbook(const std::vector<std::string_view>& lines,
+                          std::size_t begin, Item& item) {
+  const auto append = [&](std::size_t from, std::size_t to) {
+    for (std::size_t i = from; i < to; ++i) {
+      item.logbook += lines[i];
+    }
+  };
+  std::size_t body = begin;
+  for (std::size_t i = begin; i < lines.size();) {
+    if (trim(lines[i]).empty()) {
+      ++i;
+      continue;
+    }
+    if (const std::size_t end = find_logbook_end(lines, i); end != i) {
+      append(i + 1, end - 1); // without :LOGBOOK: and :END:
+      body = end;
+    } else if (const std::size_t after = find_log_entry_end(lines, i);
+               after != i) {
+      append(i, after);
+      body = after;
+    } else {
+      break;
+    }
+    i = body;
+  }
+  return body;
+}
+
+// Everything after the log entries: the description and the comments.
 void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
                 Parse& parse) {
   Item& item = parse.item;
@@ -482,7 +650,8 @@ ParsedItem parse_item(std::string_view text) {
     parse_planning(lines[heading + 1], heading + 1, parse);
   }
   parse_properties(std::move(drawer.properties), parse);
-  parse_body(lines, drawer.end, parse);
+  const std::size_t body = parse_logbook(lines, drawer.end, parse.item);
+  parse_body(lines, body, parse);
   return {.item = std::move(parse.item), .findings = std::move(parse.findings)};
 }
 
