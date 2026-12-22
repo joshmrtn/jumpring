@@ -411,6 +411,29 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
           std::vector<std::string>{
               "repeated-value A48K7QZ2 SCHEDULED <2026-12-23 Wed>"});
   }
+  SUBCASE("several words instead of a date") {
+    const ParsedItem parsed =
+        parse("SCHEDULED: next week DEADLINE: <2027-01-05 Tue>");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->deadline == deadline);
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"bad-value A48K7QZ2 SCHEDULED next week"});
+  }
+  SUBCASE("text after a date") {
+    const ParsedItem parsed = parse("SCHEDULED: <2026-12-22 Tue> call Bob");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->scheduled == scheduled);
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"extra-text A48K7QZ2 call Bob"});
+  }
+  SUBCASE("a date range: the start counts") {
+    const ParsedItem parsed =
+        parse("SCHEDULED: <2026-12-22 Tue>--<2026-12-23 Wed>");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->scheduled == scheduled);
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"extra-text A48K7QZ2 --<2026-12-23 Wed>"});
+  }
   SUBCASE("a repeat after a broken one") {
     const ParsedItem parsed = parse("SCHEDULED: x SCHEDULED: <2026-12-22 Tue>");
     REQUIRE(parsed.item.has_value());

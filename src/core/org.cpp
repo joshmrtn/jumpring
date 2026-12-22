@@ -108,7 +108,7 @@ void parse_heading(std::string_view line, std::size_t index, Parse& parse) {
 }
 
 // SCHEDULED: <...> DEADLINE: <...> CLOSED: [...], in any order. As in org,
-// other text on the line is skipped.
+// other text on the line doesn't count; it's reported.
 void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
   struct Field {
     std::string_view name;
@@ -123,9 +123,16 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
           .name = "DEADLINE", .value = parse.item.deadline, .fix = active_fix},
       Field{.name = "CLOSED", .value = parse.item.closed, .fix = inactive_fix}};
 
-  for (const auto& [name, value, text] : split_planning(line)) {
+  for (const PlanningField& part : split_planning(line)) {
+    const auto& [name, value, range_end, extra, text] = part;
     if (value.empty()) {
       continue; // counts as absent
+    }
+    for (const std::string_view ignored : {range_end, extra}) {
+      if (!ignored.empty()) {
+        parse.add("extra-text", index, "ignoring text after a date:", ignored,
+                  "move it to the description");
+      }
     }
     const auto field = std::ranges::find(fields, name, &Field::name);
     const std::optional<Timestamp> time = Timestamp::parse(value);
