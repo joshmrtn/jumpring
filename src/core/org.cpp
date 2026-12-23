@@ -193,6 +193,30 @@ void report_repeated_properties(const std::vector<PropertyLine>& properties,
   }
 }
 
+// Reports :NAME+: lines for jr's own properties. Org adds their values to
+// :NAME:, but jr doesn't use them: a dependency there would go unnoticed.
+void report_added_values(const std::vector<PropertyLine>& properties,
+                         Parse& parse) {
+  constexpr std::array<std::string_view, 9> names{
+      "JR_ID", "CREATED", "AUTHOR", "KIND",       "SUMMARY",
+      "NEEDS", "PROJECT", "FILES",  "LAST_REPEAT"};
+  for (const PropertyLine& property : properties) {
+    if (!property.name.ends_with('+') || property.value.empty()) {
+      continue;
+    }
+    const std::string_view base =
+        property.name.substr(0, property.name.size() - 1);
+    const auto name = std::ranges::find_if(names, [&](std::string_view own) {
+      return equal_ignoring_case(own, base);
+    });
+    if (name != names.end()) {
+      parse.bad_value(property.line, property.name, property.value,
+                      "move the value to :" + std::string(*name) +
+                          ": or remove the line");
+    }
+  }
+}
+
 void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
   Item& item = parse.item;
   // An empty value counts as absent.
@@ -576,6 +600,7 @@ ParsedItem parse_item(std::string_view text) {
               "add :END: after the last property");
   }
   report_repeated_properties(all_properties, parse);
+  report_added_values(all_properties, parse);
   parse_properties(std::move(drawer.properties), parse);
   const std::size_t body = parse_logbook(lines, drawer.end, parse);
   parse_body(lines, body, heading, parse);
