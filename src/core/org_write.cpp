@@ -9,6 +9,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -128,6 +129,14 @@ std::string whole_lines(const std::string& text) {
   return text.empty() || text.ends_with('\n') ? text : text + '\n';
 }
 
+constexpr std::string_view comments_heading = "** Comments";
+
+// *** [2026-12-20 Sun 09:12] author, without a newline.
+std::string comment_heading(const Comment& comment) {
+  return "*** " + comment.time.text() +
+         (comment.author ? ' ' + *comment.author : "");
+}
+
 // An existing file being changed. Removed lines become empty and new ones are
 // kept apart, so the indexes that `head` holds stay valid.
 struct Update {
@@ -149,6 +158,17 @@ struct Update {
 
   void insert_below(std::size_t index, const std::string& line) {
     added[index] += indentation + line + newline;
+  }
+
+  // Unlike insert_below(), for text that isn't in the head: not indented, and
+  // of any number of lines, which get the file's line endings.
+  void insert_text_below(std::size_t index, std::string_view text) {
+    for (std::string_view line : split_lines(text)) {
+      if (line.ends_with('\n')) {
+        line.remove_suffix(line.ends_with("\r\n") ? 2 : 1);
+      }
+      added[index] += std::string(line) + newline;
+    }
   }
 
   [[nodiscard]] std::string text() const {
@@ -498,12 +518,27 @@ void replace_description(const ParsedItem& old, const Item& item,
     update.lines[i].clear();
   }
   // There's always a line above: the item has at least a heading.
-  std::string& added = update.added[old.body - 1];
-  for (std::string_view line : split_lines(item.description)) {
-    if (line.ends_with('\n')) {
-      line.remove_suffix(line.ends_with("\r\n") ? 2 : 1);
-    }
-    added += std::string(line) + update.newline;
+  update.insert_text_below(old.body - 1, item.description);
+}
+
+// Whether `comments` are the `old` ones, with or without new ones after them.
+bool only_adds_comments(const std::vector<Comment>& old,
+                        const std::vector<Comment>& comments) {
+  return old.size() <= comments.size() &&
+         std::equal(old.begin(), old.end(), comments.begin());
+}
+
+// Call this after replace_description(): in a file without comments, both can
+// go below the same line, and the description must come first.
+void add_comments(const ParsedItem& old, std::span<const Comment> comments,
+                  Update& update) {
+  const std::size_t above = old.comments_end.value_or(update.lines.size()) - 1;
+  if (!old.comments_end) {
+    update.insert_text_below(above, comments_heading);
+  }
+  for (const Comment& comment : comments) {
+    update.insert_text_below(above, comment_heading(comment));
+    update.insert_text_below(above, comment.body);
   }
 }
 
@@ -519,12 +554,10 @@ std::string write_item(const Item& item) {
   }
   text += whole_lines(item.description);
   if (!item.comments.empty()) {
-    text += "** Comments\n";
+    text += std::string(comments_heading) + '\n';
   }
   for (const Comment& comment : item.comments) {
-    text += "*** " + comment.time.text();
-    text += comment.author ? ' ' + *comment.author : "";
-    text += '\n' + whole_lines(comment.body);
+    text += comment_heading(comment) + '\n' + whole_lines(comment.body);
   }
   return text;
 }
@@ -535,16 +568,24 @@ std::optional<std::string> update_item(std::string_view text,
   const std::optional<Item>& old = parsed.item;
   const std::vector<std::string_view> old_lines = split_lines(text);
   const std::optional<Head> head = find_head(old_lines);
-  if (!old || !head || old->id != item.id) {
+  if (!old || !head || old->id != item.id ||
+      !only_adds_comments(old->comments, item.comments)) {
     return std::nullopt;
   }
   const bool expand = only_expands_mentions(old->description, item.description);
-  // The lines from a second top-level heading on are probably another item,
-  // which replacing the description would delete.
-  if (!expand &&
-      std::ranges::any_of(parsed.description_lines, [&](std::size_t i) {
+  const std::span new_comments =
+      std::span(item.comments).subspan(old->comments.size());
+  // The lines from a second top-level heading on are probably another item.
+  // Replacing the description would delete it, and a comment below its heading
+  // would become part of it.
+  const auto second_heading =
+      std::ranges::find_if(parsed.description_lines, [&](std::size_t i) {
         return heading_level(old_lines[i]) == 1;
-      })) {
+      });
+  if (second_heading != parsed.description_lines.end() &&
+      (!expand ||
+       (!new_comments.empty() &&
+        *second_heading < parsed.comments_end.value_or(old_lines.size())))) {
     return std::nullopt;
   }
   const std::string_view heading = old_lines[head->heading];
@@ -562,6 +603,9 @@ std::optional<std::string> update_item(std::string_view text,
     expand_description(parsed, item, update);
   } else {
     replace_description(parsed, item, update);
+  }
+  if (!new_comments.empty()) {
+    add_comments(parsed, new_comments, update);
   }
   return update.text();
 }

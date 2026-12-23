@@ -127,17 +127,19 @@ Nothing in =core= includes anything from another layer.
 
 Free functions:
 - =parse_item(text) → ParsedItem= — an =optional<Item>=, a =vector<Finding>=, and
-  which lines hold the description (for =update_item()=). No item when the
-  text has no top-level heading or no valid =JR_ID=; the findings say why. Any
-  other value that can't be read is left out of the item and reported.
-  Structural damage (a second top-level heading, a broken property drawer) is
-  reported and read as far as possible.
+  which lines hold the description and the comments (for =update_item()=). No
+  item when the text has no top-level heading or no valid =JR_ID=; the findings
+  say why. Any other value that can't be read is left out of the item and
+  reported. Structural damage (a second top-level heading, a broken property
+  drawer) is reported and read as far as possible.
 - =write_item(const Item&) → text= — a new file, in canonical form
 - =update_item(text, const Item&) → optional<text>= — the existing file with
-  only the changed lines edited; nothing if it doesn't hold that item. It finds
-  the lines with the same code as =parse_item()= (=org_head=), or is told them
-  (the description), so a value changes where it was read from. A new
-  description gets the file's line endings.
+  only the changed lines edited; nothing if it doesn't hold that item, or if
+  the change could damage another item that a bad merge left in the file. It
+  finds the lines with the same code as =parse_item()= (=org_head=), or is told
+  them (the description and comments), so a value changes where it was read
+  from. A new description or comment gets the file's line endings. Comments are
+  only ever added: changing or removing one is refused.
 - =validate(const Snapshot&) → vector<Finding>=
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 

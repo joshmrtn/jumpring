@@ -34,6 +34,7 @@ struct Parse {
   Item item;
   std::vector<Finding> findings = {};
   std::vector<std::size_t> description_lines = {};
+  std::optional<std::size_t> comments_end = {};
 
   // `what` is the text the problem is about; with the code and the ID it makes
   // up the key. It may be empty if an item can have the problem only once.
@@ -425,12 +426,14 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
                     "start each comment with three stars");
         }
         item.comments.push_back(std::move(*comment));
+        parse.comments_end = i + 1;
         continue;
       }
     }
     if (level == 1 || level == 2) {
       in_comments = level == 2 && trim(line.substr(2)) == "Comments";
       if (in_comments) {
+        parse.comments_end = i + 1;
         continue;
       }
     }
@@ -439,6 +442,7 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
       parse.description_lines.push_back(i);
       continue;
     }
+    parse.comments_end = i + 1;
     // Text before the first comment belongs to none, and a level-3 heading
     // without a timestamp was probably meant to start one.
     if (level == 3 || (item.comments.empty() && !trim(line).empty())) {
@@ -534,7 +538,8 @@ ParsedItem parse_item(std::string_view text) {
   return {.item = std::move(parse.item),
           .findings = std::move(parse.findings),
           .body = body,
-          .description_lines = std::move(parse.description_lines)};
+          .description_lines = std::move(parse.description_lines),
+          .comments_end = parse.comments_end};
 }
 
 } // namespace jumpring

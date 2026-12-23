@@ -21,6 +21,9 @@ struct ParsedItem {
   // Those can be in several places: it goes on below the comments.
   std::size_t body = 0;
   std::vector<std::size_t> description_lines = {};
+  // The line below the comments, where update_item() adds a new one. Empty
+  // without a Comments heading; if there are several, the last one counts.
+  std::optional<std::size_t> comments_end = {};
 };
 
 // Reads one item file. A value that can't be read (a broken date, say) is
@@ -42,9 +45,9 @@ std::string write_item(const Item& item);
 // entry that can't be read stays when its list changes. Nothing if `text`
 // doesn't read as an item with the same ID.
 //
-// Covers the heading, the planning line, jr's own properties and the
-// description. Changes to the rest of the item (tags, other properties,
-// logbook, comments) are not written.
+// Covers the heading, the planning line, jr's own properties, the description
+// and new comments. Changes to the rest of the item (tags, other properties,
+// logbook) are not written.
 //
 // A description in which only mentions changed, from #A48 to the full
 // #A48K7QZ2, is updated in place: every other character stays as it is.
@@ -54,12 +57,17 @@ std::string write_item(const Item& item);
 // is returned if the old one contains a second top-level heading: that's
 // probably another item, left there by a bad merge, and would be lost.
 //
+// New comments go below the existing ones, with the file's line endings and a
+// newline at the end. Nothing is returned if an existing comment changed or is
+// gone, or if a second top-level heading comes before the new one's place: it
+// would end up in the other item.
+//
 // Before saving, check that the result:
 // - reads back as `item`, apart from those line endings. A description can be
 //   taken for something else: its first lines for properties if the drawer has
 //   no :END:, or for part of a log note above them if they're indented.
 // - has no new findings. A description line like "* one" reads back fine, but
-//   is a second top-level heading.
+//   is a second top-level heading. In a comment, it also ends the comment.
 std::optional<std::string> update_item(std::string_view text, const Item& item);
 
 } // namespace jumpring
