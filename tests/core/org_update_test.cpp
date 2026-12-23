@@ -91,6 +91,14 @@ Change add_comment(const std::string& body) {
   };
 }
 
+std::string log_entry() {
+  return "- State \"DONE\"       from \"TODO\"       [2026-12-22 Tue 09:00]\n";
+}
+
+Change add_log(const std::string& entries) {
+  return [=](Item& item) { item.logbook.insert(0, entries); };
+}
+
 } // namespace
 
 TEST_CASE("Any fixture is written back byte for byte when nothing changed") {
@@ -660,6 +668,101 @@ TEST_CASE("Existing comments can't be rewritten or removed") {
        }) {
     Item item = parse(text);
     change(item);
+    CHECK(update_item(text, item) == std::nullopt);
+  }
+}
+
+TEST_CASE("A new log entry goes to the top of the first drawer") {
+  const std::string head = file("* TODO Title", "", "");
+  const std::string old = "- Note taken on [2026-12-20 Sun 09:00]\n";
+  // `log` with `expected` in its place, below the property drawer.
+  const auto check = [&](const std::string& log, const std::string& expected) {
+    CAPTURE(log);
+    CHECK(update(replace(head, "Text.\n", log + "Text.\n"),
+                 add_log(log_entry())) ==
+          replace(head, "Text.\n", expected + "Text.\n"));
+  };
+  const std::string added = ":LOGBOOK:\n" + log_entry();
+  const std::string drawer = ":LOGBOOK:\n" + old + ":END:\n";
+  check(drawer, added + old + ":END:\n");
+  check(":logbook:\n:end:\n", ":logbook:\n" + log_entry() + ":end:\n");
+  check(old + "\n" + drawer + old, old + "\n" + added + old + ":END:\n" + old);
+  check(drawer + drawer, added + old + ":END:\n" + drawer);
+}
+
+TEST_CASE("Without a drawer, a new log entry comes with one") {
+  const std::string head = replace(file("* TODO Title", "", ""), "Text.\n", "");
+  const std::string drawer = ":LOGBOOK:\n" + log_entry() + ":END:\n";
+  // Org would end a drawer around this note at its indented :END:.
+  const std::string note = "- Note taken on [2026-12-20 Sun 09:00] \\\\\n"
+                           "  One.\n  :END:\n  Two.\n";
+  for (const std::string& below :
+       {std::string(), std::string("Text.\n"), std::string("\nText.\n"),
+        note + "Text.\n", std::string(":LOGBOOK:\nNever closed.\n** Plan\n"),
+        "Text.\n" + drawer, "** Plan\n" + drawer}) {
+    CAPTURE(below);
+    CHECK(update(head + below, add_log(log_entry())) == head + drawer + below);
+  }
+}
+
+TEST_CASE("A new log entry is indented like the drawer") {
+  const std::string start = "* TODO Title\n  :PROPERTIES:\n"
+                            "  :JR_ID: A48K7QZ2\n  :END:\n";
+  const std::string old = "- Note taken on [2026-12-20 Sun 09:00]\n";
+  const auto add = [&](const std::string& log) {
+    Item item = parse(start + log);
+    add_log("- Note taken on [2026-12-22 Tue 09:00] \\\\\n  One.\n\n  Two.\n")(
+        item);
+    return update_item(start + log, item);
+  };
+  const auto added = [](const std::string& indentation) {
+    return indentation + "- Note taken on [2026-12-22 Tue 09:00] \\\\\n" +
+           indentation + "  One.\n\n" + indentation + "  Two.\n";
+  };
+  CHECK(add("") == start + "  :LOGBOOK:\n" + added("  ") + "  :END:\n");
+  // As in org, how the old entries are indented doesn't matter.
+  CHECK(add("\t:LOGBOOK:\n" + old + "\t:END:\n") ==
+        start + "\t:LOGBOOK:\n" + added("\t") + old + "\t:END:\n");
+}
+
+TEST_CASE("A new log entry gets the file's line endings") {
+  const std::string text = "* TODO Title\r\n:PROPERTIES:\r\n"
+                           ":JR_ID: A48K7QZ2\r\n:END:";
+  Item item = parse(text);
+  item.logbook = "- Note taken on [2026-12-22 Tue 09:00] \\\\\n  One.";
+  CHECK(update_item(text, item) ==
+        text + "\r\n:LOGBOOK:\r\n- Note taken on [2026-12-22 Tue 09:00] \\\\"
+               "\r\n  One.\r\n:END:\r\n");
+}
+
+TEST_CASE("A log entry can be added together with everything else") {
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const Change change = [](Item& item) {
+    item.last_repeat = time("[2026-12-22 Tue 09:00]");
+    item.description = "New.\n";
+    add_log(log_entry())(item);
+    add_comment("Comment.\n")(item);
+  };
+  const std::string property = ":LAST_REPEAT: [2026-12-22 Tue 09:00]\n";
+  const std::string body = ":LOGBOOK:\n" + log_entry() +
+                           ":END:\nNew.\n** Comments\n"
+                           "*** [2026-12-22 Tue 09:00]\nComment.\n";
+  CHECK(update(text + ":END:\n", change) == text + property + ":END:\n" + body);
+  // Without :END:, all of it goes below the same line.
+  CHECK(update(text, change) == text + property + body);
+}
+
+TEST_CASE("Existing log entries can't be changed or removed") {
+  const std::string text = read_fixture("emacs_logbook.org");
+  const std::string log = parse(text).logbook;
+  for (const std::string& changed :
+       {std::string(), log.substr(log.find('\n') + 1), log + log_entry(),
+        log_entry() + replace(log, "2026-12-21", "2026-12-22"),
+        // Without a newline, it would run into the next entry.
+        std::string("- Note taken on [2026-12-22 Tue 09:00]") + log}) {
+    CAPTURE(changed);
+    Item item = parse(text);
+    item.logbook = changed;
     CHECK(update_item(text, item) == std::nullopt);
   }
 }

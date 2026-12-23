@@ -89,8 +89,9 @@ Decision Record (ADR) in
   replaces, inserts or removes just the lines the change requires: the
   heading line, the planning line, a property, the description (replaced by
   =jr edit -d=, or with short mentions expanded in place), a comment's text
-  (mentions expanded), or an appended comment or logbook entry. Every other
-  byte stays as it was. Only a new file is written in canonical form.
+  (mentions expanded), an appended comment, or a logbook entry added on top.
+  Every other byte stays as it was. Only a new file is written in canonical
+  form.
   Reformatting the whole file on every write would make noisy diffs of hand
   edits, and under union merge (see
   [[*Sync: the user's job, with a documented recipe]]) every reformatted line
@@ -189,7 +190,9 @@ Decision Record (ADR) in
   and keeps it TODO. It records the completion in =:LAST_REPEAT:= and a
   state-change line in a =:LOGBOOK:= drawer. Stock org (with
   =org-log-into-drawer= unset) puts that line directly under the heading
-  instead; jr reads both, and writes only the drawer.
+  instead; jr reads both, and writes only the drawer. As in org, the newest
+  entry goes on top, in the first drawer. A drawer further down, inside the
+  description, is part of the description: jr adds its own above it.
 - Nothing may =:NEEDS:= a repeating item: it never resolves (same reasoning as
   notes). A repeating item may itself need a one-off item.
 - Month arithmetic follows Emacs, which doesn't clamp: Jan 31 + 1m is "Feb 31",

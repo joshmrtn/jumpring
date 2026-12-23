@@ -160,13 +160,15 @@ struct Update {
     added[index] += indentation + line + newline;
   }
 
-  // Unlike insert_below(), for text that isn't in the head: not indented, and
-  // of any number of lines, which get the file's line endings.
-  void insert_text_below(std::size_t index, std::string_view text) {
+  // Unlike insert_below(), for text that isn't in the head: of any number of
+  // lines, which get the file's line endings. Blank ones aren't indented.
+  void insert_text_below(std::size_t index, std::string_view text,
+                         std::string_view indent = "") {
     for (std::string_view line : split_lines(text)) {
       if (line.ends_with('\n')) {
         line.remove_suffix(line.ends_with("\r\n") ? 2 : 1);
       }
+      added[index] += trim(line).empty() ? "" : indent;
       added[index] += std::string(line) + newline;
     }
   }
@@ -510,8 +512,42 @@ void replace_lines(std::span<const std::size_t> indexes, std::string_view text,
   }
 }
 
-// Call this after update_properties(): in a drawer without :END:, a new
-// property goes below the same line, and must come first.
+// The entries that `log` has in front of the `old` ones. Nothing if an old one
+// is gone or changed, or if the last new one would run into it.
+std::optional<std::string_view> new_log_entries(std::string_view old,
+                                                std::string_view log) {
+  if (!log.ends_with(old)) {
+    return std::nullopt;
+  }
+  const std::string_view entries = log.substr(0, log.size() - old.size());
+  if (!entries.empty() && !old.empty() && !entries.ends_with('\n')) {
+    return std::nullopt;
+  }
+  return entries;
+}
+
+// At the top of the first :LOGBOOK: drawer, like org, or in a new one right
+// below the property drawer. Entries outside a drawer stay there: one can hold
+// an :END: line, which would end a drawer put around it.
+//
+// Call this after update_properties(): in a property drawer without :END:, a
+// new property goes below the same line, and must come first.
+void add_log_entries(const ParsedItem& old, std::string_view entries,
+                     Update& update) {
+  if (old.log_drawer) {
+    const std::size_t drawer = *old.log_drawer;
+    update.insert_text_below(drawer, entries,
+                             leading_blanks(update.old_lines[drawer]));
+    return;
+  }
+  const std::size_t above = update.head.drawer.end - 1;
+  update.insert_below(above, ":LOGBOOK:");
+  update.insert_text_below(above, entries, update.indentation);
+  update.insert_below(above, ":END:");
+}
+
+// Call this after update_properties() and add_log_entries(): what they add can
+// go below the same line, and must come first.
 void replace_description(const ParsedItem& old, const Item& item,
                          Update& update) {
   for (const std::size_t i : old.description_lines) {
@@ -588,6 +624,11 @@ std::optional<std::string> update_item(std::string_view text,
       !keeps_comments(old->comments, item.comments)) {
     return std::nullopt;
   }
+  const std::optional<std::string_view> log_entries =
+      new_log_entries(old->logbook, item.logbook);
+  if (!log_entries) {
+    return std::nullopt;
+  }
   const bool expand = only_expands_mentions(old->description, item.description);
   const std::span comments(item.comments);
   const std::span old_comments = comments.first(old->comments.size());
@@ -616,6 +657,9 @@ std::optional<std::string> update_item(std::string_view text,
   update_heading(*old, item, update);
   update_planning(*old, item, update);
   update_properties(*old, item, update);
+  if (!log_entries->empty()) {
+    add_log_entries(parsed, *log_entries, update);
+  }
   if (expand) {
     replace_lines(parsed.description_lines, item.description, update);
   } else {

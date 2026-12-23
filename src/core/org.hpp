@@ -49,9 +49,9 @@ std::string write_item(const Item& item);
 // entry that can't be read stays when its list changes. Nothing if `text`
 // doesn't read as an item with the same ID.
 //
-// Covers the heading, the planning line, jr's own properties, the description
-// and the comments. Changes to the rest of the item (tags, other properties,
-// logbook) are not written.
+// Covers the heading, the planning line, jr's own properties, the logbook, the
+// description and the comments. Changes to the rest of the item (tags, other
+// properties) are not written.
 //
 // A description or comment in which only mentions changed, from #A48 to the
 // full #A48K7QZ2, is updated in place: every other character stays as it is.
@@ -66,10 +66,16 @@ std::string write_item(const Item& item);
 // changed in any other way, or if a second top-level heading comes before the
 // new one's place: it would end up in the other item.
 //
+// New log entries go in front of the old ones in `item.logbook`. As in org,
+// they're added at the top of the first :LOGBOOK: drawer, indented like it, or
+// in a new drawer below the properties. They get the file's line endings, and
+// a newline at the end. Nothing is returned if the old log changed in any way.
+//
 // Before saving, check that the result:
-// - reads back as `item`, apart from those line endings. A description can be
-//   taken for something else: its first lines for properties if the drawer has
-//   no :END:, or for part of a log note above them if they're indented.
+// - reads back as `item`, apart from those line endings and that indentation.
+//   A description can be taken for something else: its first lines for
+//   properties if the drawer has no :END:, or for part of a log note above
+//   them if they're indented. An :END: line in a log entry ends the drawer.
 // - has no new findings. A description line like "* one" reads back fine, but
 //   is a second top-level heading. In a comment, it also ends the comment.
 std::optional<std::string> update_item(std::string_view text, const Item& item);
