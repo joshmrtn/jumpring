@@ -66,7 +66,7 @@ struct Timestamp {
   static std::optional<Timestamp> parse(std::string_view text);
 
   // The form Emacs writes.
-  std::string text() const;
+  [[nodiscard]] std::string text() const;
 
   friend bool operator==(const Timestamp&, const Timestamp&) = default;
 };
