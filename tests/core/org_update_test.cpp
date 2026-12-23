@@ -574,7 +574,81 @@ TEST_CASE("A comment isn't added below a second item") {
         head + comments + "*** [2026-12-22 Tue 09:00]\nNew.\n" + other);
 }
 
-TEST_CASE("Existing comments can't be changed or removed") {
+TEST_CASE("Expanded mentions change nothing else in the comments") {
+  // Mixed line endings, a second Comments heading with text of the comment
+  // above it, description in between, no newline at the end.
+  const std::string text = file("* TODO Title", "", "") +
+                           "** Comments\n*** [2026-12-20 Sun 09:12]  bob\n"
+                           "See #B7Q, (#d4e5).\r\n\n  Not #B7Q2M here.\n"
+                           "*** [2026-12-20 Sun 09:15]\n"
+                           "*** [2026-12-20 Sun 09:20] eve\nUnchanged #B7Q.\n"
+                           "** Plan\n- one\n** Comments\nMore.\n"
+                           "*** [2026-12-21 Mon 10:00]\nAfter #D4E";
+  const Change change = [](Item& item) {
+    REQUIRE(item.comments.size() == 4);
+    item.comments[0].body =
+        "See #B7QM2D9X, (#D4E5F6G7).\r\n\n  Not #B7Q2M here.\n";
+    item.comments[3].body = "After #D4E5F6G7";
+  };
+  std::string expected = replace(text, "#B7Q,", "#B7QM2D9X,");
+  expected = replace(expected, "#d4e5)", "#D4E5F6G7)");
+  expected = replace(expected, "After #D4E", "After #D4E5F6G7");
+  CHECK(update(text, change) == expected);
+}
+
+TEST_CASE("Mentions expand while a comment and a description are added") {
+  const std::string head = file("* TODO Title", "", "");
+  const std::string comments = "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                               "See #B7Q.";
+  const Change change = [](Item& item) {
+    item.description = "New.\n";
+    item.comments.front().body = "See #B7QM2D9X.";
+    add_comment("Newer.\n")(item);
+  };
+  Item item = parse(head + comments);
+  change(item);
+  // The old comment gets the newline it lacked.
+  CHECK(update_item(head + comments, item) ==
+        replace(head, "Text.\n", "New.\n") +
+            replace(comments, "#B7Q", "#B7QM2D9X") +
+            "\n*** [2026-12-22 Tue 09:00]\nNewer.\n");
+}
+
+TEST_CASE("Mentions expand in comments below a second item") {
+  // Unlike adding a comment, this moves nothing into the other item.
+  const std::string text = file("* TODO Title", "", "") +
+                           "* TODO Other\n** Comments\n"
+                           "*** [2026-12-20 Sun 09:12]\nSee #B7Q.\n";
+  const Change change = [](Item& item) {
+    item.comments.front().body = "See #B7QM2D9X.\n";
+  };
+  CHECK(update(text, change) == replace(text, "#B7Q", "#B7QM2D9X"));
+}
+
+TEST_CASE("Existing comments can't be changed in any other way") {
+  const std::string text = file("* TODO Title", "", "") +
+                           "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                           "See #B7Q.\n";
+  for (const Change& change : std::vector<Change>{
+           [](Item& item) { item.comments[0].body = "See #D4E5F6G7.\n"; },
+           [](Item& item) { item.comments[0].body = "See #B7QM2D9X!\n"; },
+           [](Item& item) { item.comments[0].body = "See #B7QM2D9X."; },
+           [](Item& item) {
+             item.comments[0].body = "See #B7QM2D9X.\n";
+             item.comments[0].author = "eve";
+           },
+           [](Item& item) {
+             item.comments[0].body = "See #B7QM2D9X.\n";
+             item.comments[0].time = time("[2026-12-20 Sun 09:13]");
+           },
+       }) {
+    Item item = parse(text);
+    change(item);
+    CHECK(update_item(text, item) == std::nullopt);
+  }
+}
+
+TEST_CASE("Existing comments can't be rewritten or removed") {
   const std::string text = read_fixture("todo_full.org");
   for (const Change& change : std::vector<Change>{
            [](Item& item) { item.comments.pop_back(); },

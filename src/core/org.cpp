@@ -34,6 +34,7 @@ struct Parse {
   Item item;
   std::vector<Finding> findings = {};
   std::vector<std::size_t> description_lines = {};
+  std::vector<std::size_t> comment_lines = {};
   std::optional<std::size_t> comments_end = {};
 
   // `what` is the text the problem is about; with the code and the ID it makes
@@ -451,6 +452,7 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
     }
     if (!item.comments.empty()) {
       item.comments.back().body += line;
+      parse.comment_lines.push_back(i);
     }
   }
 }
@@ -539,6 +541,7 @@ ParsedItem parse_item(std::string_view text) {
           .findings = std::move(parse.findings),
           .body = body,
           .description_lines = std::move(parse.description_lines),
+          .comment_lines = std::move(parse.comment_lines),
           .comments_end = parse.comments_end};
 }
 

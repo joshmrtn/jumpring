@@ -500,13 +500,13 @@ bool only_expands_mentions(std::string_view old, std::string_view text) {
   return old.empty() && text.empty();
 }
 
-// For a description that passes only_expands_mentions(): each line stays where
-// it is, with its own line ending.
-void expand_description(const ParsedItem& old, const Item& item,
-                        Update& update) {
-  const std::vector<std::string_view> lines = split_lines(item.description);
+// Puts each line of `text` where the old one is, at `indexes`. For text that
+// passes only_expands_mentions(), so there are as many lines as before.
+void replace_lines(std::span<const std::size_t> indexes, std::string_view text,
+                   Update& update) {
+  const std::vector<std::string_view> lines = split_lines(text);
   for (std::size_t i = 0; i < lines.size(); ++i) {
-    update.lines[old.description_lines[i]] = lines[i];
+    update.lines[indexes[i]] = lines[i];
   }
 }
 
@@ -521,11 +521,27 @@ void replace_description(const ParsedItem& old, const Item& item,
   update.insert_text_below(old.body - 1, item.description);
 }
 
-// Whether `comments` are the `old` ones, with or without new ones after them.
-bool only_adds_comments(const std::vector<Comment>& old,
-                        const std::vector<Comment>& comments) {
+// Whether `comments` are the `old` ones, apart from expanded mentions, with or
+// without new ones after them.
+bool keeps_comments(const std::vector<Comment>& old,
+                    const std::vector<Comment>& comments) {
   return old.size() <= comments.size() &&
-         std::equal(old.begin(), old.end(), comments.begin());
+         std::equal(old.begin(), old.end(), comments.begin(),
+                    [](const Comment& before, const Comment& after) {
+                      return before.time == after.time &&
+                             before.author == after.author &&
+                             only_expands_mentions(before.body, after.body);
+                    });
+}
+
+// For comments that pass keeps_comments().
+void expand_comments(const ParsedItem& old, std::span<const Comment> comments,
+                     Update& update) {
+  std::string bodies; // only the last can lack a newline, at the file's end
+  for (const Comment& comment : comments) {
+    bodies += comment.body;
+  }
+  replace_lines(old.comment_lines, bodies, update);
 }
 
 // Call this after replace_description(): in a file without comments, both can
@@ -569,12 +585,13 @@ std::optional<std::string> update_item(std::string_view text,
   const std::vector<std::string_view> old_lines = split_lines(text);
   const std::optional<Head> head = find_head(old_lines);
   if (!old || !head || old->id != item.id ||
-      !only_adds_comments(old->comments, item.comments)) {
+      !keeps_comments(old->comments, item.comments)) {
     return std::nullopt;
   }
   const bool expand = only_expands_mentions(old->description, item.description);
-  const std::span new_comments =
-      std::span(item.comments).subspan(old->comments.size());
+  const std::span comments(item.comments);
+  const std::span old_comments = comments.first(old->comments.size());
+  const std::span new_comments = comments.subspan(old->comments.size());
   // The lines from a second top-level heading on are probably another item.
   // Replacing the description would delete it, and a comment below its heading
   // would become part of it.
@@ -600,10 +617,11 @@ std::optional<std::string> update_item(std::string_view text,
   update_planning(*old, item, update);
   update_properties(*old, item, update);
   if (expand) {
-    expand_description(parsed, item, update);
+    replace_lines(parsed.description_lines, item.description, update);
   } else {
     replace_description(parsed, item, update);
   }
+  expand_comments(parsed, old_comments, update);
   if (!new_comments.empty()) {
     add_comments(parsed, new_comments, update);
   }

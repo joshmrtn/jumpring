@@ -138,8 +138,9 @@ Free functions:
   the change could damage another item that a bad merge left in the file. It
   finds the lines with the same code as =parse_item()= (=org_head=), or is told
   them (the description and comments), so a value changes where it was read
-  from. A new description or comment gets the file's line endings. Comments are
-  only ever added: changing or removing one is refused.
+  from. A new description or comment gets the file's line endings. In an
+  existing comment, only mentions can be expanded: any other change, or
+  removing one, is refused.
 - =validate(const Snapshot&) → vector<Finding>=
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
