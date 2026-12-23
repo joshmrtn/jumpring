@@ -420,6 +420,59 @@ TEST_CASE("A description that holds a second item can't be replaced") {
         replace(text, "* TODO Title", "* TODO New"));
 }
 
+TEST_CASE("Expanded mentions change nothing else in the description") {
+  // Mixed line endings, text below the comments, no newline at the end.
+  const std::string text = file("* TODO Title", "", "") +
+                           "See #B7Q, (#d4e5).\r\n\n  Not #B7Q2M here.\n"
+                           "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                           "About #B7Q.\n** Plan\n- after #D4E";
+  const Change change = [](Item& item) {
+    item.description = "Text.\nSee #B7QM2D9X, (#D4E5F6G7).\r\n\n"
+                       "  Not #B7Q2M here.\n** Plan\n- after #D4E5F6G7";
+  };
+  std::string expected = replace(text, "#B7Q,", "#B7QM2D9X,");
+  expected = replace(expected, "#d4e5)", "#D4E5F6G7)");
+  expected = replace(expected, "after #D4E", "after #D4E5F6G7");
+  CHECK(update(text, change) == expected);
+}
+
+TEST_CASE("Mentions expand in a description that holds a second item") {
+  // Unlike replacing the description, this deletes nothing.
+  const std::string text =
+      file("* TODO Title", "", "") + "* TODO Other\nSee #B7Q.\n";
+  const std::string expected = replace(text, "#B7Q", "#B7QM2D9X");
+  const Change change = [](Item& item) {
+    item.description = replace(item.description, "#B7Q", "#B7QM2D9X");
+  };
+  CHECK(update(text, change) == expected);
+}
+
+TEST_CASE("A description with any other change is replaced as a whole") {
+  const std::string head = file("* TODO Title", "", "");
+  const std::string comments = "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                               "A comment.\n";
+  const std::string text = head + comments + "** Plan\nSee #B7Q.\n";
+  for (const std::string plan : {
+           "See #D4E5F6G7.\n",   // another item
+           "See #B7QM.\n",       // not a full ID
+           "See #B7QM2D9U.\n",   // not an ID: it has a U
+           "See #B7QM2D9XY.\n",  // too long
+           "See B7QM2D9X.\n",    // not a mention
+           "See #B7QM2D9X!\n",   // other text changed too
+           "See #B7QM2D9X.\n\n", // a line added
+           "See #B7QM2D9X",      // text removed
+       }) {
+    CAPTURE(plan);
+    const std::string description = "Text.\n** Plan\n" + plan;
+    Item item = parse(text);
+    item.description = description;
+    std::string expected = replace(head, "Text.\n", description);
+    expected += plan.ends_with('\n') ? "" : "\n";
+    expected += comments;
+    CHECK(update_item(text, item) == expected);
+  }
+}
+
 TEST_CASE("A new description gets the file's line endings") {
   const auto describe = [](const std::string& text,
                            const std::string& description) {
