@@ -518,50 +518,57 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
   }
 }
 
-ParsedItem unreadable(std::string key, std::string message, std::string fix) {
-  return {.findings = {{.severity = Severity::error,
-                        .key = std::move(key),
-                        .message = std::move(message),
-                        .fix = std::move(fix)}}};
+ParsedItem unreadable(const Id& file_id, const std::string& code,
+                      std::size_t line, const std::string& problem,
+                      std::string fix) {
+  Parse parse{.item = {.id = file_id}};
+  parse.add(Severity::error, code, line, problem, "", std::move(fix));
+  return {.findings = std::move(parse.findings)};
 }
 
 } // namespace
 
-ParsedItem parse_item(std::string_view text) {
+ParsedItem parse_item(std::string_view text, const Id& file_id) {
   const std::vector<std::string_view> lines = split_lines(text);
   std::optional<Head> head = find_head(lines);
   if (!head) {
     const auto deeper = std::ranges::find_if(
         lines, [](std::string_view line) { return heading_level(line) > 1; });
     if (deeper != lines.end()) {
-      return unreadable("no-heading",
-                        "line " + std::to_string(deeper - lines.begin() + 1) +
-                            ": the first heading has more than one star",
+      return unreadable(file_id, "no-heading",
+                        static_cast<std::size_t>(deeper - lines.begin()),
+                        "the first heading has more than one star",
                         "give the item's own heading one star, and its "
                         "subheadings two or more");
     }
-    return unreadable("no-heading", "line 1: no top-level heading",
+    return unreadable(file_id, "no-heading", 0, "no top-level heading",
                       "start the item with a line like: * TODO Title");
   }
   auto& [heading, drawer_line, drawer] = *head;
-  const std::string at_heading = "line " + std::to_string(heading + 1) + ": ";
 
   // Taking a property removes it, but a repeat is one of any line above it.
   const std::vector<PropertyLine> all_properties = drawer.properties;
-  // The ID comes first: every other finding names the item it's about.
+  // The ID comes first: with another item's ID, the rest is probably about that
+  // item too.
   const std::optional<PropertyLine> id_property =
       take_property(drawer.properties, "JR_ID");
   if (!id_property) {
-    return unreadable("no-id", at_heading + "no :JR_ID: below this heading",
+    return unreadable(file_id, "no-id", heading,
+                      "no :JR_ID: below this heading",
                       "add a property drawer with the ID from the file's name");
   }
   const std::optional<Id> id = Id::parse(id_property->value);
   if (!id) {
-    return unreadable("bad-id",
-                      "line " + std::to_string(id_property->line + 1) +
-                          ": can't read JR_ID " +
-                          std::string(id_property->value),
+    return unreadable(file_id, "bad-id", id_property->line,
+                      "can't read JR_ID " + std::string(id_property->value),
                       "use the ID from the file's name");
+  }
+  if (*id != file_id) {
+    const std::string other(id->text());
+    return unreadable(file_id, "wrong-id", id_property->line,
+                      "JR_ID " + other + " isn't the ID in the file's name",
+                      "change it to " + std::string(file_id.text()) +
+                          ", or delete the file if it's a copy of " + other);
   }
 
   Parse parse{.item = {.id = *id}};

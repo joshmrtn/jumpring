@@ -664,12 +664,16 @@ TEST_CASE("Misplaced quotes in :FILES: are reported") {
   check("\"/etc/my hosts\"", {"\"/etc/my hosts\""});
 }
 
-TEST_CASE("Without a top-level heading or a valid ID there is no item") {
-  const auto check = [](std::string_view text, const std::string& key) {
+TEST_CASE("Without a top-level heading or the file's ID there is no item") {
+  const std::optional<Id> file_id = Id::parse("C2D4PP1A");
+  REQUIRE(file_id.has_value());
+  const auto check = [&](std::string_view text, const std::string& code) {
     CAPTURE(text);
-    const ParsedItem parsed = parse_item(text);
+    const ParsedItem parsed = parse_item(text, *file_id);
     CHECK_FALSE(parsed.item.has_value());
-    CHECK(keys(parsed) == std::vector<std::string>{key});
+    CHECK(keys(parsed) == std::vector<std::string>{code + " C2D4PP1A"});
+    REQUIRE(parsed.findings.size() == 1);
+    CHECK(parsed.findings[0].item == file_id);
   };
   check("", "no-heading");
   check("Just text.\n", "no-heading");
@@ -680,6 +684,19 @@ TEST_CASE("Without a top-level heading or a valid ID there is no item") {
   // Org only reads a drawer right below the heading or its planning line.
   check("* TODO Title\nText.\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n",
         "no-id");
+  // Nothing else is reported: the rest is probably about the other item.
+  check("* TODO [#D] Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n",
+        "wrong-id");
+}
+
+TEST_CASE("The ID in the file may be in lower case") {
+  const std::optional<Id> file_id = Id::parse("A48K7QZ2");
+  REQUIRE(file_id.has_value());
+  const ParsedItem parsed = parse_item(
+      "* TODO Title\n:PROPERTIES:\n:JR_ID: a48k7qz2\n:END:\n", *file_id);
+  CHECK(parsed.findings.empty());
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->id == *file_id);
 }
 
 // merged_status.org is what `git merge-file --union` makes of todo_full.org

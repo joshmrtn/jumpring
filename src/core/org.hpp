@@ -13,7 +13,8 @@ namespace jumpring {
 
 struct ParsedItem {
   // Empty when the file can't be read as an item: it has no top-level
-  // heading or no valid JR_ID. The findings then say why.
+  // heading, or its JR_ID is missing, invalid or not the one in the file's
+  // name. There is one finding then, which says why.
   std::optional<Item> item = {};
   std::vector<Finding> findings = {};
   // Where the description is, for update_item(): the line below the log
@@ -30,10 +31,12 @@ struct ParsedItem {
   std::optional<std::size_t> comments_end = {};
 };
 
-// Reads one item file. A value that can't be read (a broken date, say) is
-// left out of the item and reported. Structural damage (a second top-level
-// heading, a broken property drawer) is reported and read as far as possible.
-ParsedItem parse_item(std::string_view text);
+// Reads one item file. `file_id` is the ID in the file's name: findings are
+// about that item, even if the text has another ID or none. A value that can't
+// be read (a broken date, say) is left out of the item and reported. Structural
+// damage (a second top-level heading, a broken property drawer) is reported and
+// read as far as possible.
+ParsedItem parse_item(std::string_view text, const Id& file_id);
 
 // The item as a new file in canonical form. Values that go on one line must
 // not contain a newline; the logbook, description and comment bodies are org
