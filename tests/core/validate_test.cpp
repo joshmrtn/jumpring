@@ -214,3 +214,50 @@ TEST_CASE("validate reports in order of ID, whatever the order of the items") {
   CHECK(errors(check({{.id = id("B")}, {.id = id("A")}})) ==
         Keys{"no-title A0000000", "no-title B0000000"});
 }
+
+TEST_CASE("validate reports each dependency on a cycle, with one message") {
+  const std::vector<Finding> findings =
+      check({todo(id("B"), {id("C")}), todo(id("C"), {id("A")}),
+             todo(id("A"), {id("B"), id("D")}), todo(id("D"))});
+  REQUIRE(errors(findings) == Keys{"cycle A0000000 B0000000",
+                                   "cycle B0000000 C0000000",
+                                   "cycle C0000000 A0000000"});
+  CHECK(findings[1].item == id("B"));
+  for (const Finding& finding : findings) {
+    CHECK(finding.message ==
+          "cycle: A0000000 -> B0000000 -> C0000000 -> A0000000");
+    CHECK(finding.fix == "run one of: jr dep A0000000 rm B0000000, "
+                         "jr dep B0000000 rm C0000000, "
+                         "jr dep C0000000 rm A0000000");
+  }
+}
+
+TEST_CASE("validate reports cycles that share an item together") {
+  const Item first = todo(id("A"), {id("B")});
+  const Item last = todo(id("C"), {id("B")});
+  const std::vector<Finding> findings =
+      check({first, todo(id("B"), {id("A"), id("C")}), last});
+  REQUIRE(errors(findings) ==
+          Keys{"cycle A0000000 B0000000", "cycle B0000000 A0000000",
+               "cycle B0000000 C0000000", "cycle C0000000 B0000000"});
+  for (const Finding& finding : findings) {
+    CHECK(finding.message == "overlapping cycles: A0000000 needs B0000000; "
+                             "B0000000 needs A0000000, C0000000; "
+                             "C0000000 needs B0000000");
+    CHECK(finding.fix == "run some of these, until no cycle is left: "
+                         "jr dep A0000000 rm B0000000, "
+                         "jr dep B0000000 rm A0000000, "
+                         "jr dep B0000000 rm C0000000, "
+                         "jr dep C0000000 rm B0000000");
+  }
+  // Breaking one of the cycles adds no key, so it isn't refused.
+  CHECK(errors(check({first, todo(id("B"), {id("A")}), last})) ==
+        Keys{"cycle A0000000 B0000000", "cycle B0000000 A0000000"});
+}
+
+TEST_CASE("validate: an item that needs itself is not a cycle as well") {
+  CHECK(errors(check(
+            {todo(id("A"), {id("A"), id("B")}), todo(id("B"), {id("A")})})) ==
+        Keys{"bad-dependency A0000000 A0000000", "cycle A0000000 B0000000",
+             "cycle B0000000 A0000000"});
+}

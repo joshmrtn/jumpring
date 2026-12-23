@@ -94,10 +94,11 @@ Nothing in =core= includes anything from another layer.
     replaces, inserts or removes only the lines of what differs. Only a new
     file is written canonically, by =write_item()=.
 - =Finding= — ={severity, key, item id, message, fix}=. The single currency of
-  validation, =jr check= and parse warnings. =key= = code + subject IDs in a
-  fixed form (cycles rotated to start at the smallest ID; one finding per
-  broken dependency, with the same code whatever is wrong with it); before/after
-  comparison uses keys only, never messages.
+  validation, =jr check= and parse warnings. =key= = code + what it's about
+  (one finding per broken dependency, with the same code whatever is wrong with
+  it; one per dependency on a cycle, see [[file:adr/0003-one-key-per-dependency-on-a-cycle.org][ADR 0003]]); before/after comparison uses
+  keys only, never messages. Findings with the same message and fix are printed
+  once.
 - =PrefixTable= — sorted IDs. =resolve(prefix)= → every ID with that prefix:
   none is not found, one is the match, more is ambiguous.
   =handle(id)= → shortest unique prefix, minimum 3.
@@ -108,9 +109,11 @@ Nothing in =core= includes anything from another layer.
   =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
   and every =#handle= that resolves to an item, anywhere in the text — unlike
   mentions, code spans are not skipped, since the text is usually code.
-- =Graph= — needs/blocks adjacency. =blocks(id)= → the items that need it;
+- =Graph= — needs/blocks adjacency. =needs(id)= → what it needs;
+  =blocks(id)= → the items that need it;
   =blocked_by(id)= → its open dependencies (none: not blocked);
   =would_cycle(a, b)= → the cycle path if =a= needed =b=;
+  =cycles()= → the groups of items that already need each other;
   =ready(today, filters)= with the documented sort (priority, deadline,
   created).
 - =Snapshot= — *the central object*: every =Item=, sorted by ID, and the IDs
@@ -289,9 +292,9 @@ the command takes the =WriteLock= just long enough to create it.
   before. New warnings and existing problems are reported on stderr and block
   nothing: =jr done= on a blocked item adds a warning, and must succeed. A
   change that only removes findings is always allowed.
-- "Weren't there before" compares finding *keys*, never messages: the same
-  cycle found from a different starting point, or a count in a message
-  changing, must not look like a new problem.
+- "Weren't there before" compares finding *keys*, never messages: a group of
+  cycles that gets smaller, or a count in a message changing, must not look like
+  a new problem.
 
 ** Files that don't parse
 - The item is left out of the snapshot, but its ID stays reserved (taken from

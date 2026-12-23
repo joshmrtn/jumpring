@@ -1,5 +1,8 @@
 #include "core/validate.hpp"
 
+#include "core/graph.hpp"
+
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -8,6 +11,11 @@ namespace jumpring {
 namespace {
 
 std::string text(const Id& id) { return std::string(id.text()); }
+
+// The command that removes a dependency.
+std::string remove_command(const Id& item, const Id& need) {
+  return "jr dep " + text(item) + " rm " + text(need);
+}
 
 // Whether org moves this date, instead of leaving the item done. As in org, a
 // date in [...] or with a repeater of 0 doesn't repeat.
@@ -56,8 +64,7 @@ struct Check {
 
   void check_need(const Id& need) {
     const std::string needs = "needs " + text(need);
-    const std::string fix =
-        "run: jr dep " + text(item.id) + " rm " + text(need);
+    const std::string fix = "run: " + remove_command(item.id, need);
 
     if (item.kind == Kind::note) {
       add(Severity::error, "note-needs", text(need),
@@ -109,12 +116,77 @@ struct Check {
   }
 };
 
+// Adds a finding for each dependency between the items of `group`, one of
+// graph.cycles(). One finding per cycle wouldn't do: there can be too many to
+// list, and leaving some out could make a new one show up when another is
+// broken. Then a write that helps would look like it adds a problem.
+void add_cycles(const std::vector<Id>& group, const Graph& graph,
+                std::vector<Finding>& findings) {
+  struct Link {
+    Id item;
+    Id need;
+  };
+  std::vector<Link> links; // in the order of `group`
+  for (const Id& id : group) {
+    for (const Id& need : graph.needs(id)) {
+      if (need != id && std::ranges::binary_search(group, need)) {
+        links.push_back({.item = id, .need = need});
+      }
+    }
+  }
+
+  std::string message;
+  // Every item has a link, so with one each, they form a single cycle.
+  const bool single = links.size() == group.size();
+  if (single) {
+    for (const Id& id :
+         graph.would_cycle(links.front().item, links.front().need)) {
+      message += (message.empty() ? "cycle: " : " -> ") + text(id);
+    }
+  } else {
+    const Id* previous = nullptr;
+    for (const Link& link : links) {
+      if (previous != nullptr && *previous == link.item) {
+        message += ", " + text(link.need);
+      } else {
+        message += (message.empty() ? "overlapping cycles: " : "; ") +
+                   text(link.item) + " needs " + text(link.need);
+      }
+      previous = &link.item;
+    }
+  }
+
+  std::string fix;
+  for (const Link& link : links) {
+    if (!fix.empty()) {
+      fix += ", ";
+    }
+    fix += remove_command(link.item, link.need);
+  }
+  fix = (single ? "run one of: "
+                : "run some of these, until no cycle is left: ") +
+        fix;
+
+  for (const Link& link : links) {
+    findings.push_back(
+        {.severity = Severity::error,
+         .key = "cycle " + text(link.item) + ' ' + text(link.need),
+         .item = link.item,
+         .message = message,
+         .fix = fix});
+  }
+}
+
 } // namespace
 
 std::vector<Finding> validate(const Snapshot& snapshot) {
   std::vector<Finding> findings;
   for (const Item& item : snapshot.items()) {
     Check{.item = item, .snapshot = snapshot, .findings = findings}.run();
+  }
+  const Graph graph(snapshot.items());
+  for (const std::vector<Id>& group : graph.cycles()) {
+    add_cycles(group, graph, findings);
   }
   return findings;
 }
