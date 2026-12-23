@@ -1,10 +1,14 @@
-# Builds and tests every push and pull request on the two platforms jumpring
-# supports, at the compiler floor (g++ 11.4) and at a current MinGW g++.
+# Builds and tests every pull request, and main after each merge, on the two
+# platforms jumpring supports: at the compiler floor (g++ 11.4) and at a
+# current MinGW g++.
 
 name: ci
 
+# Pushes only on main: a push to a pull request's branch would otherwise run
+# everything twice. A branch without a pull request isn't tested.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # A newer push to the same branch cancels the run still going for it.
@@ -32,9 +36,9 @@ jobs:
           apt-get install -y --no-install-recommends g++ make
           g++ --version
       - name: Test with sanitizers
-        run: make test CXXFLAGS="-Werror $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN"
+        run: make -j"$(nproc)" test CXXFLAGS="-Werror $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN"
       - name: Release build
-        run: make release CXXFLAGS=-Werror
+        run: make -j"$(nproc)" release CXXFLAGS=-Werror
 
   # MSYS2's MinGW-w64 g++ and its native GNU make (mingw32-make). The
   # Makefile runs recipes in cmd.exe on Windows, as it does locally.
@@ -52,9 +56,9 @@ jobs:
       - name: Test
         run: |
           g++ --version
-          mingw32-make test CXXFLAGS=-Werror
+          mingw32-make -j"$(nproc)" test CXXFLAGS=-Werror
       - name: Release build
-        run: mingw32-make release CXXFLAGS=-Werror
+        run: mingw32-make -j"$(nproc)" release CXXFLAGS=-Werror
 
   # The pre-commit hook's format check, for commits made without the hook.
   # Pinned to the clang-format version used locally: other versions format
