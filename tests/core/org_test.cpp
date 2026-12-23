@@ -274,6 +274,39 @@ TEST_CASE("A blank line before the log belongs to neither part") {
   CHECK(item.description == "\nDescription.\n");
 }
 
+TEST_CASE("Log entries in the first drawer come before those above it") {
+  const auto entry = [](const std::string& day) {
+    return "- Note taken on [2026-12-" + day + " 08:30]\n";
+  };
+  const auto drawer = [](const std::string& entries) {
+    return ":LOGBOOK:\n" + entries + ":END:\n";
+  };
+  const std::string a = entry("21 Mon");
+  const std::string b = entry("22 Tue");
+  const std::string c = entry("23 Wed");
+  // `line` is the drawer's, counted from the first one below the properties.
+  const auto check = [](const std::string& log, const std::string& logbook,
+                        std::optional<std::size_t> line) {
+    CAPTURE(log);
+    const ParsedItem parsed =
+        parse_item(item_text("* TODO Title") + log + "Description.\n");
+    CHECK(parsed.findings.empty());
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->logbook == logbook);
+    CHECK(parsed.item->description == "Description.\n");
+    CHECK(parsed.log_drawer == (line ? std::optional(*line + 4) : line));
+  };
+  check("", "", std::nullopt);
+  check(a + b, a + b, std::nullopt);
+  check(drawer(""), "", 0);
+  check(drawer(a) + b, a + b, 0);
+  check(a + drawer(b), b + a, 1);
+  check(a + "\n" + drawer(b) + c, b + a + c, 2);
+  // Only the first drawer moves up.
+  check(a + drawer(b) + drawer(c), b + a + c, 1);
+  check(a + drawer("") + drawer(b), a + b, 1);
+}
+
 TEST_CASE("A note ends where org's list item does") {
   const std::string entry = "  - Note taken on [2026-12-21 Mon 08:30] \\\\\n";
   const auto check = [&](const std::string& note, const std::string& rest) {
