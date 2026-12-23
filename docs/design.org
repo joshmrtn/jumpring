@@ -626,7 +626,8 @@ Errors:
 - Dates and repeaters parse.
 - No =:NEEDS+:= line, or the same for another of jr's own properties: org adds
   its value to =:NEEDS:=, but jr doesn't use it.
-- =:NEEDS:= entries exist; no self-dependency; no cycles (report the cycle path).
+- =:NEEDS:= entries exist; no self-dependency; no cycles (report the cycle
+  path, or every dependency involved if cycles overlap).
 - =:NEEDS:= never points from or to a note, and never to a repeating item.
 - =:FILES:=: bare paths only on items with exactly one project; no absolute
   paths; a qualifying project name must be registered.
@@ -651,13 +652,13 @@ Cosmetic notes:
 - a note without =:KIND: note=;
 - a =Comments= subtree that isn't the item's last child.
 
-Every finding has a *key*: its code plus its subject IDs in a fixed form (a
-cycle rotated to start at its smallest ID; one finding per broken dependency,
-with the same code whether the item it needs is missing, a note or repeating).
+Every finding has a *key*: its code plus what it's about, such as the IDs of an
+item and one it needs. A broken dependency has the same code whether the needed
+item is missing, a note or repeating. A cycle has one key per dependency on it,
+but is shown once (see [[file:adr/0003-one-key-per-dependency-on-a-cycle.org][ADR 0003]]).
 Messages are for humans and never part of the key. Write-time validation
-compares keys before and after, so a finding whose wording changes (=A → B → A=
-reported as =B → A → B=, or "3 dangling refs" becoming "2") isn't mistaken for a
-new problem.
+compares keys before and after, so a finding whose wording changes (a cycle
+that loses one of its overlapping parts, say) isn't mistaken for a new problem.
 
 * CLI surface
 

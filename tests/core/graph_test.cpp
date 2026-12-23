@@ -2,7 +2,9 @@
 
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <random>
 #include <span>
 #include <string>
@@ -158,4 +160,82 @@ TEST_CASE("Graph::would_cycle follows a very long chain") {
   const std::vector<Id> cycle =
       graph.would_cycle(items.back().id, items.front().id);
   CHECK(cycle.size() == items.size() + 1);
+}
+
+TEST_CASE("Graph::needs lists what an item needs, whatever the status") {
+  const std::vector<Item> items = {todo("A", {"C", "B", "C"}),
+                                   item("B", Status::done)};
+  const Graph graph(items);
+  CHECK(names(graph.needs(id("A"))) == "C B");
+  CHECK(names(graph.needs(id("X"))) == "");
+}
+
+TEST_CASE("Graph::cycles groups the items that need each other") {
+  const auto cycles = [](const std::vector<Item>& items) {
+    std::vector<std::string> groups;
+    for (const std::vector<Id>& group : Graph(items).cycles()) {
+      groups.push_back(names(group));
+    }
+    return groups;
+  };
+  using Groups = std::vector<std::string>;
+
+  CHECK(cycles({}).empty());
+  CHECK(cycles({todo("A", {"B", "C"}), todo("B", {"C"}), todo("C")}).empty());
+  CHECK(cycles({todo("A", {"A"})}).empty());
+  // D leads to the cycle and E is below it, but they aren't on it.
+  CHECK(cycles({todo("D", {"C"}), todo("C", {"A"}), todo("B", {"C", "E"}),
+                todo("A", {"B"}), todo("E")}) == Groups{"A B C"});
+  // Two cycles, one leading to the other.
+  CHECK(cycles({todo("C", {"D"}), todo("D", {"C"}), todo("A", {"B"}),
+                todo("B", {"A", "C"})}) == Groups{"A B", "C D"});
+  // Two cycles that share B.
+  CHECK(cycles({todo("A", {"B"}), todo("B", {"A", "C"}), todo("C", {"B"})}) ==
+        Groups{"A B C"});
+  CHECK(cycles({item("A", Status::done, {"B"}), todo("B", {"A"})}) ==
+        Groups{"A B"});
+}
+
+TEST_CASE("Graph::cycles agrees with would_cycle on random graphs") {
+  std::mt19937_64 rng(7);
+  for (int round = 0; round < 500; ++round) {
+    std::vector<Item> items;
+    for (const char* name : {"A", "B", "C", "D", "E", "F", "G", "H"}) {
+      items.push_back(todo(name));
+    }
+    for (std::uint64_t links = rng() % 16; links > 0; --links) {
+      items[rng() % 8].needs.push_back(items[rng() % 8].id);
+    }
+    const Graph graph(items);
+    const std::vector<std::vector<Id>> groups = graph.cycles();
+    for (const Item& from : items) {
+      for (const Id& need : from.needs) {
+        if (need == from.id) {
+          continue; // not a cycle, but the item can be on another one
+        }
+        const bool together =
+            std::ranges::any_of(groups, [&](const std::vector<Id>& group) {
+              return std::ranges::count(group, from.id) == 1 &&
+                     std::ranges::count(group, need) == 1;
+            });
+        const bool on_cycle = !graph.would_cycle(from.id, need).empty();
+        CHECK(together == on_cycle);
+      }
+    }
+  }
+}
+
+TEST_CASE("Graph::cycles follows a very long cycle") {
+  std::mt19937_64 rng(5);
+  std::vector<Item> items;
+  items.reserve(100'000);
+  for (int i = 0; i < 100'000; ++i) {
+    items.push_back({.id = Id::generate(rng, {}), .status = Status::todo});
+  }
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    items[i].needs = {items[(i + 1) % items.size()].id};
+  }
+  const std::vector<std::vector<Id>> groups = Graph(items).cycles();
+  REQUIRE(groups.size() == 1);
+  CHECK(groups[0].size() == items.size());
 }

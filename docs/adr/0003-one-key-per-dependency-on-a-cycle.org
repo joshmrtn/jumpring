@@ -1,0 +1,42 @@
+#+title: 0003. One key per dependency on a cycle
+#+date: 2026-12-23
+
+* Status
+
+Accepted
+
+* Context
+
+jr refuses a write that adds the key of an error (see [[file:0002-only-new-errors-refuse-a-write.org][ADR 0002]]). The design gave
+each cycle one key: its IDs, rotated to start at the smallest.
+
+Cycles that share items multiply: a few dozen tangled items can have millions of
+cycles. Listing them all isn't possible, so some would be left out. Breaking
+one that's listed could then bring up one that wasn't, with a key that looks
+new, and jr would refuse a write that helps.
+
+* Decision
+
+Every dependency that's on a cycle has a key of its own: =cycle A B= means that
+A needs B, and that B leads back to A.
+
+- Removing a dependency never adds a key, and adding one that closes a cycle
+  always does.
+- Cycles that share an item form one group. All findings of a group have the
+  same message and fix, and jr will print them once.
+- The message has every ID: the path for a single cycle, every dependency in the
+  group for overlapping ones. The fix lists the commands that remove them.
+
+* Alternatives
+
+- One key per cycle — the problem above.
+- One key per group, made of its IDs — breaking part of a group leaves a smaller
+  one, with a new key.
+
+* Consequences
+
+- The dependencies on cycles can be found in one pass over the store, however
+  many cycles there are.
+- Whatever prints findings has to leave out repeats of the same message and fix.
+- "Validation rules" in design.org, and =Finding=, =Graph= and "Validation
+  compares before and after" in architecture.org, describe the new keys.
