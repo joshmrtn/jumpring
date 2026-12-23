@@ -79,9 +79,9 @@ Nothing in =core= includes anything from another layer.
     ={kind: RepoRelative | Project(name) | Home, path}=.
   - Raw text that jr changes only on request: the description (including the
     user's own subheadings; replaced by =jr edit -d=, or with short mentions
-    expanded in place), and the logbook (jr only appends entries, in a
-    =:LOGBOOK:= drawer; loose log entries below the property drawer are read
-    and left alone). Loose entries are recognized by org's default
+    expanded in place), and the logbook (jr only adds entries, at the top of
+    the first =:LOGBOOK:= drawer; loose log entries below the property drawer
+    are read and left alone). Loose entries are recognized by org's default
     =org-log-note-headings=; anything else there is description.
   - Preserved verbatim, never changed by jr: tags, unknown properties (in original
     order).
