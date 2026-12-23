@@ -78,6 +78,19 @@ std::string file(const std::string& heading, const std::string& planning,
          properties + ":END:\nText.\n";
 }
 
+Timestamp time(std::string_view text) {
+  const std::optional<Timestamp> result = Timestamp::parse(text);
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+Change add_comment(const std::string& body) {
+  return [=](Item& item) {
+    item.comments.push_back(
+        {.time = time("[2026-12-22 Tue 09:00]"), .body = body});
+  };
+}
+
 } // namespace
 
 TEST_CASE("Any fixture is written back byte for byte when nothing changed") {
@@ -487,6 +500,94 @@ TEST_CASE("A new description gets the file's line endings") {
         crlf + "One.\r\nTwo.\r\nThree.\r\n" + comments);
   const std::string lf = file("* TODO Title", "", "");
   CHECK(describe(lf, "One.\r\nTwo.") == replace(lf, "Text.\n", "One.\nTwo.\n"));
+}
+
+TEST_CASE("A new comment goes below the last one") {
+  const Change change = [](Item& item) {
+    item.comments.push_back({.time = time("[2026-12-22 Tue 09:00]"),
+                             .author = "bob",
+                             .body = "One.\n\nTwo.\n"});
+    item.comments.push_back({.time = time("[2026-12-22 Tue 09:05]")});
+  };
+  const std::string added = "*** [2026-12-22 Tue 09:00] bob\nOne.\n\nTwo.\n"
+                            "*** [2026-12-22 Tue 09:05]\n";
+  const std::string text = read_fixture("todo_full.org");
+  CHECK(update(text, change) == text + added);
+  // Not at the end of the file, if description follows the comments.
+  const std::string head = file("* TODO Title", "", "");
+  const std::string comments = "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
+                               "A comment.\n";
+  CHECK(update(head + comments + "** Plan\n- one\n", change) ==
+        head + comments + added + "** Plan\n- one\n");
+}
+
+TEST_CASE("A first comment comes with a Comments heading") {
+  const std::string text = file("* TODO Title", "", "");
+  const std::string added = "*** [2026-12-22 Tue 09:00]\nNew.\n";
+  const Change change = add_comment("New.\n");
+  CHECK(update(text, change) == text + "** Comments\n" + added);
+  CHECK(update(text + "** Comments\n", change) ==
+        text + "** Comments\n" + added);
+  CHECK(update(text + "** Comments\n** Plan\n", change) ==
+        text + "** Comments\n" + added + "** Plan\n");
+}
+
+TEST_CASE("A comment and a description can be added together") {
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const Change change = [](Item& item) {
+    item.author = "bob";
+    item.description = "New.\n";
+    add_comment("Comment.\n")(item);
+  };
+  const std::string body = "New.\n** Comments\n*** [2026-12-22 Tue 09:00]\n"
+                           "Comment.\n";
+  CHECK(update(text + ":END:", change) ==
+        text + ":AUTHOR:   bob\n:END:\n" + body);
+  // Without :END:, all of it goes below the same line.
+  CHECK(update(text, change) == text + ":AUTHOR:   bob\n" + body);
+}
+
+TEST_CASE("A new comment gets the file's line endings") {
+  const std::string text = "* TODO Title\r\n:PROPERTIES:\r\n"
+                           ":JR_ID: A48K7QZ2\r\n:END:\r\nText.";
+  Item item = parse(text);
+  add_comment("One.\nTwo.\r\nThree.")(item);
+  CHECK(update_item(text, item) ==
+        text + "\r\n** Comments\r\n*** [2026-12-22 Tue 09:00]\r\n"
+               "One.\r\nTwo.\r\nThree.\r\n");
+}
+
+TEST_CASE("A comment isn't added below a second item") {
+  // It would become that item's comment once the two are separated.
+  const std::string head = file("* TODO Title", "", "");
+  const std::string comments = "** Comments\n*** [2026-12-20 Sun 09:12]\n"
+                               "A comment.\n";
+  const std::string other = "* TODO Other\nOther text.\n";
+  for (const std::string& text :
+       {head + other, head + comments + other + comments}) {
+    CAPTURE(text);
+    Item item = parse(text);
+    add_comment("New.\n")(item);
+    CHECK(update_item(text, item) == std::nullopt);
+  }
+  CHECK(update(head + comments + other, add_comment("New.\n")) ==
+        head + comments + "*** [2026-12-22 Tue 09:00]\nNew.\n" + other);
+}
+
+TEST_CASE("Existing comments can't be changed or removed") {
+  const std::string text = read_fixture("todo_full.org");
+  for (const Change& change : std::vector<Change>{
+           [](Item& item) { item.comments.pop_back(); },
+           [](Item& item) { item.comments.front().body = "Other.\n"; },
+           [](Item& item) { item.comments.front().author = "bob"; },
+           [](Item& item) {
+             item.comments.insert(item.comments.begin(), item.comments.back());
+           },
+       }) {
+    Item item = parse(text);
+    change(item);
+    CHECK(update_item(text, item) == std::nullopt);
+  }
 }
 
 TEST_CASE("Only a file with the same item can be updated") {
