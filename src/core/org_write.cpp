@@ -616,12 +616,11 @@ std::string write_item(const Item& item) {
 
 std::optional<std::string> update_item(std::string_view text,
                                        const Item& item) {
-  const ParsedItem parsed = parse_item(text);
+  const ParsedItem parsed = parse_item(text, item.id);
   const std::optional<Item>& old = parsed.item;
   const std::vector<std::string_view> old_lines = split_lines(text);
   const std::optional<Head> head = find_head(old_lines);
-  if (!old || !head || old->id != item.id ||
-      !keeps_comments(old->comments, item.comments)) {
+  if (!old || !head || !keeps_comments(old->comments, item.comments)) {
     return std::nullopt;
   }
   const std::optional<std::string_view> log_entries =

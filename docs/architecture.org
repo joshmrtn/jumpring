@@ -128,12 +128,14 @@ Nothing in =core= includes anything from another layer.
   first).
 
 Free functions:
-- =parse_item(text) → ParsedItem= — an =optional<Item>=, a =vector<Finding>=, and
-  which lines hold the description and the comments (for =update_item()=). No
-  item when the text has no top-level heading or no valid =JR_ID=; the findings
-  say why. Any other value that can't be read is left out of the item and
-  reported. Structural damage (a second top-level heading, a broken property
-  drawer) is reported and read as far as possible.
+- =parse_item(text, file_id) → ParsedItem= — an =optional<Item>=, a
+  =vector<Finding>=, and which lines hold the description and the comments (for
+  =update_item()=). No item when the text has no top-level heading or no valid
+  =JR_ID=, or when that isn't =file_id=, the ID in the file's name. The finding
+  says why and names =file_id=, so two broken files never have the same key.
+  Any other value that can't be read is left out of the item and reported.
+  Structural damage (a second top-level heading, a broken property drawer) is
+  reported and read as far as possible.
 - =write_item(const Item&) → text= — a new file, in canonical form
 - =update_item(text, const Item&) → optional<text>= — the existing file with
   only the changed lines edited; nothing if it doesn't hold that item, or if
