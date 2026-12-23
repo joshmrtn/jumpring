@@ -34,6 +34,7 @@ struct Parse {
   Item item;
   std::vector<Finding> findings = {};
   std::vector<std::size_t> description_lines = {};
+  std::optional<std::size_t> log_drawer = {};
   std::vector<std::size_t> comment_lines = {};
   std::optional<std::size_t> comments_end = {};
 
@@ -379,10 +380,12 @@ std::size_t find_log_entry_end(const std::vector<std::string_view>& lines,
 // and returns the line after them. Org leaves blank lines there alone and logs
 // below them; blank lines with no log entry after them are description.
 std::size_t parse_logbook(const std::vector<std::string_view>& lines,
-                          std::size_t begin, Item& item) {
-  const auto append = [&](std::size_t from, std::size_t to) {
+                          std::size_t begin, Parse& parse) {
+  std::string first_drawer;
+  std::string others;
+  const auto append = [&](std::string& log, std::size_t from, std::size_t to) {
     for (std::size_t i = from; i < to; ++i) {
-      item.logbook += lines[i];
+      log += lines[i];
     }
   };
   std::size_t body = begin;
@@ -392,17 +395,22 @@ std::size_t parse_logbook(const std::vector<std::string_view>& lines,
       continue;
     }
     if (const std::size_t end = find_logbook_end(lines, i); end != i) {
-      append(i + 1, end - 1); // without :LOGBOOK: and :END:
+      // Without :LOGBOOK: and :END:.
+      append(parse.log_drawer ? others : first_drawer, i + 1, end - 1);
+      if (!parse.log_drawer) {
+        parse.log_drawer = i;
+      }
       body = end;
     } else if (const std::size_t after = find_log_entry_end(lines, i);
                after != i) {
-      append(i, after);
+      append(others, i, after);
       body = after;
     } else {
       break;
     }
     i = body;
   }
+  parse.item.logbook = first_drawer + others;
   return body;
 }
 
@@ -535,12 +543,13 @@ ParsedItem parse_item(std::string_view text) {
               "add :END: after the last property");
   }
   parse_properties(std::move(drawer.properties), parse);
-  const std::size_t body = parse_logbook(lines, drawer.end, parse.item);
+  const std::size_t body = parse_logbook(lines, drawer.end, parse);
   parse_body(lines, body, heading, parse);
   return {.item = std::move(parse.item),
           .findings = std::move(parse.findings),
           .body = body,
           .description_lines = std::move(parse.description_lines),
+          .log_drawer = parse.log_drawer,
           .comment_lines = std::move(parse.comment_lines),
           .comments_end = parse.comments_end};
 }

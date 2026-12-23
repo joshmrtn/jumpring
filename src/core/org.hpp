@@ -21,6 +21,8 @@ struct ParsedItem {
   // Those can be in several places: it goes on below the comments.
   std::size_t body = 0;
   std::vector<std::size_t> description_lines = {};
+  // The line of the first :LOGBOOK:, which org adds new log entries below.
+  std::optional<std::size_t> log_drawer = {};
   // The lines of all comment bodies, in order, without the headings.
   std::vector<std::size_t> comment_lines = {};
   // The line below the comments, where update_item() adds a new one. Empty
