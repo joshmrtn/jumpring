@@ -107,9 +107,11 @@ Nothing in =core= includes anything from another layer.
   =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
   and every =#handle= that resolves to an item, anywhere in the text — unlike
   mentions, code spans are not skipped, since the text is usually code.
-- =Graph= — needs/blocks adjacency. =would_cycle(a, b)= returns the cycle path;
-  =blocked(id)=; =ready(today, filters)= with the documented sort (priority,
-  deadline, created).
+- =Graph= — needs/blocks adjacency. =blocks(id)= → the items that need it;
+  =blocked_by(id)= → its open dependencies (none: not blocked);
+  =would_cycle(a, b)= → the cycle path if =a= needed =b=;
+  =ready(today, filters)= with the documented sort (priority, deadline,
+  created).
 - =Snapshot= — *the central object*: every =Item= plus derived lookups —
   =PrefixTable=, =Graph=, mention map (id → items that mention it), files map
   (path → items), word document frequencies. Built once per run; every command
