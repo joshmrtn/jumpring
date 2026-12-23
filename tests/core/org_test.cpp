@@ -217,6 +217,40 @@ TEST_CASE("Of a repeated property the first copy counts; others are reported") {
   }
 }
 
+// Org adds the value of :NEEDS+: to that of :NEEDS:, wherever it is.
+TEST_CASE("Values added to jr's own properties with + are reported") {
+  const auto parse = [](const std::string& properties) {
+    return parse_item(item_text("* TODO Title", properties));
+  };
+
+  SUBCASE("they stay as other properties, and aren't used") {
+    const ParsedItem parsed = parse(":NEEDS: B7QM2D9X\n:NEEDS+: C2D4PP1A\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->needs.size() == 1);
+    CHECK(parsed.item->other_properties ==
+          std::vector<Property>{{"NEEDS+", "C2D4PP1A"}});
+    REQUIRE(keys(parsed) ==
+            std::vector<std::string>{"bad-value A48K7QZ2 NEEDS+ C2D4PP1A"});
+    CHECK(parsed.findings[0].severity == Severity::error);
+    CHECK(parsed.findings[0].message.starts_with("line 5: "));
+    CHECK(parsed.findings[0].fix ==
+          "move the value to :NEEDS: or remove the line");
+  }
+  SUBCASE("without the property itself, in either case") {
+    CHECK(keys(parse(":needs+: C2D4PP1A\n")) ==
+          std::vector<std::string>{"bad-value A48K7QZ2 needs+ C2D4PP1A"});
+  }
+  SUBCASE("each line, for any property of jr's own") {
+    CHECK(keys(parse(":FILES+: src/\n:PROJECT+: a\n:PROJECT+: b\n")) ==
+          std::vector<std::string>{"bad-value A48K7QZ2 FILES+ src/",
+                                   "bad-value A48K7QZ2 PROJECT+ a",
+                                   "bad-value A48K7QZ2 PROJECT+ b"});
+  }
+  SUBCASE("an empty one adds nothing") {
+    CHECK(parse(":NEEDS: B7QM2D9X\n:NEEDS+:\n").findings.empty());
+  }
+}
+
 TEST_CASE("A subheading after Comments is part of the description") {
   const Item item = parse_clean(item_text("* TODO Title") +
                                 "Before.\n** Comments\n"

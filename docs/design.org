@@ -624,6 +624,8 @@ Errors:
 - Status is none (note), TODO, DONE or DROPPED; priority is A–C. =:KIND:=, if
   present, is =note=, and only on a heading with no keyword or =DROPPED=.
 - Dates and repeaters parse.
+- No =:NEEDS+:= line, or the same for another of jr's own properties: org adds
+  its value to =:NEEDS:=, but jr doesn't use it.
 - =:NEEDS:= entries exist; no self-dependency; no cycles (report the cycle path).
 - =:NEEDS:= never points from or to a note, and never to a repeating item.
 - =:FILES:=: bare paths only on items with exactly one project; no absolute
