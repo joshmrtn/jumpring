@@ -24,21 +24,21 @@ namespace {
 class TempDir {
 public:
   TempDir()
-      : root(fs::temp_directory_path() /
-             ("jumpring-test-" + std::to_string(std::random_device{}()))) {
-    REQUIRE(fs::create_directory(root)); // false if it already exists
+      : root_(fs::temp_directory_path() /
+              ("jumpring-test-" + std::to_string(std::random_device{}()))) {
+    REQUIRE(fs::create_directory(root_)); // false if it already exists
   }
   ~TempDir() {
     std::error_code ignored;
-    fs::remove_all(root, ignored);
+    fs::remove_all(root_, ignored);
   }
   TempDir(const TempDir&) = delete;
   TempDir& operator=(const TempDir&) = delete;
 
-  [[nodiscard]] const fs::path& path() const { return root; }
+  [[nodiscard]] const fs::path& path() const { return root_; }
 
 private:
-  fs::path root;
+  fs::path root_;
 };
 
 void write(const fs::path& path, std::string_view text) {

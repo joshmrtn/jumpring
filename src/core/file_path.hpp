@@ -22,7 +22,7 @@ struct FilePath {
   static std::optional<FilePath> parse(std::string_view entry);
 
   // The entry for :FILES:, in quotes if it needs them.
-  std::string text() const;
+  [[nodiscard]] std::string text() const;
 
   friend bool operator==(const FilePath&, const FilePath&) = default;
 };

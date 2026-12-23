@@ -9,8 +9,9 @@ Checks: >
   performance-*,
   -performance-enum-size,
   readability-identifier-naming
-# Our headers only: not doctest, not system headers.
-HeaderFilterRegex: '.*/(src|tests)/.*'
+# Our headers only: not doctest, not system headers. Their paths start with
+# src or tests (from -Isrc) and have either kind of slash on Windows.
+HeaderFilterRegex: '(^|[/\\])(src|tests)[/\\]'
 FormatStyle: file
 CheckOptions:
   readability-identifier-naming.NamespaceCase: lower_case
@@ -27,6 +28,8 @@ CheckOptions:
   readability-identifier-naming.VariableCase: lower_case
   readability-identifier-naming.ParameterCase: lower_case
   readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
   readability-identifier-naming.ConstexprVariableCase: lower_case
   readability-identifier-naming.EnumConstantCase: lower_case
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE

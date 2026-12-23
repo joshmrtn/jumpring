@@ -29,20 +29,20 @@ namespace {
 // different close functions, so that's a parameter.
 template <auto Close> class Handle {
 public:
-  explicit Handle(HANDLE handle) : raw(handle) {}
+  explicit Handle(HANDLE handle) : raw_(handle) {}
   ~Handle() {
     if (valid()) {
-      Close(raw);
+      Close(raw_);
     }
   }
   Handle(const Handle&) = delete;
   Handle& operator=(const Handle&) = delete;
 
-  [[nodiscard]] bool valid() const { return raw != INVALID_HANDLE_VALUE; }
-  [[nodiscard]] HANDLE get() const { return raw; }
+  [[nodiscard]] bool valid() const { return raw_ != INVALID_HANDLE_VALUE; }
+  [[nodiscard]] HANDLE get() const { return raw_; }
 
 private:
-  HANDLE raw;
+  HANDLE raw_;
 };
 
 // Windows allows file names that aren't valid UTF-16. Their bad parts become

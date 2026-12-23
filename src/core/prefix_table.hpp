@@ -19,14 +19,14 @@ public:
   // One: the match. More: ambiguous, and these are the candidates. Text that
   // can't start an ID (or is empty) finds nothing. The result points into
   // this table: don't keep it longer than the table.
-  std::span<const Id> resolve(std::string_view prefix) const;
+  [[nodiscard]] std::span<const Id> resolve(std::string_view prefix) const;
 
   // The shortest prefix of `id` that no other ID in the table shares, at
   // least 3 characters. `id` itself needn't be in the table.
-  std::string handle(const Id& id) const;
+  [[nodiscard]] std::string handle(const Id& id) const;
 
   // Sorted, as Id::generate() needs them.
-  std::span<const Id> ids() const { return ids_; }
+  [[nodiscard]] std::span<const Id> ids() const { return ids_; }
 
 private:
   std::vector<Id> ids_;

@@ -31,20 +31,20 @@ namespace {
 // Closes a file descriptor at the end of the scope.
 class File {
 public:
-  explicit File(int descriptor) : raw(descriptor) {}
+  explicit File(int descriptor) : raw_(descriptor) {}
   ~File() {
     if (valid()) {
-      close(raw);
+      close(raw_);
     }
   }
   File(const File&) = delete;
   File& operator=(const File&) = delete;
 
-  [[nodiscard]] bool valid() const { return raw != -1; }
-  [[nodiscard]] int get() const { return raw; }
+  [[nodiscard]] bool valid() const { return raw_ != -1; }
+  [[nodiscard]] int get() const { return raw_; }
 
 private:
-  int raw;
+  int raw_;
 };
 
 struct CloseDir {

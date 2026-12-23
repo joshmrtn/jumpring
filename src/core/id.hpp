@@ -29,7 +29,9 @@ public:
   static Id generate(std::mt19937_64& rng, std::span<const Id> taken);
 
   // The view points into this Id: don't keep it longer than the Id.
-  std::string_view text() const { return {chars_.data(), chars_.size()}; }
+  [[nodiscard]] std::string_view text() const {
+    return {chars_.data(), chars_.size()};
+  }
 
   // Compares chars_, so IDs sort like their text.
   friend auto operator<=>(const Id&, const Id&) = default;
