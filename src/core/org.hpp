@@ -21,6 +21,8 @@ struct ParsedItem {
   // Those can be in several places: it goes on below the comments.
   std::size_t body = 0;
   std::vector<std::size_t> description_lines = {};
+  // The lines of all comment bodies, in order, without the headings.
+  std::vector<std::size_t> comment_lines = {};
   // The line below the comments, where update_item() adds a new one. Empty
   // without a Comments heading; if there are several, the last one counts.
   std::optional<std::size_t> comments_end = {};
@@ -46,21 +48,21 @@ std::string write_item(const Item& item);
 // doesn't read as an item with the same ID.
 //
 // Covers the heading, the planning line, jr's own properties, the description
-// and new comments. Changes to the rest of the item (tags, other properties,
+// and the comments. Changes to the rest of the item (tags, other properties,
 // logbook) are not written.
 //
-// A description in which only mentions changed, from #A48 to the full
-// #A48K7QZ2, is updated in place: every other character stays as it is.
+// A description or comment in which only mentions changed, from #A48 to the
+// full #A48K7QZ2, is updated in place: every other character stays as it is.
 //
-// After any other change, it's replaced as a whole, all of it above the
-// comments. It gets the file's line endings, and a newline at the end. Nothing
-// is returned if the old one contains a second top-level heading: that's
-// probably another item, left there by a bad merge, and would be lost.
+// After any other change, the description is replaced as a whole, all of it
+// above the comments. It gets the file's line endings, and a newline at the
+// end. Nothing is returned if the old one contains a second top-level heading:
+// that's probably another item, left there by a bad merge, and would be lost.
 //
 // New comments go below the existing ones, with the file's line endings and a
-// newline at the end. Nothing is returned if an existing comment changed or is
-// gone, or if a second top-level heading comes before the new one's place: it
-// would end up in the other item.
+// newline at the end. Nothing is returned if an existing comment is gone or
+// changed in any other way, or if a second top-level heading comes before the
+// new one's place: it would end up in the other item.
 //
 // Before saving, check that the result:
 // - reads back as `item`, apart from those line endings. A description can be
