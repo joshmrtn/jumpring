@@ -17,6 +17,7 @@ using jumpring::Kind;
 using jumpring::parse_item;
 using jumpring::ParsedItem;
 using jumpring::Property;
+using jumpring::Severity;
 using jumpring::Status;
 using jumpring::Timestamp;
 
@@ -789,4 +790,45 @@ TEST_CASE("Without a top-level heading, a deeper one is pointed out") {
       parse_item("\n** TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
   REQUIRE(parsed.findings.size() == 1);
   CHECK(parsed.findings[0].message.starts_with("line 2: "));
+}
+
+// jr refuses a write that adds an error; it only shows warnings.
+TEST_CASE("What can't be read is an error, what can is a warning") {
+  const auto check = [](const std::string& text, const std::string& code,
+                        Severity severity) {
+    CAPTURE(text);
+    const ParsedItem parsed = parse_item(text);
+    REQUIRE(parsed.findings.size() == 1);
+    CHECK(parsed.findings[0].key.starts_with(code));
+    CHECK(parsed.findings[0].severity == severity);
+  };
+  const std::string drawer = ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n";
+  const std::string item = "* TODO Title\n" + drawer;
+
+  check("Text.\n", "no-heading", Severity::error);
+  check("* TODO Title\n", "no-id", Severity::error);
+  check("* TODO Title\n:PROPERTIES:\n:JR_ID: x\n:END:\n", "bad-id",
+        Severity::error);
+  check("* TODO Title\nDEADLINE: <soon>\n" + drawer, "bad-value",
+        Severity::error);
+  check(item_text("* TODO Title", ":NEEDS: x\n"), "bad-value", Severity::error);
+
+  check("* TODO Title\nDEADLINE: <2026-12-22 Tue> 9am\n" + drawer, "extra-text",
+        Severity::warning);
+  check("* TODO Title\nDEADLINE: [2026-12-22 Tue]\n" + drawer, "wrong-brackets",
+        Severity::warning);
+  check("* TODO Title\nDEADLINE: <2026-12-22 Tue>\n"
+        "SCHEDULED: <2026-12-21 Mon>\n" +
+            drawer,
+        "second-planning", Severity::warning);
+  check(item_text("* TODO Title", ":SUMMARY: a\n:SUMMARY: b\n"),
+        "repeated-value", Severity::warning);
+  check(item_text("* TODO Title", "Stray.\n"), "bad-drawer-line",
+        Severity::warning);
+  check("* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n", "open-drawer",
+        Severity::warning);
+  check(item + ":LOGBOOK:\n", "open-logbook", Severity::warning);
+  check(item + "* TODO Other\n", "second-heading", Severity::warning);
+  check(item + "** Comments\n** [2026-12-20 Sun 09:12]\nText.\n", "wrong-level",
+        Severity::warning);
 }

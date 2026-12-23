@@ -611,11 +611,14 @@ A comment.
 
 * Validation rules
 
-jr refuses a write that /introduces/ any of these; problems already in the store
-are reported as warnings but never block a write, so the fix can always be
-made (see [[file:architecture.org::*Validation compares before and after][architecture.org]]).
-=jr check= reports all of them with the fix spelled out.
+Every problem is an error, a warning or a cosmetic note. jr refuses a write that
+/introduces/ an error. A write that introduces a warning succeeds and shows it
+(see [[file:adr/0002-only-new-errors-refuse-a-write.org][ADR 0002]]). Problems already in the store never block a write, so the
+fix can always be made (see [[file:architecture.org::*Validation compares before and after][architecture.org]]). =jr check= reports all of
+them with the fix spelled out.
 
+Errors:
+- The file can be read as an item: it has a top-level heading and a =JR_ID=.
 - Title present and non-empty.
 - =JR_ID= well-formed and equal to the filename; no duplicate IDs.
 - Status is none (note), TODO, DONE or DROPPED; priority is A–C. =:KIND:=, if
@@ -626,28 +629,32 @@ made (see [[file:architecture.org::*Validation compares before and after][archit
 - =:FILES:=: bare paths only on items with exactly one project; no absolute
   paths; a qualifying project name must be registered.
 - Mentions in text given to the CLI resolve to exactly one existing item.
-- Check-only warnings:
-  - an item that needs a dropped item;
-  - a DONE item B that still needs an open item A (fix: =jr dep B rm A=, or
-    reopen B);
-  - an unknown project name; an attached path that no longer exists;
-  - duplicate properties (e.g. after a union merge);
-  - text after a date on the planning line, which org ignores;
-  - a date in brackets that org's agenda doesn't look for: SCHEDULED and
-    DEADLINE need =<...>=, CLOSED needs =[...]=;
-  - short mentions not yet expanded;
-  - structural damage: a changed heading level; a second top-level heading
-    (e.g. two status headings after a union merge — both line numbers are
-    given, and the fix is to delete the wrong one); a broken drawer;
-  - a file that doesn't parse (with line number).
-- Cosmetic notes: deviation from the canonical shape; a note without
-  =:KIND: note=; a =Comments= subtree that isn't the item's last child.
-- Every finding has a *key*: its code plus its subject IDs in a fixed form
-  (a cycle rotated to start at its smallest ID; one finding per dangling
-  reference). Messages are for humans and never part of the key. Write-time
-  validation compares keys before and after, so a
-  finding whose wording changes (=A → B → A= reported as =B → A → B=, or "3
-  dangling refs" becoming "2") isn't mistaken for a new problem.
+
+Warnings:
+- an item that needs a dropped item;
+- a DONE item B that still needs an open item A (fix: =jr dep B rm A=, or
+  reopen B);
+- an unknown project name; an attached path that no longer exists;
+- duplicate properties (e.g. after a union merge);
+- text after a date on the planning line, which org ignores;
+- a date in brackets that org's agenda doesn't look for: SCHEDULED and
+  DEADLINE need =<...>=, CLOSED needs =[...]=;
+- short mentions not yet expanded;
+- structural damage: a changed heading level; a second top-level heading
+  (e.g. two status headings after a union merge — both line numbers are
+  given, and the fix is to delete the wrong one); a broken drawer.
+
+Cosmetic notes:
+- deviation from the canonical shape;
+- a note without =:KIND: note=;
+- a =Comments= subtree that isn't the item's last child.
+
+Every finding has a *key*: its code plus its subject IDs in a fixed form (a
+cycle rotated to start at its smallest ID; one finding per dangling reference).
+Messages are for humans and never part of the key. Write-time validation
+compares keys before and after, so a finding whose wording changes (=A → B → A=
+reported as =B → A → B=, or "3 dangling refs" becoming "2") isn't mistaken for a
+new problem.
 
 * CLI surface
 
