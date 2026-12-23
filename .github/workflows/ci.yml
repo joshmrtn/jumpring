@@ -70,3 +70,19 @@ jobs:
           clang-format --version
           git ls-files -- '*.cpp' '*.hpp' ':!third_party/' |
             xargs clang-format --dry-run --Werror
+
+  # The commit hook doesn't run clang-tidy, because it's slow. Pinned to the
+  # version used locally: each version adds checks. xargs runs one clang-tidy
+  # per file, as many at once as there are cores, and fails if any of them does.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install clang-tidy
+        run: pipx install clang-tidy==23.1.7
+      - name: Run clang-tidy
+        run: |
+          clang-tidy --version
+          make compdb
+          git ls-files -- '*.cpp' ':!third_party/' |
+            xargs -P "$(nproc)" -n 1 clang-tidy -p . --quiet --warnings-as-errors='*'

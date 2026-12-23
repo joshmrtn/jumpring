@@ -400,7 +400,8 @@ come with the compilers (no new dependencies).
   =snake_case= for functions, variables and files, =PascalCase= for types,
   matching the standard library and the type names in this document — plus
   bug-prone and modernization checks. It reads =compile_commands.json=,
-  produced by =make compdb= (no =bear=).
+  produced by =make compdb= (no =bear=). CI runs it on every file; the commit
+  hook doesn't, because it's slow.
 - *Warnings:* =-Wall -Wextra -Wpedantic -Wshadow -Wconversion=; =-Werror= in
   CI.
 - *Sanitizers:* AddressSanitizer + UndefinedBehaviorSanitizer on the test
@@ -409,7 +410,7 @@ come with the compilers (no new dependencies).
   staged files and runs =make test=. Enabled per clone with
   =git config core.hooksPath .githooks= (no =pre-commit= framework: it would
   add Python).
-  CI runs the same checks, so a skipped hook is still caught.
+  CI runs the same checks and more, so a skipped hook is still caught.
 - *Commit messages:* Conventional Commits (=feat:=, =fix:=, =test:=, =docs:=,
   =refactor:=, =build:=, =ci:=, =chore:=), subject at most 50 characters,
   checked by =.githooks/commit-msg= (a few lines of shell, no commitlint).
