@@ -633,7 +633,7 @@ Errors:
 - Mentions in text given to the CLI resolve to exactly one existing item.
 
 Warnings:
-- an item that needs a dropped item;
+- an open item that needs a dropped item;
 - a DONE item B that still needs an open item A (fix: =jr dep B rm A=, or
   reopen B);
 - an unknown project name; an attached path that no longer exists;
@@ -652,7 +652,8 @@ Cosmetic notes:
 - a =Comments= subtree that isn't the item's last child.
 
 Every finding has a *key*: its code plus its subject IDs in a fixed form (a
-cycle rotated to start at its smallest ID; one finding per dangling reference).
+cycle rotated to start at its smallest ID; one finding per broken dependency,
+with the same code whether the item it needs is missing, a note or repeating).
 Messages are for humans and never part of the key. Write-time validation
 compares keys before and after, so a finding whose wording changes (=A → B → A=
 reported as =B → A → B=, or "3 dangling refs" becoming "2") isn't mistaken for a
