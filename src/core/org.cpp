@@ -60,9 +60,9 @@ struct Parse {
 
   void repeated_value(std::size_t line, std::string_view field,
                       std::string_view value) {
+    const std::string suffix = value.empty() ? "" : ' ' + std::string(value);
     add("repeated-value", line, "ignoring repeated",
-        std::string(field) + ' ' + std::string(value),
-        "keep only one " + std::string(field));
+        std::string(field) + suffix, "keep only one " + std::string(field));
   }
 
   // `first` is the line of the item's own heading.
@@ -75,7 +75,8 @@ struct Parse {
   }
 };
 
-// Org's agenda finds SCHEDULED and DEADLINE only with an active timestamp.
+// Org's agenda finds SCHEDULED and DEADLINE only with an active timestamp, and
+// CLOSED only with an inactive one.
 constexpr std::string_view active_fix = "write it like <2026-12-22 Tue>";
 constexpr std::string_view inactive_fix =
     "write it like [2026-12-22 Tue 09:00]";
@@ -117,15 +118,12 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
   struct Field {
     std::string_view name;
     std::optional<Timestamp>& value;
-    std::string_view fix;
+    bool active; // whether org expects <...>
   };
   const std::array fields{
-      Field{.name = "SCHEDULED",
-            .value = parse.item.scheduled,
-            .fix = active_fix},
-      Field{
-          .name = "DEADLINE", .value = parse.item.deadline, .fix = active_fix},
-      Field{.name = "CLOSED", .value = parse.item.closed, .fix = inactive_fix}};
+      Field{.name = "SCHEDULED", .value = parse.item.scheduled, .active = true},
+      Field{.name = "DEADLINE", .value = parse.item.deadline, .active = true},
+      Field{.name = "CLOSED", .value = parse.item.closed, .active = false}};
 
   for (const PlanningField& part : split_planning(line)) {
     const auto& [name, value, range_end, extra, text] = part;
@@ -139,13 +137,18 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
       }
     }
     const auto field = std::ranges::find(fields, name, &Field::name);
+    const std::string fix(field->active ? active_fix : inactive_fix);
     const std::optional<Timestamp> time = Timestamp::parse(value);
     if (!time) {
-      parse.bad_value(index, name, value, std::string(field->fix));
+      parse.bad_value(index, name, value, fix);
     } else if (field->value) {
       parse.repeated_value(index, name, value);
     } else {
       field->value = time;
+      if (time->active != field->active) {
+        parse.add("wrong-brackets", index, "org's agenda won't show",
+                  std::string(name) + ' ' + std::string(value), fix);
+      }
     }
   }
 }
@@ -168,6 +171,21 @@ void parse_second_planning(std::string_view line, std::size_t index,
   fill(parse.item.deadline, second.item.deadline);
   fill(parse.item.closed, second.item.closed);
   std::ranges::move(second.findings, std::back_inserter(parse.findings));
+}
+
+// Reports every property that has the name of one above it. Not :NAME+: lines:
+// org adds the values of all of those together.
+void report_repeated_properties(const std::vector<PropertyLine>& properties,
+                                Parse& parse) {
+  for (auto it = properties.begin(); it != properties.end(); ++it) {
+    const bool repeated =
+        std::any_of(properties.begin(), it, [&](const PropertyLine& above) {
+          return equal_ignoring_case(above.name, it->name);
+        });
+    if (repeated && !it->name.ends_with('+')) {
+      parse.repeated_value(it->line, it->name, it->value);
+    }
+  }
 }
 
 void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
@@ -406,6 +424,10 @@ std::size_t parse_logbook(const std::vector<std::string_view>& lines,
       append(others, i, after);
       body = after;
     } else {
+      if (equal_ignoring_case(trim(lines[i]), ":LOGBOOK:")) {
+        parse.add("open-logbook", i, "logbook without :END:", "",
+                  "add :END: after the last log entry");
+      }
       break;
     }
     i = body;
@@ -492,6 +514,8 @@ ParsedItem parse_item(std::string_view text) {
   auto& [heading, drawer_line, drawer] = *head;
   const std::string at_heading = "line " + std::to_string(heading + 1) + ": ";
 
+  // Taking a property removes it, but a repeat is one of any line above it.
+  const std::vector<PropertyLine> all_properties = drawer.properties;
   // The ID comes first: every other finding names the item it's about.
   const std::optional<PropertyLine> id_property =
       take_property(drawer.properties, "JR_ID");
@@ -542,6 +566,7 @@ ParsedItem parse_item(std::string_view text) {
     parse.add("open-drawer", drawer_line, "property drawer without :END:", "",
               "add :END: after the last property");
   }
+  report_repeated_properties(all_properties, parse);
   parse_properties(std::move(drawer.properties), parse);
   const std::size_t body = parse_logbook(lines, drawer.end, parse);
   parse_body(lines, body, heading, parse);

@@ -633,6 +633,8 @@ made (see [[file:architecture.org::*Validation compares before and after][archit
   - an unknown project name; an attached path that no longer exists;
   - duplicate properties (e.g. after a union merge);
   - text after a date on the planning line, which org ignores;
+  - a date in brackets that org's agenda doesn't look for: SCHEDULED and
+    DEADLINE need =<...>=, CLOSED needs =[...]=;
   - short mentions not yet expanded;
   - structural damage: a changed heading level; a second top-level heading
     (e.g. two status headings after a union merge — both line numbers are

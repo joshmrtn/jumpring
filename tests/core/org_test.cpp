@@ -168,12 +168,52 @@ TEST_CASE("Priorities A to C are 1 to 3") {
 
 TEST_CASE("Properties jr doesn't know are kept, in order") {
   const Item item =
-      parse_clean(item_text("* TODO Title", ":STYLE: habit\n:SUMMARY: First\n"
-                                            ":SUMMARY: Second\n:EMPTY:\n"));
-  CHECK(item.summary == "First"); // as org does with duplicates
-  CHECK(item.other_properties == std::vector<Property>{{"STYLE", "habit"},
-                                                       {"SUMMARY", "Second"},
-                                                       {"EMPTY", ""}});
+      parse_clean(item_text("* TODO Title", ":STYLE: habit\n:EMPTY:\n"));
+  CHECK(item.other_properties ==
+        std::vector<Property>{{"STYLE", "habit"}, {"EMPTY", ""}});
+}
+
+// Org itself edits the first copy, but looks up the last one.
+TEST_CASE("Of a repeated property the first copy counts; others are reported") {
+  const auto parse = [](const std::string& properties) {
+    return parse_item(item_text("* TODO Title", properties));
+  };
+
+  SUBCASE("a property of jr's own") {
+    const ParsedItem parsed = parse(":SUMMARY: First\n:summary: Second\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->summary == "First");
+    CHECK(parsed.item->other_properties ==
+          std::vector<Property>{{"summary", "Second"}});
+    REQUIRE(keys(parsed) ==
+            std::vector<std::string>{"repeated-value A48K7QZ2 summary Second"});
+    CHECK(parsed.findings[0].message.starts_with("line 5: "));
+  }
+  SUBCASE("an empty first copy") {
+    const ParsedItem parsed = parse(":SUMMARY:\n:SUMMARY: Second\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK_FALSE(parsed.item->summary.has_value());
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"repeated-value A48K7QZ2 SUMMARY Second"});
+  }
+  SUBCASE("an empty second copy: org reads that one") {
+    CHECK(keys(parse(":SUMMARY: First\n:SUMMARY:\n")) ==
+          std::vector<std::string>{"repeated-value A48K7QZ2 SUMMARY"});
+  }
+  SUBCASE("a property jr doesn't know") {
+    CHECK(keys(parse(":STYLE: habit\n:STYLE: other\n")) ==
+          std::vector<std::string>{"repeated-value A48K7QZ2 STYLE other"});
+  }
+  SUBCASE("the ID") {
+    const ParsedItem parsed = parse(":JR_ID: B7QM2D9X\n");
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->id == Id::parse("A48K7QZ2"));
+    CHECK(keys(parsed) ==
+          std::vector<std::string>{"repeated-value A48K7QZ2 JR_ID B7QM2D9X"});
+  }
+  SUBCASE("lines that org adds together may repeat") {
+    CHECK(parse(":STYLE: a\n:STYLE+: b\n:STYLE+: c\n").findings.empty());
+  }
 }
 
 TEST_CASE("A subheading after Comments is part of the description") {
@@ -337,11 +377,34 @@ TEST_CASE("Text that only looks like a log is part of the description") {
        {"- State of play\n", "- State \"DONE\" is final\n",
         "- State \"ready\" comes from the server\n",
         "- Note taken on [2026-12-21 Mon 08:30] by me\n",
-        ":LOGBOOK:\n** Plan\n:END:\n", ":LOGBOOK:\nNever closed.\n",
         "Text.\n- State \"DONE\" from \"TODO\" [2026-12-21 Mon 08:30]\n"}) {
     const Item item = parse_clean(item_text("* TODO Title") + text);
     CHECK(item.logbook.empty());
     CHECK(item.description == text);
+  }
+}
+
+TEST_CASE("A logbook without :END: is description, and reported") {
+  const std::string log = "- Note taken on [2026-12-21 Mon 08:30]\n";
+  for (const std::string& text :
+       {":LOGBOOK:\n" + log, ":LOGBOOK:\n** Plan\n:END:\n" + log}) {
+    CAPTURE(text);
+    const ParsedItem parsed = parse_item(item_text("* TODO Title") + text);
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->logbook.empty());
+    CHECK(parsed.item->description == text);
+    REQUIRE(keys(parsed) == std::vector<std::string>{"open-logbook A48K7QZ2"});
+    CHECK(parsed.findings[0].message.starts_with("line 5: "));
+  }
+  SUBCASE("log entries above it still count") {
+    const ParsedItem parsed =
+        parse_item(item_text("* TODO Title") + log + ":LOGBOOK:\n" + log);
+    REQUIRE(parsed.item.has_value());
+    CHECK(parsed.item->logbook == log);
+    CHECK(keys(parsed) == std::vector<std::string>{"open-logbook A48K7QZ2"});
+  }
+  SUBCASE("further down, it's only text") {
+    parse_clean(item_text("* TODO Title") + "Text.\n:LOGBOOK:\n" + log);
   }
 }
 
@@ -476,7 +539,26 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
   }
 }
 
-// Org's agenda finds SCHEDULED and DEADLINE only with an active timestamp.
+// Org's agenda finds SCHEDULED and DEADLINE only in <...>, CLOSED only in
+// [...].
+TEST_CASE("A date in the wrong brackets is read and reported") {
+  const ParsedItem parsed =
+      parse_item("* DONE Title\nCLOSED: <2026-12-21 Mon 11:15> SCHEDULED: "
+                 "[2026-12-22 Tue] DEADLINE: [2027-01-05 Tue]\n"
+                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  REQUIRE(parsed.item.has_value());
+  CHECK(parsed.item->scheduled == Timestamp::parse("[2026-12-22 Tue]"));
+  CHECK(parsed.item->deadline == Timestamp::parse("[2027-01-05 Tue]"));
+  CHECK(parsed.item->closed == Timestamp::parse("<2026-12-21 Mon 11:15>"));
+  REQUIRE(keys(parsed) ==
+          std::vector<std::string>{
+              "wrong-brackets A48K7QZ2 CLOSED <2026-12-21 Mon 11:15>",
+              "wrong-brackets A48K7QZ2 SCHEDULED [2026-12-22 Tue]",
+              "wrong-brackets A48K7QZ2 DEADLINE [2027-01-05 Tue]"});
+  CHECK(parsed.findings[0].fix == "write it like [2026-12-22 Tue 09:00]");
+  CHECK(parsed.findings[1].fix == "write it like <2026-12-22 Tue>");
+}
+
 TEST_CASE("The suggested fix for a date has the brackets org expects") {
   const ParsedItem parsed =
       parse_item("* TODO Title\nSCHEDULED: x DEADLINE: x CLOSED: x\n"
