@@ -7,6 +7,7 @@
 
 namespace jumpring {
 
+// Only errors can refuse a write, and only if the write adds them.
 enum class Severity { error, warning, note };
 
 // One problem in the store: what's wrong and how to fix it.

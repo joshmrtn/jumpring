@@ -1,0 +1,42 @@
+#+title: 0002. Only new errors refuse a write
+#+date: 2026-12-23
+
+* Status
+
+Accepted
+
+* Context
+
+jr compares the problems in the store before and after a write, and the design
+was to refuse the write if it added any. But some rules describe a state that's
+allowed and worth knowing about. =jr done= on a blocked item must succeed, for
+example, although it adds the warning "done, but still needs an open item".
+The two contradict each other.
+
+* Decision
+
+Every problem has a severity: error, warning or cosmetic note. jr will refuse a
+write only if it adds an /error/. New warnings are shown, and refuse nothing.
+
+- An error breaks a rule the store relies on, or is a value jr can't read and
+  has to leave out.
+- A warning is something a person should look at, but jr can work with it.
+- A file that can't be read as an item is an error. It was listed as a
+  check-only warning, but saving one would make the item disappear from every
+  list.
+
+* Alternatives
+
+- Refuse any new problem, with an exception for =jr done= — each new rule
+  could need another exception.
+- Leave warnings out of the comparison and show them only in =jr check= —
+  nobody would see them when they can still easily be avoided.
+
+* Consequences
+
+- Each new rule needs a severity, and choosing "error" means that jr refuses
+  to write it.
+- A change made in the editor can add structural damage, such as a second
+  top-level heading: it's saved, with a warning.
+- "Validation rules" in design.org and "Validation compares before and after"
+  in architecture.org describe the new rule.

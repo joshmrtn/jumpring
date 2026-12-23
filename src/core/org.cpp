@@ -40,35 +40,37 @@ struct Parse {
 
   // `what` is the text the problem is about; with the code and the ID it makes
   // up the key. It may be empty if an item can have the problem only once.
-  void add(const std::string& code, std::size_t line,
+  void add(Severity severity, const std::string& code, std::size_t line,
            const std::string& problem, std::string_view what, std::string fix) {
     const std::string suffix = what.empty() ? "" : ' ' + std::string(what);
     findings.push_back(
-        {.key = code + ' ' + std::string(item.id.text()) + suffix,
+        {.severity = severity,
+         .key = code + ' ' + std::string(item.id.text()) + suffix,
          .item = item.id,
          .message =
              "line " + std::to_string(line + 1) + ": " + problem + suffix,
          .fix = std::move(fix)});
   }
 
-  // `field` names the property or part of the file that `value` is in.
+  // An error, because jr can't use the value. `field` names the property or
+  // part of the file that `value` is in.
   void bad_value(std::size_t line, std::string_view field,
                  std::string_view value, std::string fix) {
-    add("bad-value", line, "can't read",
+    add(Severity::error, "bad-value", line, "can't read",
         std::string(field) + ' ' + std::string(value), std::move(fix));
   }
 
   void repeated_value(std::size_t line, std::string_view field,
                       std::string_view value) {
     const std::string suffix = value.empty() ? "" : ' ' + std::string(value);
-    add("repeated-value", line, "ignoring repeated",
+    add(Severity::warning, "repeated-value", line, "ignoring repeated",
         std::string(field) + suffix, "keep only one " + std::string(field));
   }
 
   // `first` is the line of the item's own heading.
   void second_heading(std::size_t line, std::size_t first,
                       std::string_view heading, std::string fix) {
-    add("second-heading", line,
+    add(Severity::warning, "second-heading", line,
         "second top-level heading, after line " + std::to_string(first + 1) +
             ':',
         trim(heading), std::move(fix));
@@ -132,7 +134,8 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
     }
     for (const std::string_view ignored : {range_end, extra}) {
       if (!ignored.empty()) {
-        parse.add("extra-text", index, "ignoring text after a date:", ignored,
+        parse.add(Severity::warning, "extra-text", index,
+                  "ignoring text after a date:", ignored,
                   "move it to the description");
       }
     }
@@ -146,7 +149,8 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
     } else {
       field->value = time;
       if (time->active != field->active) {
-        parse.add("wrong-brackets", index, "org's agenda won't show",
+        parse.add(Severity::warning, "wrong-brackets", index,
+                  "org's agenda won't show",
                   std::string(name) + ' ' + std::string(value), fix);
       }
     }
@@ -157,7 +161,8 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
 // reads only the first; this one fills in what that lacks.
 void parse_second_planning(std::string_view line, std::size_t index,
                            Parse& parse) {
-  parse.add("second-planning", index, "second planning line:", trim(line),
+  parse.add(Severity::warning, "second-planning", index,
+            "second planning line:", trim(line),
             "keep one line with SCHEDULED, DEADLINE and CLOSED");
   Parse second{.item = {.id = parse.item.id}};
   parse_planning(line, index, second);
@@ -425,7 +430,8 @@ std::size_t parse_logbook(const std::vector<std::string_view>& lines,
       body = after;
     } else {
       if (equal_ignoring_case(trim(lines[i]), ":LOGBOOK:")) {
-        parse.add("open-logbook", i, "logbook without :END:", "",
+        parse.add(Severity::warning, "open-logbook", i,
+                  "logbook without :END:", "",
                   "add :END: after the last log entry");
       }
       break;
@@ -453,7 +459,8 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
       if (std::optional<Comment> comment = parse_comment_heading(line, level)) {
         // Were this a subheading, all comments below it would be lost too.
         if (level == 2) {
-          parse.add("wrong-level", i, "comment with two stars:", trim(line),
+          parse.add(Severity::warning, "wrong-level", i,
+                    "comment with two stars:", trim(line),
                     "start each comment with three stars");
         }
         item.comments.push_back(std::move(*comment));
@@ -488,7 +495,8 @@ void parse_body(const std::vector<std::string_view>& lines, std::size_t begin,
 }
 
 ParsedItem unreadable(std::string key, std::string message, std::string fix) {
-  return {.findings = {{.key = std::move(key),
+  return {.findings = {{.severity = Severity::error,
+                        .key = std::move(key),
                         .message = std::move(message),
                         .fix = std::move(fix)}}};
 }
@@ -558,12 +566,13 @@ ParsedItem parse_item(std::string_view text) {
   }
   for (const std::size_t i : drawer.bad_lines) {
     const std::string_view line = trim(lines[i]);
-    parse.add("bad-drawer-line", i,
+    parse.add(Severity::warning, "bad-drawer-line", i,
               "not a property:", line.empty() ? "(blank line)" : line,
               "remove it from the property drawer");
   }
   if (!drawer.closed) {
-    parse.add("open-drawer", drawer_line, "property drawer without :END:", "",
+    parse.add(Severity::warning, "open-drawer", drawer_line,
+              "property drawer without :END:", "",
               "add :END: after the last property");
   }
   report_repeated_properties(all_properties, parse);

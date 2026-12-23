@@ -259,7 +259,8 @@ Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
    in the item's text that now resolve uniquely; leave the rest for
    =jr check=.
 6. =validate()= the snapshot before and after the change; refuse only if the
-   change *adds* finding keys (see [[*Validation compares before and after]]).
+   change *adds* keys of errors (see [[*Validation compares before and after]]).
+   Show the warnings it adds.
 7. =update_item()=, or =write_item()= for a new item; check that the result
    reads back as the same item, line endings and a final newline aside →
    atomic write of the item file.
@@ -279,9 +280,10 @@ the command takes the =WriteLock= just long enough to create it.
 - If the store already holds a problem (a cycle from a git merge, a broken
   hand edit), validating the whole snapshot would refuse /every/ write —
   including the one that fixes it.
-- So a write is refused only when it introduces findings that weren't there
-  before. Existing problems are reported on stderr as warnings and block
-  nothing. A change that removes a finding is always allowed.
+- So a write is refused only when it introduces errors that weren't there
+  before. New warnings and existing problems are reported on stderr and block
+  nothing: =jr done= on a blocked item adds a warning, and must succeed. A
+  change that only removes findings is always allowed.
 - "Weren't there before" compares finding *keys*, never messages: the same
   cycle found from a different starting point, or a count in a message
   changing, must not look like a new problem.
