@@ -1,0 +1,119 @@
+// The POSIX half of platform.hpp. Empty on Windows.
+#ifndef _WIN32
+
+#include "platform/platform.hpp"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace jumpring {
+
+namespace {
+
+// Call this right after the failed call: anything in between, even a
+// destructor, can change errno.
+[[noreturn]] void throw_errno(const char* what) {
+  throw std::system_error(errno, std::generic_category(), what);
+}
+
+// Closes a file descriptor at the end of the scope.
+class File {
+public:
+  explicit File(int descriptor) : raw(descriptor) {}
+  ~File() {
+    if (valid()) {
+      close(raw);
+    }
+  }
+  File(const File&) = delete;
+  File& operator=(const File&) = delete;
+
+  [[nodiscard]] bool valid() const { return raw != -1; }
+  [[nodiscard]] int get() const { return raw; }
+
+private:
+  int raw;
+};
+
+struct CloseDir {
+  void operator()(DIR* dir) const { closedir(dir); }
+};
+
+} // namespace
+
+std::string read_file(const std::filesystem::path& path) {
+  // O_CLOEXEC: programs jr starts (git, the editor) don't inherit the file.
+  const File file(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (!file.valid()) {
+    throw_errno("can't open file");
+  }
+
+  std::string text;
+  std::array<char, 16384> buffer;
+  while (true) {
+    const ssize_t count = read(file.get(), buffer.data(), buffer.size());
+    if (count == -1) {
+      if (errno == EINTR) { // interrupted by a signal: try again
+        continue;
+      }
+      throw_errno("can't read file");
+    }
+    if (count == 0) {
+      return text;
+    }
+    text.append(buffer.data(), static_cast<std::size_t>(count));
+  }
+}
+
+std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
+  const std::unique_ptr<DIR, CloseDir> stream(opendir(dir.c_str()));
+  if (!stream) {
+    throw_errno("can't list directory");
+  }
+
+  std::vector<DirEntry> entries;
+  while (true) {
+    // readdir() returns null both at the end and on an error. Only an error
+    // sets errno.
+    errno = 0;
+    const dirent* entry = readdir(stream.get());
+    if (entry == nullptr) {
+      if (errno != 0) {
+        throw_errno("can't list directory");
+      }
+      return entries;
+    }
+    struct stat info{};
+    if (fstatat(dirfd(stream.get()), entry->d_name, &info, 0) == -1) {
+      // Deleted since readdir() saw it, or a symlink to nothing.
+      if (errno == ENOENT) {
+        continue;
+      }
+      throw_errno("can't list directory");
+    }
+    if (S_ISDIR(info.st_mode)) {
+      continue;
+    }
+    constexpr std::int64_t second = 1'000'000'000; // in nanoseconds
+    entries.push_back(
+        {.name = entry->d_name,
+         .mtime = info.st_mtim.tv_sec * second + info.st_mtim.tv_nsec,
+         .size = static_cast<std::uint64_t>(info.st_size)});
+  }
+}
+
+} // namespace jumpring
+
+#endif
