@@ -443,13 +443,57 @@ void update_properties(const Item& old, const Item& item, Update& update) {
   }
 }
 
+// Removes the letters and digits that `text` starts with and returns them.
+std::string_view take_id_characters(std::string_view& text) {
+  const auto end = std::ranges::find_if_not(text, [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+           (c >= 'a' && c <= 'z');
+  });
+  const std::string_view word =
+      text.substr(0, static_cast<std::size_t>(end - text.begin()));
+  text.remove_prefix(word.size());
+  return word;
+}
+
+// Whether `text` is `old` with nothing changed but mentions written as full
+// IDs: #A48 or #a48 as #A48K7QZ2. True if they're equal. An ID has no newline
+// in it, so both then have the same number of lines.
+bool only_expands_mentions(std::string_view old, std::string_view text) {
+  while (!old.empty() && !text.empty()) {
+    if (old.front() != text.front()) {
+      return false;
+    }
+    const bool mention = old.front() == '#';
+    old.remove_prefix(1);
+    text.remove_prefix(1);
+    if (!mention) {
+      continue;
+    }
+    const std::string_view handle = take_id_characters(old);
+    const std::string_view full = take_id_characters(text);
+    if (handle != full &&
+        (handle.size() < Id::min_handle_length || !Id::parse(full) ||
+         !equal_ignoring_case(handle, full.substr(0, handle.size())))) {
+      return false;
+    }
+  }
+  return old.empty() && text.empty();
+}
+
+// For a description that passes only_expands_mentions(): each line stays where
+// it is, with its own line ending.
+void expand_description(const ParsedItem& old, const Item& item,
+                        Update& update) {
+  const std::vector<std::string_view> lines = split_lines(item.description);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    update.lines[old.description_lines[i]] = lines[i];
+  }
+}
+
 // Call this after update_properties(): in a drawer without :END:, a new
 // property goes below the same line, and must come first.
-void update_description(const ParsedItem& old, const Item& item,
-                        Update& update) {
-  if (!old.item || item.description == old.item->description) {
-    return;
-  }
+void replace_description(const ParsedItem& old, const Item& item,
+                         Update& update) {
   for (const std::size_t i : old.description_lines) {
     update.lines[i].clear();
   }
@@ -494,9 +538,10 @@ std::optional<std::string> update_item(std::string_view text,
   if (!old || !head || old->id != item.id) {
     return std::nullopt;
   }
+  const bool expand = only_expands_mentions(old->description, item.description);
   // The lines from a second top-level heading on are probably another item,
   // which replacing the description would delete.
-  if (item.description != old->description &&
+  if (!expand &&
       std::ranges::any_of(parsed.description_lines, [&](std::size_t i) {
         return heading_level(old_lines[i]) == 1;
       })) {
@@ -513,7 +558,11 @@ std::optional<std::string> update_item(std::string_view text,
   update_heading(*old, item, update);
   update_planning(*old, item, update);
   update_properties(*old, item, update);
-  update_description(parsed, item, update);
+  if (expand) {
+    expand_description(parsed, item, update);
+  } else {
+    replace_description(parsed, item, update);
+  }
   return update.text();
 }
 

@@ -46,10 +46,13 @@ std::string write_item(const Item& item);
 // description. Changes to the rest of the item (tags, other properties,
 // logbook, comments) are not written.
 //
-// A changed description is replaced as a whole, all of it above the comments.
-// It gets the file's line endings, and a newline at the end. Nothing is
-// returned if the old one contains a second top-level heading: that's probably
-// another item, left there by a bad merge, and would be lost.
+// A description in which only mentions changed, from #A48 to the full
+// #A48K7QZ2, is updated in place: every other character stays as it is.
+//
+// After any other change, it's replaced as a whole, all of it above the
+// comments. It gets the file's line endings, and a newline at the end. Nothing
+// is returned if the old one contains a second top-level heading: that's
+// probably another item, left there by a bad merge, and would be lost.
 //
 // Before saving, check that the result:
 // - reads back as `item`, apart from those line endings. A description can be
