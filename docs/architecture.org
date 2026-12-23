@@ -96,7 +96,8 @@ Nothing in =core= includes anything from another layer.
 - =Finding= — ={severity, key, item id, message, fix}=. The single currency of
   validation, =jr check= and parse warnings. =key= = code + subject IDs in a
   fixed form (cycles rotated to start at the smallest ID; one finding per
-  dangling reference); before/after comparison uses keys only, never messages.
+  broken dependency, with the same code whatever is wrong with it); before/after
+  comparison uses keys only, never messages.
 - =PrefixTable= — sorted IDs. =resolve(prefix)= → every ID with that prefix:
   none is not found, one is the match, more is ambiguous.
   =handle(id)= → shortest unique prefix, minimum 3.
@@ -112,9 +113,10 @@ Nothing in =core= includes anything from another layer.
   =would_cycle(a, b)= → the cycle path if =a= needed =b=;
   =ready(today, filters)= with the documented sort (priority, deadline,
   created).
-- =Snapshot= — *the central object*: every =Item= plus derived lookups —
-  =PrefixTable=, =Graph=, mention map (id → items that mention it), files map
-  (path → items), word document frequencies. Built once per run; every command
+- =Snapshot= — *the central object*: every =Item=, sorted by ID, and the IDs
+  of the files that can't be read, plus derived lookups — =PrefixTable=,
+  =Graph=, mention map (id → items that mention it), files map (path → items),
+  word document frequencies. Built once per run; every command
   queries it. Derived lookups are built lazily on first use: =jr about= runs on
   every file an agent touches and needs only the files map.
 - =Json= — a parsed value: null, bool, number (kept as its source text),
@@ -145,7 +147,8 @@ Free functions:
   from. A new description or comment gets the file's line endings. In an
   existing comment, only mentions can be expanded: any other change, or
   removing one, is refused.
-- =validate(const Snapshot&) → vector<Finding>=
+- =validate(const Snapshot&) → vector<Finding>= — the rules for items that
+  could be read, alone and together. What =parse_item()= reports isn't repeated.
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
 ** store

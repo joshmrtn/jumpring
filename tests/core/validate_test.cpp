@@ -1,0 +1,216 @@
+#include "core/validate.hpp"
+
+#include "doctest/doctest.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using jumpring::FilePath;
+using jumpring::Finding;
+using jumpring::Id;
+using jumpring::Item;
+using jumpring::Kind;
+using jumpring::Severity;
+using jumpring::Snapshot;
+using jumpring::Status;
+using jumpring::Timestamp;
+using jumpring::validate;
+
+namespace {
+
+using Keys = std::vector<std::string>;
+
+// "A" is short for A0000000.
+Id id(std::string_view text) {
+  std::string full(text);
+  full.resize(Id::length, '0');
+  return Id::parse(full).value();
+}
+
+Item todo(const Id& id, std::vector<Id> needs = {}) {
+  return {.id = id,
+          .title = "Title",
+          .status = Status::todo,
+          .kind = Kind::todo,
+          .needs = std::move(needs)};
+}
+
+Item note(const Id& id) { return {.id = id, .title = "Title"}; }
+
+Item with_status(Item item, Status status) {
+  item.status = status;
+  return item;
+}
+
+Item scheduled(Item item, std::string_view time) {
+  item.scheduled = Timestamp::parse(time).value();
+  return item;
+}
+
+std::vector<Finding> check(std::vector<Item> items,
+                           std::vector<Id> unreadable = {}) {
+  return validate(Snapshot(std::move(items), std::move(unreadable)));
+}
+
+// The keys of the findings, which must all have this severity.
+Keys keys(const std::vector<Finding>& findings, Severity severity) {
+  Keys result;
+  for (const Finding& finding : findings) {
+    CHECK(finding.severity == severity);
+    result.push_back(finding.key);
+  }
+  return result;
+}
+
+Keys errors(const std::vector<Finding>& findings) {
+  return keys(findings, Severity::error);
+}
+
+Keys warnings(const std::vector<Finding>& findings) {
+  return keys(findings, Severity::warning);
+}
+
+} // namespace
+
+TEST_CASE("validate finds nothing wrong with good items") {
+  CHECK(check({}).empty());
+  CHECK(check({todo(id("A"), {id("B")}), todo(id("B"))}).empty());
+  CHECK(check({todo(id("A"), {id("B")}),
+               with_status(todo(id("B")), Status::done)})
+            .empty());
+  CHECK(check({note(id("A")), with_status(note(id("B")), Status::dropped)})
+            .empty());
+}
+
+TEST_CASE("validate: an item needs a title") {
+  Item item = todo(id("A"));
+  item.title = "";
+  CHECK(errors(check({item})) == Keys{"no-title A0000000"});
+}
+
+TEST_CASE("validate: a note is never TODO or DONE") {
+  const Keys expected{"note-status A0000000"};
+  CHECK(errors(check({with_status(note(id("A")), Status::todo)})) == expected);
+  CHECK(errors(check({with_status(note(id("A")), Status::done)})) == expected);
+}
+
+TEST_CASE("validate: a dependency must be on another TODO") {
+  const Keys expected{"bad-dependency A0000000 B0000000"};
+
+  SUBCASE("not a missing item") {
+    const std::vector<Finding> findings = check({todo(id("A"), {id("B")})});
+    REQUIRE(errors(findings) == expected);
+    CHECK(findings[0].item == id("A"));
+    CHECK(findings[0].message == "needs B0000000, which doesn't exist");
+    CHECK(findings[0].fix == "run: jr dep A0000000 rm B0000000");
+  }
+  SUBCASE("not itself") {
+    CHECK(errors(check({todo(id("A"), {id("A")})})) ==
+          Keys{"bad-dependency A0000000 A0000000"});
+  }
+  SUBCASE("not a note") {
+    CHECK(errors(check({todo(id("A"), {id("B")}), note(id("B"))})) == expected);
+  }
+  SUBCASE("not a repeating item") {
+    CHECK(errors(check({todo(id("A"), {id("B")}),
+                        scheduled(todo(id("B")), "<2026-12-22 Tue +1w>")})) ==
+          expected);
+    Item due = todo(id("B"));
+    due.deadline = Timestamp::parse("<2026-12-22 Tue .+1d/3d>");
+    CHECK(errors(check({todo(id("A"), {id("B")}), due})) == expected);
+  }
+  SUBCASE("one error is enough, even if the other is dropped") {
+    CHECK(errors(check({todo(id("A"), {id("B")}),
+                        with_status(note(id("B")), Status::dropped)})) ==
+          expected);
+    CHECK(errors(check(
+              {todo(id("A"), {id("B")}),
+               with_status(scheduled(todo(id("B")), "<2026-12-22 Tue +1w>"),
+                           Status::dropped)})) == expected);
+  }
+  SUBCASE("whatever the status of the item that needs it") {
+    CHECK(errors(check({with_status(todo(id("A"), {id("B")}),
+                                    Status::done)})) == expected);
+    CHECK(errors(check({with_status(todo(id("A"), {id("B")}),
+                                    Status::dropped)})) == expected);
+  }
+  SUBCASE("one error for each") {
+    CHECK(errors(check({todo(id("A"), {id("B"), id("A")})})) ==
+          Keys{"bad-dependency A0000000 B0000000",
+               "bad-dependency A0000000 A0000000"});
+  }
+}
+
+TEST_CASE("validate: these dates don't make an item repeating") {
+  CHECK(check({todo(id("A"), {id("B")}),
+               scheduled(todo(id("B")), "<2026-12-22 Tue>")})
+            .empty());
+  // Org ignores repeaters in [...].
+  CHECK(check({todo(id("A"), {id("B")}),
+               scheduled(todo(id("B")), "[2026-12-22 Tue +1w]")})
+            .empty());
+  // Emacs writes +0d to cancel a repeater.
+  CHECK(check({todo(id("A"), {id("B")}),
+               scheduled(todo(id("B")), "<2026-12-22 Tue +0d>")})
+            .empty());
+}
+
+TEST_CASE("validate: needing an unreadable item is no problem of its own") {
+  CHECK(check({todo(id("A"), {id("B")})}, {id("B")}).empty());
+  CHECK(check({with_status(todo(id("A"), {id("B")}), Status::done)}, {id("B")})
+            .empty());
+}
+
+TEST_CASE("validate: a note needs nothing") {
+  Item item = note(id("A"));
+  item.needs = {id("B")};
+  CHECK(errors(check({item, todo(id("B"))})) ==
+        Keys{"note-needs A0000000 B0000000"});
+}
+
+TEST_CASE("validate warns about an open item that needs a dropped one") {
+  const Item dropped = with_status(todo(id("B")), Status::dropped);
+  CHECK(warnings(check({todo(id("A"), {id("B")}), dropped})) ==
+        Keys{"needs-dropped A0000000 B0000000"});
+  CHECK(check({with_status(todo(id("A"), {id("B")}), Status::done), dropped})
+            .empty());
+  CHECK(check({with_status(todo(id("A"), {id("B")}), Status::dropped), dropped})
+            .empty());
+}
+
+TEST_CASE("validate warns about a DONE item that needs an open one") {
+  const std::vector<Finding> findings = check(
+      {with_status(todo(id("A"), {id("B")}), Status::done), todo(id("B"))});
+  REQUIRE(warnings(findings) == Keys{"done-needs-open A0000000 B0000000"});
+  CHECK(findings[0].fix ==
+        "run: jr dep A0000000 rm B0000000, or: jr reopen A0000000");
+  CHECK(check({with_status(todo(id("A"), {id("B")}), Status::dropped),
+               todo(id("B"))})
+            .empty());
+}
+
+TEST_CASE("validate: a bare path needs exactly one project") {
+  Item item = todo(id("A"));
+  item.files = {FilePath::parse("src/auth/").value(),
+                FilePath::parse("infra:auth/").value(),
+                FilePath::parse("~/.config/git/").value(),
+                FilePath::parse("\"my notes.txt\"").value()};
+  const Keys expected{"bare-path A0000000 src/auth/",
+                      "bare-path A0000000 \"my notes.txt\""};
+  SUBCASE("not none") { CHECK(errors(check({item})) == expected); }
+  SUBCASE("not two") {
+    item.projects = {"web", "infra"};
+    CHECK(errors(check({item})) == expected);
+  }
+  SUBCASE("one is right") {
+    item.projects = {"web"};
+    CHECK(check({item}).empty());
+  }
+}
+
+TEST_CASE("validate reports in order of ID, whatever the order of the items") {
+  CHECK(errors(check({{.id = id("B")}, {.id = id("A")}})) ==
+        Keys{"no-title A0000000", "no-title B0000000"});
+}
