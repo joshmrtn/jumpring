@@ -225,7 +225,10 @@ Free functions:
 ** platform
 
 Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
-=posix.cpp=:
+=posix.cpp=. Both files are always compiled; an =#ifdef= leaves the other
+system's one empty. Failures throw =std::system_error=, whose code callers can
+compare with =std::errc= values (a file deleted since it was listed is
+=no_such_file_or_directory=).
 - =utf8_args()= — Windows: =GetCommandLineW= → UTF-8 (or a UTF-8 code-page
   manifest).
 - =init_console()= — Windows: =SetConsoleOutputCP(CP_UTF8)=; stdin, stdout and
@@ -238,7 +241,8 @@ Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
 - =list_dir(path) → [{name, mtime, size}]= — the index's fast path. Windows:
   =FindFirstFileExW=, which returns all three without opening any file;
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
-  would stat every file again.)
+  would stat every file again.) Files only, no subdirectories. =mtime= is in
+  the system's own unit, only for comparing with an earlier value.
 - =rename_replace(from, to)= — atomic replace. Windows: rename the open
   source handle with =SetFileInformationByHandle= (=FileRenameInfoEx=,
   =FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS=;
@@ -355,7 +359,7 @@ src/store/      store  index  registry  path_cache  repo  seen  lock  fs
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
 src/platform/   platform.hpp  win.cpp  posix.cpp
 src/main.cpp
-tests/core/     tests/cli/     tests/fixtures/
+tests/core/     tests/platform/     tests/cli/     tests/fixtures/
 third_party/doctest/   doctest.h + LICENSE.txt + VERSION.txt
 docs/           design.org  architecture.org  adr/
 .githooks/      pre-commit  commit-msg   (this repo's own dev hooks)
