@@ -91,6 +91,8 @@ Change add_comment(const std::string& body) {
   };
 }
 
+// A std::string because C++20 can't join a string_view to a string with +.
+// NOLINTNEXTLINE(modernize-use-string-view)
 std::string log_entry() {
   return "- State \"DONE\"       from \"TODO\"       [2026-12-22 Tue 09:00]\n";
 }

@@ -1,6 +1,8 @@
 # On top of the root config. In tests a fixed random seed is the point, and
-# .value() on an empty optional throws, which fails the test.
+# .value() on an empty optional throws, which fails the test. Joining strings
+# with + keeps the expected text readable, and its speed doesn't matter here.
 InheritParentConfig: true
 Checks: >
   -bugprone-random-generator-seed,
-  -bugprone-unchecked-optional-access
+  -bugprone-unchecked-optional-access,
+  -performance-inefficient-string-concatenation
