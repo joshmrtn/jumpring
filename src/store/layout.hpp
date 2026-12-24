@@ -12,6 +12,7 @@ struct StoreLayout {
   std::filesystem::path projects; // file, the project registry
   std::filesystem::path cache;    // directory, not synced, safe to delete
   std::filesystem::path lock;     // file for WriteLock, in `cache`
+  std::filesystem::path index;    // file for load_index(), in `cache`
   std::filesystem::path gitignore;
   std::filesystem::path gitattributes;
 };

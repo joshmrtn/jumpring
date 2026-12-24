@@ -4,6 +4,9 @@
 #include "core/id.hpp"
 #include "core/org_lines.hpp"
 #include "core/timestamp.hpp"
+#include "platform/platform.hpp"
+#include "store/fs.hpp"
+#include "store/layout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -276,6 +279,24 @@ std::optional<std::vector<IndexEntry>> parse_index(std::string_view text) {
     text.remove_prefix(newline + 1);
   }
   return entries;
+}
+
+std::vector<IndexEntry> load_index(const StoreLayout& store) {
+  try {
+    return parse_index(read_file(store.index))
+        .value_or(std::vector<IndexEntry>());
+  } catch (const std::system_error&) {
+    return {}; // missing, as in a new store, or it can't be read
+  }
+}
+
+void save_index(const StoreLayout& store, std::span<const IndexEntry> entries) {
+  const std::string text = write_index(entries);
+  try {
+    atomic_write(store.index, text, store.cache);
+  } catch (const std::system_error&) {
+    return; // the old index still works: entries of changed files don't match
+  }
 }
 
 } // namespace jumpring

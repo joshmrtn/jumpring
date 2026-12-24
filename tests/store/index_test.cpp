@@ -1,13 +1,17 @@
 #include "store/index.hpp"
 
+#include "../temp_dir.hpp"
 #include "core/file_path.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/timestamp.hpp"
 #include "doctest/doctest.h"
+#include "platform/platform.hpp"
+#include "store/layout.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
@@ -19,9 +23,13 @@ using jumpring::Id;
 using jumpring::IndexEntry;
 using jumpring::Item;
 using jumpring::Kind;
+using jumpring::load_index;
 using jumpring::parse_index;
+using jumpring::save_index;
 using jumpring::Status;
+using jumpring::StoreLayout;
 using jumpring::Timestamp;
+using jumpring::write_file;
 using jumpring::write_index;
 
 namespace {
@@ -219,4 +227,45 @@ TEST_CASE("parse_index rejects damaged lines") {
 TEST_CASE("parse_index rejects entries out of order") {
   CHECK_FALSE(parse_index(index_with({small_line, full_line})));
   CHECK_FALSE(parse_index(index_with({small_line, small_line})));
+}
+
+TEST_CASE("load_index reads what save_index saved") {
+  const TempDir dir;
+  const StoreLayout store(dir.path());
+  std::filesystem::create_directory(store.cache);
+  SUBCASE("no old index") {}
+  SUBCASE("an old index") { write_file(store.index, index_with({small_line})); }
+  save_index(store, Entries{{.mtime = -5, .size = 321, .item = full_item()}});
+
+  const Entries entries = load_index(store);
+  REQUIRE(entries.size() == 1);
+  CHECK(entries[0].mtime == -5);
+  CHECK(entries[0].size == 321);
+  CHECK(entries[0].item == full_item());
+}
+
+TEST_CASE("load_index finds nothing in a missing or damaged index") {
+  const TempDir dir;
+  const StoreLayout store(dir.path());
+  std::filesystem::create_directory(store.cache);
+  SUBCASE("missing") {}
+  SUBCASE("damaged") {
+    write_file(store.index, index_with({small_line, "damaged\n"}));
+  }
+  CHECK(load_index(store).empty());
+}
+
+TEST_CASE("load_index finds nothing in an index that can't be read") {
+  const TempDir dir;
+  const StoreLayout store(dir.path());
+  // A directory in its place: reading it fails on every system.
+  std::filesystem::create_directories(store.index);
+  CHECK(load_index(store).empty());
+}
+
+TEST_CASE("save_index does nothing if it can't write") {
+  const TempDir dir;
+  const StoreLayout store(dir.path()); // without its .cache directory
+  CHECK_NOTHROW(save_index(store, {}));
+  CHECK_FALSE(std::filesystem::exists(store.index));
 }
