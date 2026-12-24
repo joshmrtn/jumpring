@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string_view>
 
 namespace jumpring {
@@ -14,7 +15,12 @@ namespace jumpring {
 // in ".tmp", and it's safe to delete once no jumpring process is running.
 //
 // Two processes can do this at once, to the same file too: the last one wins.
-void atomic_write(const std::filesystem::path& path, std::string_view text,
-                  const std::filesystem::path& temp_dir);
+//
+// `check` is called right before every attempt to replace the file, and stops
+// the write by throwing: see rename_replace().
+void atomic_write(
+    const std::filesystem::path& path, std::string_view text,
+    const std::filesystem::path& temp_dir,
+    const std::function<void()>& check = [] {});
 
 } // namespace jumpring

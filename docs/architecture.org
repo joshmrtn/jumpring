@@ -193,7 +193,9 @@ Free functions:
   take a =const WriteLock&=, so they can't be called without one. Per machine,
   since =.cache/= isn't synced.
 - =atomic_write(path, bytes, temp_dir)= — =write_file= to a temporary file,
-  then =rename_replace=; deletes the temporary file if either fails.
+  then =rename_replace=; deletes the temporary file if either fails. Takes an
+  optional =check=, passed on to =rename_replace=. Saving an item uses it to
+  stop if an editor or git changed the file in the meantime.
   Temporary files go in =.cache/=, so one left behind by a crash never shows up
   in =items/= or git. Their names are random, since caches are written without
   the lock, so two processes can write at once.
@@ -278,7 +280,9 @@ compare with =std::errc= values (a file deleted since it was listed is
   it retries for up to a second while another program has the file open
   (Microsoft Defender, the search indexer). =MoveFileExW= alone isn't enough:
   older Windows versions refuse it whenever the target is open, even with
-  =FILE_SHARE_DELETE=. POSIX: =rename=.
+  =FILE_SHARE_DELETE=. POSIX: =rename=. Calls an optional =check= before
+  every attempt, which stops it by throwing: the file may have changed during
+  the wait.
 - =try_lock_file(path) → lock= — =flock= / =LockFileEx=. Returns null at once
   if someone else has the lock; waiting is up to =WriteLock=. The lock is a
   =unique_ptr= to a type only =win.cpp= and =posix.cpp= define, and is

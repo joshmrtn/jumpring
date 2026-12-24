@@ -9,10 +9,13 @@
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -253,6 +256,30 @@ TEST_CASE("save_item doesn't undo a change made after loading") {
     CHECK_FALSE(fs::exists(store.file));
   }
 }
+
+#ifdef _WIN32 // elsewhere, an open file doesn't hold up the rename
+TEST_CASE("save_item doesn't undo a change made while it waits") {
+  const TestStore store;
+  const Item old = store.put(todo("A48K7QZ2", "Old"));
+  Item item = old;
+  item.status = Status::done;
+  const std::string edited = todo("A48K7QZ2", "Edited by hand");
+
+  // std::ifstream doesn't share delete, so the rename has to wait.
+  std::ifstream blocker(store.file);
+  REQUIRE(blocker.is_open());
+  const std::jthread editor([&] { // joined at the end of the test
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    write_file(store.file, edited);
+    // Stay in the way for a few more attempts. Otherwise the rename could
+    // succeed right after a check that came just before the edit.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    blocker.close();
+  });
+  CHECK(store.save(old, item) == ExitCode::busy);
+  CHECK(read_file(store.file) == edited);
+}
+#endif
 
 TEST_CASE("save_item refuses text that would damage the file") {
   const TestStore store;

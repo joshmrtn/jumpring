@@ -9,6 +9,7 @@
 #include <fstream>
 #include <future>
 #include <ios>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -147,6 +148,40 @@ TEST_CASE("rename_replace waits for a program that has the file open") {
   rename_replace(from, to);
   CHECK(read_file(to) == "new");
 }
+
+TEST_CASE("rename_replace changes nothing if the check throws") {
+  const TempDir dir;
+  const fs::path from = dir.path() / "new.tmp";
+  const fs::path to = dir.path() / "file";
+  write(from, "new");
+  write(to, "old");
+  CHECK_THROWS_AS(
+      rename_replace(from, to, [] { throw std::runtime_error("stop"); }),
+      std::runtime_error);
+  CHECK(read_file(from) == "new");
+  CHECK(read_file(to) == "old");
+}
+
+#ifdef _WIN32 // elsewhere, a lock doesn't stop others from reading
+TEST_CASE("rename_replace waits if the check can't read a locked file") {
+  const TempDir dir;
+  const fs::path from = dir.path() / "new.tmp";
+  const fs::path to = dir.path() / "file";
+  write(from, "new");
+  write(to, "old");
+
+  FileLockPtr lock = try_lock_file(to);
+  REQUIRE(lock);
+  const std::jthread unlocker([&] { // joined at the end of the test
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    lock.reset();
+  });
+  std::string checked;
+  CHECK_NOTHROW(rename_replace(from, to, [&] { checked = read_file(to); }));
+  CHECK(checked == "old");
+  CHECK(read_file(to) == "new");
+}
+#endif
 
 TEST_CASE("a reader never sees a half-written or missing file") {
   const TempDir dir;

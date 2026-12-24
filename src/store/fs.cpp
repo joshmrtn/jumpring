@@ -3,6 +3,7 @@
 #include "platform/platform.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -22,11 +23,12 @@ std::string temp_name() {
 } // namespace
 
 void atomic_write(const std::filesystem::path& path, std::string_view text,
-                  const std::filesystem::path& temp_dir) {
+                  const std::filesystem::path& temp_dir,
+                  const std::function<void()>& check) {
   const std::filesystem::path temp = temp_dir / temp_name();
   try {
     write_file(temp, text);
-    rename_replace(temp, path);
+    rename_replace(temp, path, check);
   } catch (...) {
     // If this fails too, report the first error, not this one.
     std::error_code ignored;
