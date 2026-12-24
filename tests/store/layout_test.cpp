@@ -61,6 +61,13 @@ TEST_CASE("create_store leaves an existing directory's permissions alone") {
   create_store(StoreLayout(dir.path()));
   CHECK(fs::status(dir.path()).permissions() == open_to_all);
 }
+
+TEST_CASE("create_store makes .cache private in a store that's open to all") {
+  const TempDir dir;
+  const StoreLayout store(dir.path()); // the directory exists, as in a clone
+  create_store(store);
+  CHECK(fs::status(store.cache).permissions() == fs::perms::owner_all);
+}
 #endif
 
 TEST_CASE("create_store leaves a complete store's files alone") {

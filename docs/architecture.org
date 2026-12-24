@@ -165,7 +165,8 @@ Free functions:
   is no =projects.org=. That one is written last, so it marks the store as
   complete: a crash halfway is made up for by the next run, and a
   =.gitignore= the user deletes later stays deleted. A new store's own
-  directory comes from =create_private_dir=.
+  directory comes from =create_private_dir=, and so does =.cache/= in any
+  store: the index has the titles of all items, private files included.
 - =load_items(dir) → {Snapshot, findings}= — reads and parses every item file.
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
