@@ -12,9 +12,11 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -74,6 +76,41 @@ std::string read_file(const std::filesystem::path& path) {
       return text;
     }
     text.append(buffer.data(), static_cast<std::size_t>(count));
+  }
+}
+
+void write_file(const std::filesystem::path& path, std::string_view text) {
+  // 0666 is what programs normally ask for; the user's umask takes away from
+  // it, usually leaving 0644.
+  const File file(
+      open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666));
+  if (!file.valid()) {
+    throw_errno("can't create file");
+  }
+
+  while (!text.empty()) {
+    // write() may take only part of the text.
+    const ssize_t count = write(file.get(), text.data(), text.size());
+    if (count == -1) {
+      if (errno == EINTR) {
+        continue;
+      }
+      throw_errno("can't write file");
+    }
+    text.remove_prefix(static_cast<std::size_t>(count));
+  }
+
+  while (fsync(file.get()) == -1) {
+    if (errno != EINTR) {
+      throw_errno("can't write file");
+    }
+  }
+}
+
+void rename_replace(const std::filesystem::path& from,
+                    const std::filesystem::path& to) {
+  if (std::rename(from.c_str(), to.c_str()) == -1) {
+    throw_errno("can't replace file");
   }
 }
 

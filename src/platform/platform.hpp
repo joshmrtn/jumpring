@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Everything that differs between Windows and POSIX. Each function is
@@ -15,6 +16,23 @@ namespace jumpring {
 
 // The file's bytes, unchanged: CRLF stays CRLF.
 std::string read_file(const std::filesystem::path& path);
+
+// Creates the file, or overwrites it, with exactly these bytes. Returns once
+// they're on the disk itself, so that they survive a power loss.
+//
+// Not atomic: a reader can see half of it, and a failure can leave half of it
+// behind. To replace a file others may read, write a temporary file next to it
+// and rename_replace() that.
+void write_file(const std::filesystem::path& path, std::string_view text);
+
+// Renames the file `from` to `to`, replacing `to` if it exists. Atomic: a
+// reader of `to` gets the whole old file or the whole new one. Both must be on
+// the same drive. On failure, both files are as they were.
+//
+// On Windows this waits up to a second for other programs (Microsoft Defender,
+// the search indexer) to let go of the files.
+void rename_replace(const std::filesystem::path& from,
+                    const std::filesystem::path& to);
 
 struct DirEntry {
   std::string name; // UTF-8, without the directory

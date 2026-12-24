@@ -6,17 +6,21 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <ios>
 #include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
 using jumpring::DirEntry;
 using jumpring::list_dir;
 using jumpring::read_file;
+using jumpring::rename_replace;
+using jumpring::write_file;
 
 namespace {
 
@@ -93,6 +97,99 @@ TEST_CASE("read_file reports what went wrong") {
   CHECK(error_of([&] { read_file(dir.path() / "missing" / "file"); }) ==
         std::errc::no_such_file_or_directory);
   CHECK(error_of([&] { read_file(dir.path()); })); // a directory
+}
+
+TEST_CASE("write_file writes the exact bytes") {
+  const TempDir dir;
+  const fs::path path = dir.path() / fs::path(u8"caf\u00e9");
+  std::string text;
+  SUBCASE("empty") {}
+  SUBCASE("LF, CRLF, Ctrl-Z and a zero byte") {
+    text = std::string("a\nb\r\n\x1a\0c", 8);
+  }
+  SUBCASE("large") { text.assign(5'000'000, 'x'); }
+  SUBCASE("over a longer file") {
+    write(path, "something longer");
+    text = "short";
+  }
+  write_file(path, text);
+  const bool same = read_file(path) == text;
+  CHECK(same);
+}
+
+TEST_CASE("write_file reports what went wrong") {
+  const TempDir dir;
+  CHECK(error_of([&] { write_file(dir.path() / "missing" / "file", "x"); }) ==
+        std::errc::no_such_file_or_directory);
+  CHECK(error_of([&] { write_file(dir.path(), "x"); })); // a directory
+}
+
+TEST_CASE("rename_replace moves the file, over an old one if there is one") {
+  const TempDir dir;
+  const fs::path from = dir.path() / "new.tmp";
+  const fs::path to = dir.path() / fs::path(u8"caf\u00e9.org");
+  write(from, "new");
+  SUBCASE("no old file") {}
+  SUBCASE("an old file") { write(to, "old"); }
+  rename_replace(from, to);
+  CHECK(read_file(to) == "new");
+  CHECK_FALSE(fs::exists(from));
+}
+
+TEST_CASE("rename_replace reports what went wrong and changes nothing") {
+  const TempDir dir;
+  const fs::path file = dir.path() / "file";
+  write(file, "text");
+  CHECK(error_of([&] { rename_replace(dir.path() / "missing", file); }) ==
+        std::errc::no_such_file_or_directory);
+  CHECK(error_of([&] {
+          rename_replace(file, dir.path() / "missing" / "file");
+        }) == std::errc::no_such_file_or_directory);
+  CHECK(read_file(file) == "text");
+}
+
+TEST_CASE("rename_replace waits for a program that has the file open") {
+  const TempDir dir;
+  const fs::path from = dir.path() / "new.tmp";
+  const fs::path to = dir.path() / "file";
+  write(from, "new");
+  write(to, "old");
+
+  // On Windows, std::ifstream doesn't share delete, so it's in the way.
+  std::ifstream blocker(to);
+  REQUIRE(blocker.is_open());
+  const std::jthread closer([&] { // joined at the end of the test
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    blocker.close();
+  });
+  rename_replace(from, to);
+  CHECK(read_file(to) == "new");
+}
+
+TEST_CASE("a reader never sees a half-written or missing file") {
+  const TempDir dir;
+  const fs::path from = dir.path() / "new.tmp";
+  const fs::path to = dir.path() / "file";
+  // Longer than one read, so that a replacement can come between two reads.
+  const std::string a(50'000, 'a');
+  const std::string b(50'000, 'b');
+  write(to, a);
+
+  // Replaces the file in another thread while this one keeps reading it.
+  auto writer = std::async(std::launch::async, [&] {
+    for (int i = 0; i < 100; ++i) {
+      write_file(from, i % 2 == 0 ? b : a);
+      rename_replace(from, to);
+    }
+  });
+  bool whole = true;
+  while (writer.wait_for(std::chrono::seconds(0)) !=
+         std::future_status::ready) {
+    const std::string text = read_file(to);
+    whole = whole && (text == a || text == b);
+  }
+  writer.get(); // throws what the writer threw, if it did
+  CHECK(whole);
 }
 
 TEST_CASE("list_dir returns the files with their sizes") {
