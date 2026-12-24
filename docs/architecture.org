@@ -187,8 +187,12 @@ Free functions:
     =about=, =ls=, =ready= and neighbor lines.
   - full text: description, comments, word frequencies. Loaded only by =find=
     and the duplicate hint.
-  - operations: =load()=, =refresh()= (one directory listing; re-parse only
-    changed files), =save()=.
+  - =load_metadata(layout) → {Snapshot, findings}= — what most commands use
+    instead of =load_items=. Loads the index, lists the directory once, reads
+    only the files whose time or size changed, and saves the index if it's
+    different now. The items have only their metadata, so a command that
+    changes one reads its whole file first. The index doesn't keep findings:
+    a file that has some stays out of it, and is read every time.
   - format of the metadata: =write_index(entries)= / =parse_index(text)=. A
     line with the version, then one line per item with its fields separated by
     tabs. Dates, projects and files are written as in the item file. If any of

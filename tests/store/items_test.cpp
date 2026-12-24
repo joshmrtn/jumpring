@@ -6,6 +6,7 @@
 #include "core/org.hpp"
 #include "doctest/doctest.h"
 #include "platform/platform.hpp"
+#include "store/index.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 
@@ -22,12 +23,16 @@ namespace fs = std::filesystem;
 using jumpring::ExitCode;
 using jumpring::Finding;
 using jumpring::Id;
+using jumpring::IndexEntry;
 using jumpring::Item;
 using jumpring::JrError;
+using jumpring::load_index;
 using jumpring::load_items;
+using jumpring::load_metadata;
 using jumpring::LoadedItems;
 using jumpring::parse_item;
 using jumpring::read_file;
+using jumpring::save_index;
 using jumpring::save_item;
 using jumpring::save_new_item;
 using jumpring::Status;
@@ -53,6 +58,21 @@ Keys keys(const LoadedItems& loaded) {
     result.push_back(finding.key);
   }
   return result;
+}
+
+// Gives the item in the index another title than its file has. If loading then
+// returns this title, it didn't open the file.
+void mark_index(const StoreLayout& store) {
+  std::vector<IndexEntry> entries = load_index(store);
+  REQUIRE(entries.size() == 1);
+  entries[0].item.title = "From the index";
+  save_index(store, entries);
+}
+
+// The title of item a(), or nothing if it isn't there.
+std::optional<std::string> title(const LoadedItems& loaded) {
+  const Item* item = loaded.snapshot.find(a());
+  return item != nullptr ? std::optional(item->title) : std::nullopt;
 }
 
 // A store with the lock held, and the file of item a().
@@ -205,6 +225,119 @@ TEST_CASE("load_items reports a file the system won't let it read") {
   CHECK(keys(loaded) == Keys{"cant-read-file A48K7QZ2"});
 }
 #endif
+
+TEST_CASE("load_metadata gives the same with and without an index") {
+  const TestStore store;
+  // One of everything: tags, another property, a log entry, a description and
+  // a comment, which the index doesn't keep.
+  const std::string text =
+      "* TODO [#A] Title :tag:\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n"
+      ":EFFORT: 1h\n:END:\n:LOGBOOK:\n- a log entry\n:END:\nSome text\n"
+      "** Comments\n*** [2026-12-20 Sun 09:12]\nOne\n";
+  const Item whole = store.put(text);
+  REQUIRE_FALSE(whole.tags.empty());
+  REQUIRE_FALSE(whole.other_properties.empty());
+  REQUIRE_FALSE(whole.logbook.empty());
+  REQUIRE_FALSE(whole.description.empty());
+  REQUIRE_FALSE(whole.comments.empty());
+  // Has a finding, so it never gets into the index.
+  std::string other = text + "* A second heading\n";
+  other.replace(other.find("A48K7QZ2"), Id::length, "B7QM2D9X");
+  write_file(store.layout.items / "B7QM2D9X.org", other);
+  write_file(store.layout.items / "C0000000.org", "not an item\n");
+
+  const LoadedItems first = load_metadata(store.layout);
+  const LoadedItems second = load_metadata(store.layout);
+  for (const LoadedItems* loaded : {&first, &second}) {
+    CHECK(loaded->snapshot.items().size() == 2);
+    for (const Item& item : loaded->snapshot.items()) {
+      CHECK(item == Item{.id = item.id,
+                         .title = "Title",
+                         .status = Status::todo,
+                         .kind = whole.kind,
+                         .priority = 1});
+    }
+    CHECK(loaded->snapshot.is_unreadable(Id::parse("C0000000").value()));
+    CHECK(keys(*loaded) == keys(load_items(store.layout.items)));
+  }
+  CHECK(load_index(store.layout).size() == 1);
+}
+
+TEST_CASE("load_metadata only opens a file that changed") {
+  const TestStore store;
+  write_file(store.file, todo("A48K7QZ2", "Old"));
+  // Setting a time can round it. So set it here too, and the one set below is
+  // exactly the same.
+  const fs::file_time_type time = fs::last_write_time(store.file);
+  fs::last_write_time(store.file, time);
+  load_metadata(store.layout);
+  mark_index(store.layout);
+
+  std::string expected = "New";
+  SUBCASE("unchanged") { expected = "From the index"; }
+  SUBCASE("another time, but the same size") {
+    write_file(store.file, todo("A48K7QZ2", "New"));
+    // An older one, as when a backup is put back.
+    fs::last_write_time(store.file, time - std::chrono::hours(1));
+  }
+  SUBCASE("another size, but the same time") {
+    write_file(store.file, todo("A48K7QZ2", "Longer"));
+    fs::last_write_time(store.file, time);
+    expected = "Longer";
+  }
+  CHECK(title(load_metadata(store.layout)) == expected);
+  // The new index has it too.
+  CHECK(load_index(store.layout).at(0).item.title == expected);
+}
+
+TEST_CASE("load_metadata notices new and deleted files") {
+  const TestStore store;
+  const fs::path other = store.layout.items / "B7QM2D9X.org";
+  write_file(other, todo("B7QM2D9X", "Second"));
+  load_metadata(store.layout);
+  // Before the other one in the index, which must stay sorted.
+  write_file(store.file, todo("A48K7QZ2", "First"));
+  CHECK(load_metadata(store.layout).snapshot.items().size() == 2);
+  CHECK(load_index(store.layout).size() == 2);
+
+  fs::remove(other);
+  CHECK(load_metadata(store.layout).snapshot.items().size() == 1);
+  CHECK(load_index(store.layout).size() == 1);
+}
+
+TEST_CASE("load_metadata drops a file from the index once it has findings") {
+  const TestStore store;
+  write_file(store.file, todo("A48K7QZ2", "Title"));
+  load_metadata(store.layout);
+  write_file(store.file, "not an item\n");
+  CHECK(load_metadata(store.layout).snapshot.is_unreadable(a()));
+  CHECK(load_index(store.layout).empty());
+}
+
+TEST_CASE("load_metadata still reports a file renamed to lower case") {
+  const TestStore store;
+  write_file(store.file, todo("A48K7QZ2", "Title"));
+  load_metadata(store.layout);
+  // Keeps its time and size.
+  fs::rename(store.file, store.layout.items / "a48k7qz2.org");
+  const LoadedItems loaded = load_metadata(store.layout);
+  CHECK(loaded.snapshot.is_unreadable(a()));
+  CHECK(keys(loaded) == Keys{"bad-file-name a48k7qz2.org"});
+}
+
+TEST_CASE("load_metadata only writes the index if it changed") {
+  const TestStore store;
+  write_file(store.file, todo("A48K7QZ2", "Title"));
+  // Opened every time, but that doesn't change the index.
+  write_file(store.layout.items / "B7QM2D9X.org", "not an item\n");
+  load_metadata(store.layout);
+  REQUIRE(fs::exists(store.layout.index));
+  const fs::file_time_type old =
+      fs::last_write_time(store.layout.index) - std::chrono::hours(1);
+  fs::last_write_time(store.layout.index, old);
+  load_metadata(store.layout);
+  CHECK(fs::last_write_time(store.layout.index) == old);
+}
 
 TEST_CASE("save_new_item creates the item's file") {
   const TestStore store;
