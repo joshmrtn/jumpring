@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -32,8 +33,14 @@ void write_file(const std::filesystem::path& path, std::string_view text);
 //
 // On Windows this waits up to a second for other programs (Microsoft Defender,
 // the search indexer) to let go of the files.
-void rename_replace(const std::filesystem::path& from,
-                    const std::filesystem::path& to);
+//
+// Calls `check` right before every attempt, so that it can look at `to` again
+// after a wait. If it throws, nothing is renamed and the caller gets the
+// exception; except that a std::system_error saying a file is in use counts as
+// a failed attempt.
+void rename_replace(
+    const std::filesystem::path& from, const std::filesystem::path& to,
+    const std::function<void()>& check = [] {});
 
 struct DirEntry {
   std::string name; // UTF-8, without the directory

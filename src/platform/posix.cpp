@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -115,7 +116,9 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
 }
 
 void rename_replace(const std::filesystem::path& from,
-                    const std::filesystem::path& to) {
+                    const std::filesystem::path& to,
+                    const std::function<void()>& check) {
+  check();
   if (std::rename(from.c_str(), to.c_str()) == -1) {
     throw_errno("can't replace file");
   }

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -112,6 +113,18 @@ DWORD try_rename(const std::filesystem::path& from,
   return GetLastError();
 }
 
+// Whether the error can mean that another program has the file open.
+//
+// Reading a part of a file that's locked is a "lock violation". MoveFileExW
+// reports an open file as "access denied". That can also mean a read-only file
+// or a directory, where waiting is no use, but there's no telling them apart.
+bool maybe_busy(const std::error_code& error) {
+  return error.category() == std::system_category() &&
+         (error.value() == ERROR_SHARING_VIOLATION ||
+          error.value() == ERROR_LOCK_VIOLATION ||
+          error.value() == ERROR_ACCESS_DENIED);
+}
+
 } // namespace
 
 struct FileLock {
@@ -175,22 +188,23 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
 }
 
 void rename_replace(const std::filesystem::path& from,
-                    const std::filesystem::path& to) {
+                    const std::filesystem::path& to,
+                    const std::function<void()>& check) {
   constexpr ULONGLONG patience = 1000; // in milliseconds
   const ULONGLONG start = GetTickCount64();
   while (true) {
-    const DWORD error = try_rename(from, to);
-    if (error == ERROR_SUCCESS) {
-      return;
-    }
-    // MoveFileExW reports an open file as "access denied". That can also mean
-    // a read-only file or a directory, where waiting is no use, but there's no
-    // telling them apart.
-    const bool maybe_busy =
-        error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED;
-    if (!maybe_busy || GetTickCount64() - start >= patience) {
+    try {
+      check();
+      const DWORD error = try_rename(from, to);
+      if (error == ERROR_SUCCESS) {
+        return;
+      }
       throw std::system_error(static_cast<int>(error), std::system_category(),
                               "can't replace file");
+    } catch (const std::system_error& error) {
+      if (!maybe_busy(error.code()) || GetTickCount64() - start >= patience) {
+        throw;
+      }
     }
     Sleep(10);
   }

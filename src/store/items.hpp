@@ -45,8 +45,9 @@ void save_new_item(const StoreLayout& store, const Item& item,
 //
 // Throws JrError with ExitCode::busy if the file no longer holds `old`. The
 // lock doesn't keep out editors or git, and their changes would be undone.
-// One made between this check and the rename is still undone. That's usually
-// a moment, but up to a second on Windows if another program has the file open.
+// So the file is compared once more right before it's replaced, and again after
+// every wait for a program that has it open. Only a change in the moment
+// between that and the rename is still undone.
 void save_item(const StoreLayout& store, const Item& old, const Item& item,
                const WriteLock& lock);
 

@@ -70,6 +70,12 @@ JrError cant_save(const Id& id, const std::string& reason) {
           ExitCode::invalid};
 }
 
+JrError changed_meanwhile(const Id& id) {
+  return {"the file of " + std::string(id.text()) +
+              " was changed by another program just now; try again",
+          ExitCode::busy};
+}
+
 // Whether `saved` is `text`, apart from what writing it to a file may change:
 // line endings, a missing newline at the end and, for log entries, extra blanks
 // at the start of a line, since they're indented like the drawer they go in.
@@ -221,9 +227,7 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
   const std::string old_text = read_if_exists(path);
   const ParsedItem current = parse_item(old_text, item.id);
   if (current.item != old) {
-    throw JrError("the file of " + std::string(item.id.text()) +
-                      " was changed by another program just now; try again",
-                  ExitCode::busy);
+    throw changed_meanwhile(item.id);
   }
   const std::optional<std::string> text = update_item(old_text, item);
   if (!text) {
@@ -234,7 +238,11 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
   // Even if the text is the same: update_item() ignores changes it can't write.
   check_new_text(*text, item, current.findings);
   if (*text != old_text) {
-    atomic_write(path, *text, store.cache);
+    atomic_write(path, *text, store.cache, [&] {
+      if (read_if_exists(path) != old_text) {
+        throw changed_meanwhile(item.id);
+      }
+    });
   }
 }
 
