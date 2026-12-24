@@ -43,6 +43,26 @@ TEST_CASE("create_store creates everything") {
         "* text eol=lf\nitems/*.org merge=union\n");
 }
 
+#ifndef _WIN32 // Windows has no permission bits like these
+TEST_CASE("create_store makes a new store private") {
+  const TempDir dir;
+  const fs::path root = dir.path() / "parent" / "store";
+  create_store(StoreLayout(root));
+  CHECK(fs::status(root).permissions() == fs::perms::owner_all);
+}
+
+TEST_CASE("create_store leaves an existing directory's permissions alone") {
+  const TempDir dir;
+  // 0755: other users can look, but not change anything.
+  const fs::perms open_to_all = fs::perms::owner_all | fs::perms::group_read |
+                                fs::perms::group_exec | fs::perms::others_read |
+                                fs::perms::others_exec;
+  fs::permissions(dir.path(), open_to_all);
+  create_store(StoreLayout(dir.path()));
+  CHECK(fs::status(dir.path()).permissions() == open_to_all);
+}
+#endif
+
 TEST_CASE("create_store leaves a complete store's files alone") {
   const TempDir dir;
   const StoreLayout store(dir.path());
