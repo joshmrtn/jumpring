@@ -238,6 +238,10 @@ compare with =std::errc= values (a file deleted since it was listed is
 - =run_process(cmd, args) → {exit, stdout}= — git, the editor.
 - =read_file(path) → bytes= — Windows: =CreateFileW= with =FILE_SHARE_DELETE=,
   so a jr reader doesn't block another jr process's POSIX-semantics rename.
+- =write_file(path, bytes)= — creates or overwrites, then flushes to the disk
+  itself (=FlushFileBuffers= / =fsync=). Otherwise a power loss soon after the
+  rename could leave the new name on an empty file. Not atomic by itself: an
+  atomic write is =write_file= to a temporary file, then =rename_replace=.
 - =list_dir(path) → [{name, mtime, size}]= — the index's fast path. Windows:
   =FindFirstFileExW=, which returns all three without opening any file;
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
@@ -246,11 +250,11 @@ compare with =std::errc= values (a file deleted since it was listed is
 - =rename_replace(from, to)= — atomic replace. Windows: rename the open
   source handle with =SetFileInformationByHandle= (=FileRenameInfoEx=,
   =FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS=;
-  Windows 10 1607 or later, NTFS — MinGW headers may need the constants
-  defined by hand), falling back to =MoveFileExW=; either way a brief retry
-  on sharing violations (Microsoft Defender, the search indexer). An
-  ordinary =MoveFileExW= fails whenever the target is open, even with
-  =FILE_SHARE_DELETE=.
+  Windows 10 1607 or later, NTFS), falling back to =MoveFileExW=; either way
+  it retries for up to a second while another program has the file open
+  (Microsoft Defender, the search indexer). =MoveFileExW= alone isn't enough:
+  older Windows versions refuse it whenever the target is open, even with
+  =FILE_SHARE_DELETE=. POSIX: =rename=.
 - =lock_file(path)= / =unlock_file()= — =flock= / =LockFileEx=.
 - =is_tty()=, =editor_command()= (=$VISUAL=, then =$EDITOR=, then a fallback).
 - =home_dir()= — Windows: =%USERPROFILE%= (never =HOME= or =%APPDATA%=);

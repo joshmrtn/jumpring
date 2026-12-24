@@ -6,11 +6,14 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -24,6 +27,10 @@ namespace {
   const auto code = static_cast<int>(GetLastError());
   throw std::system_error(code, std::system_category(), what);
 }
+
+// Other programs may read, write, and rename or delete a file jr has open.
+constexpr DWORD share_all =
+    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 // Closes a handle at the end of the scope. Files and directory searches have
 // different close functions, so that's a parameter.
@@ -64,15 +71,54 @@ std::uint64_t join(DWORD high, DWORD low) {
   return (std::uint64_t{high} << 32U) | low;
 }
 
+// One attempt at rename_replace(). Returns ERROR_SUCCESS or what went wrong.
+DWORD try_rename(const std::filesystem::path& from,
+                 const std::filesystem::path& to) {
+  // DELETE is the permission to rename, too.
+  const Handle<CloseHandle> file(CreateFileW(from.c_str(), DELETE, share_all,
+                                             nullptr, OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL, nullptr));
+  if (!file.valid()) {
+    return GetLastError();
+  }
+
+  // FILE_RENAME_INFO ends in the new name: an array declared with one element,
+  // but really as long as the name. So it needs a buffer with extra room.
+  const std::wstring& name = to.native();
+  const std::size_t name_size = name.size() * sizeof(wchar_t);
+  std::vector<std::byte> buffer(sizeof(FILE_RENAME_INFO) + name_size);
+  auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+  info->Flags =
+      FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+  info->FileNameLength = static_cast<DWORD>(name_size);
+  std::memcpy(info->FileName, name.data(), name_size);
+
+  // POSIX semantics: works while others have `to` open, if they share delete.
+  // They keep reading the old file.
+  if (SetFileInformationByHandle(file.get(), FileRenameInfoEx, info,
+                                 static_cast<DWORD>(buffer.size())) != 0) {
+    return ERROR_SUCCESS;
+  }
+  const DWORD error = GetLastError();
+  if (error == ERROR_SHARING_VIOLATION) {
+    return error;
+  }
+  // Older Windows versions and other file systems than NTFS don't have that
+  // kind of rename, and don't agree on the error for it. So after any other
+  // error, try the ordinary one.
+  if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
+    return ERROR_SUCCESS;
+  }
+  return GetLastError();
+}
+
 } // namespace
 
 std::string read_file(const std::filesystem::path& path) {
   // Sharing everything, delete included, lets other processes replace the
   // file while it's being read here. std::ifstream doesn't share delete.
   const Handle<CloseHandle> file(
-      CreateFileW(path.c_str(), GENERIC_READ,
-                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                  nullptr, OPEN_EXISTING,
+      CreateFileW(path.c_str(), GENERIC_READ, share_all, nullptr, OPEN_EXISTING,
                   FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
   if (!file.valid()) {
     throw_last_error("can't open file");
@@ -90,6 +136,52 @@ std::string read_file(const std::filesystem::path& path) {
       return text;
     }
     text.append(buffer.data(), count);
+  }
+}
+
+void write_file(const std::filesystem::path& path, std::string_view text) {
+  const Handle<CloseHandle> file(CreateFileW(path.c_str(), GENERIC_WRITE,
+                                             share_all, nullptr, CREATE_ALWAYS,
+                                             FILE_ATTRIBUTE_NORMAL, nullptr));
+  if (!file.valid()) {
+    throw_last_error("can't create file");
+  }
+
+  while (!text.empty()) {
+    // WriteFile takes a 32-bit size, so a huge text goes in pieces.
+    constexpr std::size_t max_piece = std::size_t{1} << 30U;
+    const auto size = static_cast<DWORD>(std::min(text.size(), max_piece));
+    DWORD count = 0;
+    if (WriteFile(file.get(), text.data(), size, &count, nullptr) == 0) {
+      throw_last_error("can't write file");
+    }
+    text.remove_prefix(count);
+  }
+
+  if (FlushFileBuffers(file.get()) == 0) {
+    throw_last_error("can't write file");
+  }
+}
+
+void rename_replace(const std::filesystem::path& from,
+                    const std::filesystem::path& to) {
+  constexpr ULONGLONG patience = 1000; // in milliseconds
+  const ULONGLONG start = GetTickCount64();
+  while (true) {
+    const DWORD error = try_rename(from, to);
+    if (error == ERROR_SUCCESS) {
+      return;
+    }
+    // MoveFileExW reports an open file as "access denied". That can also mean
+    // a read-only file or a directory, where waiting is no use, but there's no
+    // telling them apart.
+    const bool maybe_busy =
+        error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED;
+    if (!maybe_busy || GetTickCount64() - start >= patience) {
+      throw std::system_error(static_cast<int>(error), std::system_category(),
+                              "can't replace file");
+    }
+    Sleep(10);
   }
 }
 
