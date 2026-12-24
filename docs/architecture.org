@@ -368,7 +368,9 @@ the command takes the =WriteLock= just long enough to create it.
 - *Known limitation:* change detection uses mtime and size, so an outside edit
   that keeps the size (TODO → DONE is the same length) within the filesystem's
   timestamp precision can be missed. jr's own writes update the index
-  directly, so only outside edits are affected. Remedies: =jr check= always
+  directly, so only outside edits are affected. On Windows, an edit through
+  another hard link to the file can be missed too: the directory listing keeps
+  the old time and size. (Symlinks are followed.) Remedies: =jr check= always
   re-parses every file; deleting =.cache/= always fixes it.
 
 * Rules that are cheap now and expensive later

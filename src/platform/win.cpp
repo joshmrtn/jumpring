@@ -13,9 +13,11 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace jumpring {
@@ -70,6 +72,44 @@ std::string to_utf8(const wchar_t* text) {
 // Windows splits 64-bit numbers into two 32-bit halves.
 std::uint64_t join(DWORD high, DWORD low) {
   return (std::uint64_t{high} << 32U) | low;
+}
+
+DirEntry dir_entry(const wchar_t* name, const FILETIME& time, DWORD size_high,
+                   DWORD size_low) {
+  return {.name = to_utf8(name),
+          .mtime = static_cast<std::int64_t>(
+              join(time.dwHighDateTime, time.dwLowDateTime)),
+          .size = join(size_high, size_low)};
+}
+
+bool is_symlink(const WIN32_FIND_DATAW& data) {
+  // A reparse point is a file that Windows treats in a special way.
+  // dwReserved0 then says which kind it is.
+  return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+         data.dwReserved0 == IO_REPARSE_TAG_SYMLINK;
+}
+
+// The entry for a symlink, with the time and size of the file it points to: a
+// directory listing has those of the link itself. Nothing if it points to
+// nothing.
+std::optional<DirEntry> follow_symlink(const std::filesystem::path& dir,
+                                       const WIN32_FIND_DATAW& data) {
+  const Handle<CloseHandle> file(CreateFileW(
+      (dir / data.cFileName).c_str(), FILE_READ_ATTRIBUTES, share_all, nullptr,
+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+  if (!file.valid()) {
+    const DWORD error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+      return std::nullopt;
+    }
+    throw_last_error("can't follow symlink");
+  }
+  BY_HANDLE_FILE_INFORMATION info;
+  if (GetFileInformationByHandle(file.get(), &info) == 0) {
+    throw_last_error("can't follow symlink");
+  }
+  return dir_entry(data.cFileName, info.ftLastWriteTime, info.nFileSizeHigh,
+                   info.nFileSizeLow);
 }
 
 // One attempt at rename_replace(). Returns ERROR_SUCCESS or what went wrong.
@@ -234,11 +274,12 @@ std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
     if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
       continue; // goes on to FindNextFileW below
     }
-    const FILETIME& time = data.ftLastWriteTime;
-    entries.push_back({.name = to_utf8(data.cFileName),
-                       .mtime = static_cast<std::int64_t>(
-                           join(time.dwHighDateTime, time.dwLowDateTime)),
-                       .size = join(data.nFileSizeHigh, data.nFileSizeLow)});
+    if (!is_symlink(data)) {
+      entries.push_back(dir_entry(data.cFileName, data.ftLastWriteTime,
+                                  data.nFileSizeHigh, data.nFileSizeLow));
+    } else if (auto entry = follow_symlink(dir, data)) {
+      entries.push_back(std::move(*entry));
+    }
   } while (FindNextFileW(search.get(), &data) != 0);
   if (GetLastError() != ERROR_NO_MORE_FILES) {
     throw_last_error("can't list directory");

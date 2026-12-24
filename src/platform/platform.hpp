@@ -65,7 +65,12 @@ struct DirEntry {
 };
 
 // The files directly in `dir`, in no particular order. Leaves out
-// subdirectories.
+// subdirectories, and symlinks to nothing. Another symlink gets the time and
+// size of the file it points to.
+//
+// On Windows, a file with several hard links can have an old time and size
+// here, if it was changed through another one: NTFS keeps a copy of them with
+// each name, and only updates the one that was used.
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir);
 
 // A lock on a file, held for as long as this exists. What's inside differs per
