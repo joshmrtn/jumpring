@@ -1,5 +1,6 @@
 #include "platform/platform.hpp"
 
+#include "../temp_dir.hpp"
 #include "doctest/doctest.h"
 
 #include <algorithm>
@@ -8,7 +9,6 @@
 #include <fstream>
 #include <future>
 #include <ios>
-#include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -26,27 +26,6 @@ using jumpring::try_lock_file;
 using jumpring::write_file;
 
 namespace {
-
-// A new, empty directory, deleted with its contents at the end of the test.
-class TempDir {
-public:
-  TempDir()
-      : root_(fs::temp_directory_path() /
-              ("jumpring-test-" + std::to_string(std::random_device{}()))) {
-    REQUIRE(fs::create_directory(root_)); // false if it already exists
-  }
-  ~TempDir() {
-    std::error_code ignored;
-    fs::remove_all(root_, ignored);
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-
-  [[nodiscard]] const fs::path& path() const { return root_; }
-
-private:
-  fs::path root_;
-};
 
 void write(const fs::path& path, std::string_view text) {
   std::ofstream file(path, std::ios::binary);
