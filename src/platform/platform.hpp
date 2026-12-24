@@ -22,8 +22,8 @@ std::string read_file(const std::filesystem::path& path);
 // they're on the disk itself, so that they survive a power loss.
 //
 // Not atomic: a reader can see half of it, and a failure can leave half of it
-// behind. To replace a file others may read, write a temporary file next to it
-// and rename_replace() that.
+// behind. To replace a file others may read, use atomic_write() from
+// store/fs.hpp.
 void write_file(const std::filesystem::path& path, std::string_view text);
 
 // Renames the file `from` to `to`, replacing `to` if it exists. Atomic: a

@@ -175,6 +175,11 @@ Free functions:
   throws a =JrError=; the destructor releases. Functions that change the store
   take a =const WriteLock&=, so they can't be called without one. Per machine,
   since =.cache/= isn't synced.
+- =atomic_write(path, bytes, temp_dir)= — =write_file= to a temporary file,
+  then =rename_replace=; deletes the temporary file if either fails.
+  Temporary files go in =.cache/=, so one left behind by a crash never shows up
+  in =items/= or git. Their names are random, since caches are written without
+  the lock, so two processes can write at once.
 - =Registry= — project name ↔ set of root-commit fingerprints, or a path for a
   repo with no commits yet, plus per-project flags (=:PRIVATE:= for the leak
   check) (synced, =projects.org=, which also carries
@@ -242,8 +247,8 @@ compare with =std::errc= values (a file deleted since it was listed is
   so a jr reader doesn't block another jr process's POSIX-semantics rename.
 - =write_file(path, bytes)= — creates or overwrites, then flushes to the disk
   itself (=FlushFileBuffers= / =fsync=). Otherwise a power loss soon after the
-  rename could leave the new name on an empty file. Not atomic by itself: an
-  atomic write is =write_file= to a temporary file, then =rename_replace=.
+  rename could leave the new name on an empty file. Not atomic by itself:
+  that's =atomic_write= in store.
 - =list_dir(path) → [{name, mtime, size}]= — the index's fast path. Windows:
   =FindFirstFileExW=, which returns all three without opening any file;
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
