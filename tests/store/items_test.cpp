@@ -161,6 +161,28 @@ TEST_CASE("load_items reports names that aren't an ID in upper case") {
                              "bad-file-name b7qm2d9x.org"});
 }
 
+// Enough files for several threads.
+TEST_CASE("load_items keeps many files in order of their names") {
+  const TempDir dir;
+  Keys titles;
+  Keys expected;
+  for (int i = 10; i < 90; ++i) {
+    const std::string id = "A48K7Q" + std::to_string(i);
+    const bool bad = i % 3 == 0;
+    write_file(dir.path() / (id + ".org"),
+               bad ? "not an item\n" : todo(id, id));
+    (bad ? expected : titles).push_back(bad ? "no-heading " + id : id);
+  }
+  const LoadedItems loaded = load_items(dir.path());
+
+  Keys loaded_titles;
+  for (const Item& item : loaded.snapshot.items()) {
+    loaded_titles.push_back(item.title);
+  }
+  CHECK(loaded_titles == titles);
+  CHECK(keys(loaded) == expected);
+}
+
 TEST_CASE("load_items throws if the directory is missing") {
   const TempDir dir;
   CHECK_THROWS_AS(load_items(dir.path() / "missing"), std::system_error);

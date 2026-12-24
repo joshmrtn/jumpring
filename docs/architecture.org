@@ -170,6 +170,8 @@ Free functions:
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
   don't end in =.org= or start with a dot (editors' backup and lock files).
+  Uses up to 8 threads: on Windows, Microsoft Defender can take several
+  milliseconds to scan a file when it's opened, above all a new one.
 - =save_new_item(layout, item, lock)=, =save_item(layout, old, item, lock)= —
   write one item file, but only if the new text reads back as =item= and has no
   more findings of any code than before. (Not by key, as in [[*Validation
