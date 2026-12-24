@@ -12,7 +12,8 @@ enum class ExitCode {
   invalid = 1, // a usage error, or a change that breaks the rules
   ambiguous_id = 2,
   not_found = 3,
-  busy = 4, // someone else is changing the store: trying again can work
+  busy = 4,   // someone else is changing the store: trying again can work
+  failed = 5, // anything else, such as a full disk
 };
 
 // A failure that ends the command. The message is for the user.

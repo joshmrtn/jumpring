@@ -397,10 +397,14 @@ the command takes the =WriteLock= just long enough to create it.
   The index carries a version in its header; mismatch = rebuild.
 - *Errors.* Validation returns a list of =Finding= values (=check= reports every
   problem, not the first). Other failures throw one =JrError(message, exit)=,
-  caught in =run()= and in the hook adapter (which fails open).
+  caught in =run()= and in the hook adapter (which fails open). =run()= also
+  catches every other exception, such as a =std::system_error=, and exits
+  with 5.
 - *Exit codes* (documented, stable): 0 success, 1 validation/usage error, 2
   ambiguous ID, 3 ID not found, 4 busy (another jr process kept the write lock
-  too long, or a file changed while jr was working: trying again can work), further codes as needed.
+  too long, or a file changed while jr was working: trying again can work), 5
+  any other failure (a full disk, a file without permission), further codes as
+  needed.
 - *Output columns are an interface.* TOON field order is documented and only
   ever extended, never reordered.
 - *New projects.* The first =jr add= in an unknown repo registers it under the
