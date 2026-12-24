@@ -13,13 +13,16 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
 using jumpring::DirEntry;
+using jumpring::FileLockPtr;
 using jumpring::list_dir;
 using jumpring::read_file;
 using jumpring::rename_replace;
+using jumpring::try_lock_file;
 using jumpring::write_file;
 
 namespace {
@@ -232,4 +235,33 @@ TEST_CASE("list_dir reports what went wrong") {
   CHECK(error_of([&] { list_dir(dir.path() / "missing"); }) ==
         std::errc::no_such_file_or_directory);
   CHECK(error_of([&] { list_dir(dir.path() / "file"); })); // not a directory
+}
+
+TEST_CASE("only one at a time can lock a file") {
+  const TempDir dir;
+  const fs::path path = dir.path() / "lock";
+  FileLockPtr first = try_lock_file(path); // creates the file
+  REQUIRE(first);
+  CHECK_FALSE(try_lock_file(path));
+  CHECK_FALSE(try_lock_file(path)); // the failed try didn't release it
+
+  SUBCASE("until it's released") {
+    first.reset();
+    CHECK(try_lock_file(path));
+    CHECK(fs::exists(path));
+  }
+  SUBCASE("also after the lock moves to another variable") {
+    const FileLockPtr second = std::move(first);
+    CHECK_FALSE(try_lock_file(path));
+  }
+  SUBCASE("but other files can still be locked") {
+    CHECK(try_lock_file(dir.path() / "other"));
+  }
+}
+
+TEST_CASE("try_lock_file reports what went wrong") {
+  const TempDir dir;
+  CHECK(error_of([&] { try_lock_file(dir.path() / "missing" / "lock"); }) ==
+        std::errc::no_such_file_or_directory);
+  CHECK(error_of([&] { try_lock_file(dir.path()); })); // a directory
 }

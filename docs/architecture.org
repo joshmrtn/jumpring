@@ -255,7 +255,10 @@ compare with =std::errc= values (a file deleted since it was listed is
   (Microsoft Defender, the search indexer). =MoveFileExW= alone isn't enough:
   older Windows versions refuse it whenever the target is open, even with
   =FILE_SHARE_DELETE=. POSIX: =rename=.
-- =lock_file(path)= / =unlock_file()= — =flock= / =LockFileEx=.
+- =try_lock_file(path) → lock= — =flock= / =LockFileEx=. Returns null at once
+  if someone else has the lock; waiting is up to =WriteLock=. The lock is a
+  =unique_ptr= to a type only =win.cpp= and =posix.cpp= define, and is
+  released when that goes away. The file itself is never deleted.
 - =is_tty()=, =editor_command()= (=$VISUAL=, then =$EDITOR=, then a fallback).
 - =home_dir()= — Windows: =%USERPROFILE%= (never =HOME= or =%APPDATA%=);
   POSIX: =$HOME=.
