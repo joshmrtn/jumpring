@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -140,6 +141,10 @@ void create_private_dir(const std::filesystem::path& path) {
   if (mkdir(path.c_str(), 0700) == -1 && errno != EEXIST) {
     throw_errno("can't create directory");
   }
+}
+
+std::int64_t file_time(std::chrono::system_clock::time_point time) {
+  return std::chrono::nanoseconds(time.time_since_epoch()).count();
 }
 
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {

@@ -8,12 +8,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <ratio>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -256,6 +258,16 @@ void create_private_dir(const std::filesystem::path& path) {
       GetLastError() != ERROR_ALREADY_EXISTS) {
     throw_last_error("can't create directory");
   }
+}
+
+std::int64_t file_time(std::chrono::system_clock::time_point time) {
+  // FILETIME counts from 1601 in steps of 100 ns, and system_clock from 1970.
+  using Ticks = std::chrono::duration<std::int64_t, std::ratio<1, 10'000'000>>;
+  constexpr std::chrono::seconds from_1601_to_1970(11'644'473'600);
+  // Convert first: this many years don't fit in system_clock's nanoseconds.
+  const auto since_1970 =
+      std::chrono::duration_cast<Ticks>(time.time_since_epoch());
+  return (since_1970 + from_1601_to_1970).count();
 }
 
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {

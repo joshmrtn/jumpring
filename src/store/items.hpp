@@ -6,6 +6,7 @@
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <vector>
 
@@ -34,9 +35,13 @@ LoadedItems load_items(const std::filesystem::path& dir);
 //
 // Much faster, since it only opens the files that changed since the last time,
 // going by their time and size, and the ones with findings. Then it updates the
-// index. A change that keeps both the time and the size is missed; so can, on
-// Windows, one made through another hard link to the file.
-LoadedItems load_metadata(const StoreLayout& store);
+// index. It also opens files that changed less than 2 seconds before `now`, the
+// time right before the call: they aren't in the index yet.
+//
+// Misses a change if the program that made it put back the file's old time and
+// kept the size, and on Windows, maybe one made through another hard link.
+LoadedItems load_metadata(const StoreLayout& store,
+                          std::chrono::system_clock::time_point now);
 
 // Both functions below check the new text before writing it: it must read back
 // as `item`, and have no problems the file didn't have before, not even
