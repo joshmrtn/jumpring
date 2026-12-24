@@ -1,0 +1,67 @@
+#pragma once
+
+#include "cli/args.hpp"
+#include "core/date.hpp"
+#include "core/error.hpp"
+#include "core/timestamp.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace jumpring {
+
+// Everything a command gets from outside. main() fills it in from the real
+// world and tests by hand, so a test never depends on the clock, chance or the
+// user's own store.
+struct Invocation {
+  std::vector<std::string> args; // without the program's name
+  std::map<std::string, std::string, std::less<>> env;
+  std::filesystem::path cwd;
+  // Reads all of stdin. A function, since reading when nobody asked for it
+  // would wait forever at a terminal.
+  std::function<std::string()> read_stdin;
+
+  // The same moment twice: for comparing with file times, and as the user's
+  // clock shows it.
+  std::chrono::system_clock::time_point now;
+  Date today;
+  TimeOfDay time;
+
+  std::uint64_t seed = 0; // for new IDs
+  bool stdin_is_terminal = false;
+  bool stdout_is_terminal = false;
+};
+
+// What the program prints and exits with.
+struct Output {
+  std::string out = {};
+  std::string err = {};
+  ExitCode exit_code = ExitCode::success;
+};
+
+// What a command works with.
+struct Context {
+  const Invocation& invocation;
+};
+
+struct Command {
+  std::string_view name;
+  std::span<const FlagSpec> flags;
+  Output (*handler)(Context&, const Args&);
+};
+
+// Runs the command that the first argument names. Never throws: a failure
+// becomes a message in `err` and an exit code.
+Output run(const Invocation& invocation);
+
+// The same with other commands than jumpring's own, for tests.
+Output run(const Invocation& invocation, std::span<const Command> commands);
+
+} // namespace jumpring
