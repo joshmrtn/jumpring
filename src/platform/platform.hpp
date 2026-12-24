@@ -2,8 +2,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,6 +18,24 @@
 // std::errc values on both: std::errc::no_such_file_or_directory when the
 // file or directory doesn't exist.
 namespace jumpring {
+
+// The program's arguments in UTF-8, without its name. Pass what main() got.
+// Windows ignores that and asks the system, since main() gets the arguments in
+// an old encoding that can't hold every character.
+std::vector<std::string> utf8_args(int argc, const char* const* argv);
+
+// The environment variables, in UTF-8.
+std::map<std::string, std::string, std::less<>> utf8_env();
+
+// Makes stdin, stdout and stderr pass bytes through unchanged, and the console
+// show UTF-8. Call it before using any of them. Only does something on Windows.
+//
+// The console's encoding belongs to the terminal and outlives the program, so
+// it's put back at exit. Flush stdout and stderr before that.
+void init_console();
+
+// Whether a person is at the other end of `stream`, not a file or a pipe.
+bool is_terminal(std::FILE* stream);
 
 // The file's bytes, unchanged: CRLF stays CRLF.
 std::string read_file(const std::filesystem::path& path);
