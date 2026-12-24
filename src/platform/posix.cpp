@@ -124,6 +124,14 @@ void rename_replace(const std::filesystem::path& from,
   }
 }
 
+void create_private_dir(const std::filesystem::path& path) {
+  // 0700: everything for the owner, nothing for anyone else. Setting it while
+  // creating the directory leaves no moment when others can get in.
+  if (mkdir(path.c_str(), 0700) == -1 && errno != EEXIST) {
+    throw_errno("can't create directory");
+  }
+}
+
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
   const std::unique_ptr<DIR, CloseDir> stream(opendir(dir.c_str()));
   if (!stream) {

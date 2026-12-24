@@ -42,6 +42,15 @@ void rename_replace(
     const std::filesystem::path& from, const std::filesystem::path& to,
     const std::function<void()>& check = [] {});
 
+// Creates the directory, or does nothing if `path` already exists. Its parent
+// must exist.
+//
+// On POSIX, only the owner can open the new directory, so other users can't
+// reach anything in it, whatever the permissions of the files. On Windows, it
+// gets its parent's permissions, as usual: a user's own folder is already
+// closed to other users.
+void create_private_dir(const std::filesystem::path& path);
+
 struct DirEntry {
   std::string name; // UTF-8, without the directory
   // When the file last changed, in the system's own unit and epoch. Only

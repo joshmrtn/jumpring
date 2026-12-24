@@ -1,5 +1,6 @@
 #include "store/layout.hpp"
 
+#include "platform/platform.hpp"
 #include "store/fs.hpp"
 #include "store/lock.hpp"
 
@@ -25,8 +26,13 @@ StoreLayout::StoreLayout(const std::filesystem::path& root)
       gitignore(root / ".gitignore"), gitattributes(root / ".gitattributes") {}
 
 void create_store(const StoreLayout& store) {
-  // These also create the store's own directory, and do nothing for a directory
-  // that exists.
+  // None of these do anything for a directory that exists. The store's own
+  // directory needs a parent to be created in, and a relative path like "jr"
+  // only has one once it's absolute.
+  const std::filesystem::path root =
+      std::filesystem::absolute(store.items).parent_path();
+  std::filesystem::create_directories(root.parent_path());
+  create_private_dir(root);
   std::filesystem::create_directories(store.items);
   std::filesystem::create_directories(store.cache);
 
