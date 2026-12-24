@@ -44,7 +44,11 @@ ifeq ($(OS),Windows_NT)
   COMPDB_TARGET  := --target=x86_64-w64-mingw32
   PREFIX         ?= $(subst \,/,$(USERPROFILE))/.local
   native          = $(subst /,\,$1)
-  mkdir_p         = if not exist "$(call native,$1)" mkdir "$(call native,$1)"
+  # With -j, another job can create the directory between the check and the
+  # mkdir, which then fails. That's fine as long as the directory exists.
+  mkdir_p         = if not exist "$(call native,$1)" \
+                      mkdir "$(call native,$1)" 2>nul || \
+                      if not exist "$(call native,$1)\" exit 1
   rm_f            = if exist "$(call native,$1)" del /q "$(call native,$1)"
   rm_rf           = if exist "$(call native,$1)" rmdir /s /q "$(call native,$1)"
   copy            = copy /y "$(call native,$1)" "$(call native,$2)" >nul
