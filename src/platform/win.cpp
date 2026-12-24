@@ -114,6 +114,17 @@ DWORD try_rename(const std::filesystem::path& from,
 
 } // namespace
 
+struct FileLock {
+  Handle<CloseHandle> file;
+};
+
+void ReleaseLock::operator()(FileLock* lock) const {
+  // Closing the file would release the lock too, but maybe not at once.
+  OVERLAPPED start{};
+  UnlockFileEx(lock->file.get(), 0, 1, 0, &start);
+  delete lock;
+}
+
 std::string read_file(const std::filesystem::path& path) {
   // Sharing everything, delete included, lets other processes replace the
   // file while it's being read here. std::ifstream doesn't share delete.
@@ -211,6 +222,29 @@ std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
     throw_last_error("can't list directory");
   }
   return entries;
+}
+
+FileLockPtr try_lock_file(const std::filesystem::path& path) {
+  // Not sharing delete: nobody can delete the file while jr has it open.
+  FileLockPtr lock(new FileLock{Handle<CloseHandle>(
+      CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                  FILE_ATTRIBUTE_NORMAL, nullptr))});
+  if (!lock->file.valid()) {
+    throw_last_error("can't open lock file");
+  }
+  // Windows locks a range of bytes. One byte is enough, as everyone locks the
+  // same one; it doesn't have to exist. `start` says where the range begins.
+  OVERLAPPED start{};
+  if (LockFileEx(lock->file.get(),
+                 LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                 &start) == 0) {
+    if (GetLastError() == ERROR_LOCK_VIOLATION) {
+      return nullptr;
+    }
+    throw_last_error("can't lock file");
+  }
+  return lock;
 }
 
 } // namespace jumpring

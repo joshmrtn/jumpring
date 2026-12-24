@@ -5,6 +5,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -54,6 +55,12 @@ struct CloseDir {
 };
 
 } // namespace
+
+struct FileLock {
+  File file; // closing it releases the lock
+};
+
+void ReleaseLock::operator()(FileLock* lock) const { delete lock; }
 
 std::string read_file(const std::filesystem::path& path) {
   // O_CLOEXEC: programs jr starts (git, the editor) don't inherit the file.
@@ -149,6 +156,22 @@ std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
          .mtime = info.st_mtim.tv_sec * second + info.st_mtim.tv_nsec,
          .size = static_cast<std::uint64_t>(info.st_size)});
   }
+}
+
+FileLockPtr try_lock_file(const std::filesystem::path& path) {
+  FileLockPtr lock(new FileLock{
+      File(open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666))});
+  if (!lock->file.valid()) {
+    throw_errno("can't open lock file");
+  }
+  // LOCK_NB: don't wait for the lock.
+  if (flock(lock->file.get(), LOCK_EX | LOCK_NB) == -1) {
+    if (errno == EWOULDBLOCK) {
+      return nullptr;
+    }
+    throw_errno("can't lock file");
+  }
+  return lock;
 }
 
 } // namespace jumpring

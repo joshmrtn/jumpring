@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,5 +46,22 @@ struct DirEntry {
 // The files directly in `dir`, in no particular order. Leaves out
 // subdirectories.
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir);
+
+// A lock on a file, held for as long as this exists. What's inside differs per
+// system, so FileLock is defined in win.cpp and posix.cpp. Code that only sees
+// the declaration can't delete one, hence the separate deleter.
+struct FileLock;
+struct ReleaseLock {
+  void operator()(FileLock* lock) const;
+};
+using FileLockPtr = std::unique_ptr<FileLock, ReleaseLock>;
+
+// Locks the file, creating it if needed. Returns null right away if someone
+// else has the lock, whether in another process or in this one. The system
+// releases the lock when the process ends, even after a crash.
+//
+// The lock only keeps out others who call this. Never delete the file: someone
+// could then lock a new one while the old one is still locked.
+FileLockPtr try_lock_file(const std::filesystem::path& path);
 
 } // namespace jumpring
