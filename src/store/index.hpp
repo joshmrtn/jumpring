@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/item.hpp"
+#include "store/layout.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -31,5 +32,17 @@ std::string write_index(std::span<const IndexEntry> entries);
 // Reads what write_index() wrote. Nothing if any of it is damaged or it's from
 // another version: the index is only a cache, so it can be built again.
 std::optional<std::vector<IndexEntry>> parse_index(std::string_view text);
+
+// The entries in the store's index file. None if it's missing, damaged or can't
+// be read: then every item file counts as new, which is slower but not wrong.
+std::vector<IndexEntry> load_index(const StoreLayout& store);
+
+// Replaces the store's index file. `entries` as for write_index(). Needs no
+// lock: if two processes do this at once, the last one wins, and load_index()
+// never sees half a file.
+//
+// Does nothing if the file can't be written, say because the disk is full. A
+// command that did its work shouldn't fail because of a cache.
+void save_index(const StoreLayout& store, std::span<const IndexEntry> entries);
 
 } // namespace jumpring

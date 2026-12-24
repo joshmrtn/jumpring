@@ -192,6 +192,10 @@ Free functions:
     line with the version, then one line per item with its fields separated by
     tabs. Dates, projects and files are written as in the item file. If any of
     it can't be read, all of it counts as missing and is built again.
+  - the metadata file is =.cache/index=: =load_index(layout)= /
+    =save_index(layout, entries)=. Neither fails because of the file: one that
+    can't be read counts as missing, and one that can't be written stays as it
+    was. A command that did its work shouldn't fail because of a cache.
 - =WriteLock= — RAII over an OS file lock on =.cache/lock= (=flock= on POSIX,
   =LockFileEx= on Windows). The OS releases it when the process dies, even on
   a crash or kill, so there is no stale-lock detection to get wrong. Acquire
