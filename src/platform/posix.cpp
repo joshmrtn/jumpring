@@ -87,13 +87,23 @@ std::string read_file(const std::filesystem::path& path) {
   }
 }
 
-void write_file(const std::filesystem::path& path, std::string_view text) {
+void write_file(const std::filesystem::path& path, std::string_view text,
+                const std::filesystem::path& like) {
+  struct stat info{};
+  const bool copy_mode = !like.empty() && stat(like.c_str(), &info) == 0;
   // 0666 is what programs normally ask for; the user's umask takes away from
-  // it, usually leaving 0644.
+  // it, usually leaving 0644. 0600 keeps others out until fchmod() below.
+  const mode_t mode = copy_mode ? 0600 : 0666;
   const File file(
-      open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666));
+      open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode));
   if (!file.valid()) {
     throw_errno("can't create file");
+  }
+  if (copy_mode) {
+    // The umask doesn't apply to fchmod(). Some file systems (FAT, network
+    // drives) refuse it. That's no reason not to save: the file is then at
+    // most as open as the file system makes every file.
+    static_cast<void>(fchmod(file.get(), info.st_mode & 0777U));
   }
 
   while (!text.empty()) {

@@ -28,6 +28,26 @@ TEST_CASE("atomic_write creates or replaces the file") {
   CHECK(fs::is_empty(temp.path()));
 }
 
+#ifndef _WIN32 // Windows has no permission bits like these
+TEST_CASE("atomic_write keeps the old file's permissions") {
+  const TempDir dir;
+  const TempDir temp;
+  const fs::path file = dir.path() / "file";
+  write_file(file, "old");
+  fs::perms perms = fs::perms::owner_read | fs::perms::owner_write;
+  SUBCASE("private") {}
+  SUBCASE("more open than the umask leaves a new file") {
+    perms |= fs::perms::group_read | fs::perms::group_write |
+             fs::perms::others_read | fs::perms::others_write;
+  }
+  SUBCASE("read-only") { perms = fs::perms::owner_read; }
+  fs::permissions(file, perms);
+  atomic_write(file, "new", temp.path());
+  CHECK(read_file(file) == "new");
+  CHECK(fs::status(file).permissions() == perms);
+}
+#endif
+
 TEST_CASE("atomic_write leaves the old file alone when it can't write") {
   const TempDir dir;
   const fs::path file = dir.path() / "file";
