@@ -164,7 +164,8 @@ Free functions:
   =.cache/=, and no =items/= if it would be empty), the files only while there
   is no =projects.org=. That one is written last, so it marks the store as
   complete: a crash halfway is made up for by the next run, and a
-  =.gitignore= the user deletes later stays deleted.
+  =.gitignore= the user deletes later stays deleted. A new store's own
+  directory comes from =create_private_dir=.
 - =load_items(dir) → {Snapshot, findings}= — reads and parses every item file.
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
@@ -273,6 +274,8 @@ compare with =std::errc= values (a file deleted since it was listed is
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
   would stat every file again.) Files only, no subdirectories. =mtime= is in
   the system's own unit, only for comparing with an earlier value.
+- =create_private_dir(path)= — a directory only its owner can open. POSIX:
+  =mkdir= with mode 0700. Windows: an ordinary directory.
 - =rename_replace(from, to)= — atomic replace. Windows: rename the open
   source handle with =SetFileInformationByHandle= (=FileRenameInfoEx=,
   =FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS=;

@@ -554,6 +554,10 @@ Decision Record (ADR) in
   write lock to do so even when the command is a read. After that,
   =.gitignore= and =.gitattributes= are the user's to edit; jr never rewrites
   them.
+- *Private on Linux:* jr creates =~/.jr= so that only its owner can open it
+  (0700, like =~/.ssh=). If the directory already exists, its permissions stay
+  as they are. On Windows, a new directory gets its parent's permissions, and
+  the user's own folder is already closed to other users.
 - *Format number:* =#+JR_FORMAT: 1= at the top of =projects.org=, written when
   the store is created. No migrations are written during development; the
   number exists so later ones are possible.

@@ -210,6 +210,13 @@ void rename_replace(const std::filesystem::path& from,
   }
 }
 
+void create_private_dir(const std::filesystem::path& path) {
+  if (CreateDirectoryW(path.c_str(), nullptr) == 0 &&
+      GetLastError() != ERROR_ALREADY_EXISTS) {
+    throw_last_error("can't create directory");
+  }
+}
+
 std::vector<DirEntry> list_dir(const std::filesystem::path& dir) {
   WIN32_FIND_DATAW data;
   // FindExInfoBasic skips the old 8.3 names, and LARGE_FETCH asks for more
