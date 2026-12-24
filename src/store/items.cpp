@@ -199,12 +199,15 @@ LoadedFile load_file(const std::filesystem::path& dir,
           .findings = std::move(parsed.findings)};
 }
 
-} // namespace
-
-LoadedItems load_items(const std::filesystem::path& dir) {
+std::vector<DirEntry> list_by_name(const std::filesystem::path& dir) {
   std::vector<DirEntry> entries = list_dir(dir);
   std::ranges::sort(entries, {}, &DirEntry::name);
+  return entries;
+}
 
+// What's in each of these files of `dir`, in the same order.
+std::vector<LoadedFile> load_files(const std::filesystem::path& dir,
+                                   const std::vector<DirEntry>& entries) {
   // Each thread takes the next file that nobody has taken yet, until there are
   // none left. A file's result goes in its own place in `files`, so the threads
   // never write to the same one, and the order doesn't depend on their timing.
@@ -235,7 +238,10 @@ LoadedItems load_items(const std::filesystem::path& dir) {
   for (std::future<void>& other : others) {
     other.get(); // waits, and throws what the thread threw, if anything
   }
+  return files;
+}
 
+LoadedItems combine(std::vector<LoadedFile> files) {
   std::vector<Item> items;
   std::vector<Id> unreadable;
   std::vector<Finding> findings;
@@ -250,6 +256,12 @@ LoadedItems load_items(const std::filesystem::path& dir) {
   }
   return {.snapshot = Snapshot(std::move(items), std::move(unreadable)),
           .findings = std::move(findings)};
+}
+
+} // namespace
+
+LoadedItems load_items(const std::filesystem::path& dir) {
+  return combine(load_files(dir, list_by_name(dir)));
 }
 
 void save_new_item(const StoreLayout& store, const Item& item,
