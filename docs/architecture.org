@@ -199,7 +199,8 @@ Free functions:
   stop if an editor or git changed the file in the meantime.
   Temporary files go in =.cache/=, so one left behind by a crash never shows up
   in =items/= or git. Their names are random, since caches are written without
-  the lock, so two processes can write at once.
+  the lock, so two processes can write at once. POSIX: the new file gets the old
+  one's permissions, but a symlink is replaced by a regular file.
 - =Registry= — project name ↔ set of root-commit fingerprints, or a path for a
   repo with no commits yet, plus per-project flags (=:PRIVATE:= for the leak
   check) (synced, =projects.org=, which also carries
@@ -268,7 +269,8 @@ compare with =std::errc= values (a file deleted since it was listed is
 - =write_file(path, bytes)= — creates or overwrites, then flushes to the disk
   itself (=FlushFileBuffers= / =fsync=). Otherwise a power loss soon after the
   rename could leave the new name on an empty file. Not atomic by itself:
-  that's =atomic_write= in store.
+  that's =atomic_write= in store. POSIX: can copy another file's permissions,
+  before any text is written.
 - =list_dir(path) → [{name, mtime, size}]= — the index's fast path. Windows:
   =FindFirstFileExW=, which returns all three without opening any file;
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator

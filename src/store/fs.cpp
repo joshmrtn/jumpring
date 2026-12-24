@@ -27,7 +27,7 @@ void atomic_write(const std::filesystem::path& path, std::string_view text,
                   const std::function<void()>& check) {
   const std::filesystem::path temp = temp_dir / temp_name();
   try {
-    write_file(temp, text);
+    write_file(temp, text, path);
     rename_replace(temp, path, check);
   } catch (...) {
     // If this fails too, report the first error, not this one.

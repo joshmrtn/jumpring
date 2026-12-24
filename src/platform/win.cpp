@@ -163,7 +163,8 @@ std::string read_file(const std::filesystem::path& path) {
   }
 }
 
-void write_file(const std::filesystem::path& path, std::string_view text) {
+void write_file(const std::filesystem::path& path, std::string_view text,
+                const std::filesystem::path& /*like*/) {
   const Handle<CloseHandle> file(CreateFileW(path.c_str(), GENERIC_WRITE,
                                              share_all, nullptr, CREATE_ALWAYS,
                                              FILE_ATTRIBUTE_NORMAL, nullptr));

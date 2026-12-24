@@ -10,6 +10,9 @@ namespace jumpring {
 // gets the whole old file or the whole new one, and on failure the old one is
 // as it was. Throws std::system_error.
 //
+// On POSIX, a replaced file keeps its permissions, so a `chmod 600` lasts. But
+// it's a new file: if `path` is a symlink, the link itself is replaced.
+//
 // The text first goes into a new file in `temp_dir`, which must exist and be on
 // the same drive as `path`. A crash can leave that file behind: its name ends
 // in ".tmp", and it's safe to delete once no jumpring process is running.

@@ -25,7 +25,12 @@ std::string read_file(const std::filesystem::path& path);
 // Not atomic: a reader can see half of it, and a failure can leave half of it
 // behind. To replace a file others may read, use atomic_write() from
 // store/fs.hpp.
-void write_file(const std::filesystem::path& path, std::string_view text);
+//
+// On POSIX, if the file `like` exists, the written file gets its permissions
+// (read, write and execute; not its owner or group), before any text is in it.
+// Windows ignores `like`.
+void write_file(const std::filesystem::path& path, std::string_view text,
+                const std::filesystem::path& like = {});
 
 // Renames the file `from` to `to`, replacing `to` if it exists. Atomic: a
 // reader of `to` gets the whole old file or the whole new one. Both must be on
