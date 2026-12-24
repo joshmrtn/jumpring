@@ -17,6 +17,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 using jumpring::DirEntry;
 using jumpring::FileLockPtr;
@@ -39,6 +44,18 @@ std::vector<DirEntry> sorted_list(const fs::path& dir) {
   std::vector<DirEntry> entries = list_dir(dir);
   std::ranges::sort(entries, {}, &DirEntry::name);
   return entries;
+}
+
+// False if that isn't allowed: Windows needs developer mode or an
+// administrator.
+bool make_symlink(const fs::path& target, const fs::path& link) {
+#ifdef _WIN32 // libstdc++ doesn't support create_symlink there
+  return CreateSymbolicLinkW(link.c_str(), target.c_str(),
+                             SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) != 0;
+#else
+  fs::create_symlink(target, link);
+  return true;
+#endif
 }
 
 // The error code `function` throws, or no error if it doesn't throw.
@@ -241,6 +258,24 @@ TEST_CASE("list_dir's mtime changes only when the file does") {
   fs::last_write_time(path,
                       fs::last_write_time(path) + std::chrono::seconds(2));
   CHECK(list_dir(dir.path()).at(0).mtime > before);
+}
+
+TEST_CASE("list_dir describes the file that a symlink points to") {
+  const TempDir dir;
+  const TempDir elsewhere;
+  const fs::path target = elsewhere.path() / "target";
+  write(target, "12345");
+  if (!make_symlink(target, dir.path() / "a.org")) {
+    MESSAGE("skipped: this user can't create symlinks");
+    return;
+  }
+  REQUIRE(make_symlink(elsewhere.path() / "missing", dir.path() / "b.org"));
+
+  const std::vector<DirEntry> entries = list_dir(dir.path());
+  REQUIRE(entries.size() == 1); // not the one that points to nothing
+  CHECK(entries[0].name == "a.org");
+  CHECK(entries[0].size == 5);
+  CHECK(entries[0].mtime == list_dir(elsewhere.path()).at(0).mtime);
 }
 
 TEST_CASE("list_dir reports what went wrong") {
