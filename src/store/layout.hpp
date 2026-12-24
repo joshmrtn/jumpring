@@ -24,8 +24,9 @@ struct StoreLayout {
 // git clone has no .cache/, and no items/ if there are no items yet. A deleted
 // .gitignore or .gitattributes stays deleted, since those are the user's.
 //
-// On POSIX, a new store can only be opened by its owner. The permissions of a
-// directory that exists are the user's choice, and stay as they are.
+// On POSIX, a new store can only be opened by its owner, and so can a new
+// .cache/, whatever store it's in. The permissions of a directory that exists
+// are the user's choice, and stay as they are.
 //
 // Takes the write lock only if there are files to create. Throws JrError if
 // it's busy, and std::system_error if something can't be created.

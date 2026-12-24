@@ -556,7 +556,8 @@ Decision Record (ADR) in
   them.
 - *Private on Linux:* jr creates =~/.jr= so that only its owner can open it
   (0700, like =~/.ssh=). If the directory already exists, its permissions stay
-  as they are. On Windows, a new directory gets its parent's permissions, and
+  as they are; only a new =.cache/= in it is private too, since the index has
+  the titles of all items. On Windows, a new directory gets its parent's permissions, and
   the user's own folder is already closed to other users.
 - *Format number:* =#+JR_FORMAT: 1= at the top of =projects.org=, written when
   the store is created. No migrations are written during development; the

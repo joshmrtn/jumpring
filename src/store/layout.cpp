@@ -34,7 +34,9 @@ void create_store(const StoreLayout& store) {
   std::filesystem::create_directories(root.parent_path());
   create_private_dir(root);
   std::filesystem::create_directories(store.items);
-  std::filesystem::create_directories(store.cache);
+  // Private even if the store isn't: the index has the titles of all items,
+  // also of those whose own files are private.
+  create_private_dir(store.cache);
 
   // projects.org is written last, so if it exists, the store is complete.
   if (std::filesystem::exists(store.projects)) {
