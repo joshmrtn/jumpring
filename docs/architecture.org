@@ -171,8 +171,10 @@ Free functions:
 - =WriteLock= — RAII over an OS file lock on =.cache/lock= (=flock= on POSIX,
   =LockFileEx= on Windows). The OS releases it when the process dies, even on
   a crash or kill, so there is no stale-lock detection to get wrong. Acquire
-  retries until a timeout; the destructor releases. Per machine, since
-  =.cache/= isn't synced.
+  retries until a timeout (5 seconds unless the caller sets another), then
+  throws a =JrError=; the destructor releases. Functions that change the store
+  take a =const WriteLock&=, so they can't be called without one. Per machine,
+  since =.cache/= isn't synced.
 - =Registry= — project name ↔ set of root-commit fingerprints, or a path for a
   repo with no commits yet, plus per-project flags (=:PRIVATE:= for the leak
   check) (synced, =projects.org=, which also carries
@@ -344,7 +346,8 @@ the command takes the =WriteLock= just long enough to create it.
   problem, not the first). Other failures throw one =JrError(message, exit)=,
   caught in =run()= and in the hook adapter (which fails open).
 - *Exit codes* (documented, stable): 0 success, 1 validation/usage error, 2
-  ambiguous ID, 3 ID not found, further codes as needed.
+  ambiguous ID, 3 ID not found, 4 busy (another jr process kept the write lock
+  too long: trying again can work), further codes as needed.
 - *Output columns are an interface.* TOON field order is documented and only
   ever extended, never reordered.
 - *New projects.* The first =jr add= in an unknown repo registers it under the
