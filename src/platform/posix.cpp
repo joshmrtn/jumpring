@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -63,6 +64,28 @@ struct FileLock {
 };
 
 void ReleaseLock::operator()(FileLock* lock) const { delete lock; }
+
+std::vector<std::string> utf8_args(int argc, const char* const* argv) {
+  // A program can be started without even its own name.
+  return argc < 1 ? std::vector<std::string>{}
+                  : std::vector<std::string>(argv + 1, argv + argc);
+}
+
+std::map<std::string, std::string, std::less<>> utf8_env() {
+  std::map<std::string, std::string, std::less<>> env;
+  for (char** entry = environ; *entry != nullptr; ++entry) {
+    const std::string_view text = *entry;
+    const std::size_t equals = text.find('=');
+    if (equals != std::string_view::npos) {
+      env.emplace(text.substr(0, equals), text.substr(equals + 1));
+    }
+  }
+  return env;
+}
+
+void init_console() {}
+
+bool is_terminal(std::FILE* stream) { return isatty(fileno(stream)) == 1; }
 
 std::string read_file(const std::filesystem::path& path) {
   // O_CLOEXEC: programs jr starts (git, the editor) don't inherit the file.

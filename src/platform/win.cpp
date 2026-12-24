@@ -6,14 +6,25 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+// Needs windows.h before it.
+#include <shellapi.h>
+
+#include <fcntl.h>
+#include <io.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <ratio>
 #include <string>
@@ -70,6 +81,14 @@ std::string to_utf8(const wchar_t* text) {
   result.pop_back(); // the zero character
   return result;
 }
+
+// Windows hands out these blocks of memory, each with its own way to free it.
+struct FreeArgs {
+  void operator()(LPWSTR* args) const { LocalFree(static_cast<void*>(args)); }
+};
+struct FreeEnv {
+  void operator()(wchar_t* block) const { FreeEnvironmentStringsW(block); }
+};
 
 // Windows splits 64-bit numbers into two 32-bit halves.
 std::uint64_t join(DWORD high, DWORD low) {
@@ -178,6 +197,65 @@ void ReleaseLock::operator()(FileLock* lock) const {
   OVERLAPPED start{};
   UnlockFileEx(lock->file.get(), 0, 1, 0, &start);
   delete lock;
+}
+
+std::vector<std::string> utf8_args(int, const char* const*) {
+  int count = 0;
+  const std::unique_ptr<LPWSTR, FreeArgs> args(
+      CommandLineToArgvW(GetCommandLineW(), &count));
+  if (!args) {
+    throw_last_error("can't read the arguments");
+  }
+  std::vector<std::string> result;
+  for (int i = 1; i < count; ++i) {
+    result.push_back(to_utf8(args.get()[i]));
+  }
+  return result;
+}
+
+std::map<std::string, std::string, std::less<>> utf8_env() {
+  // One block of text: NAME=value, a zero character, the next one, and an
+  // empty one at the end.
+  const std::unique_ptr<wchar_t, FreeEnv> block(GetEnvironmentStringsW());
+  if (!block) {
+    throw_last_error("can't read the environment");
+  }
+  std::map<std::string, std::string, std::less<>> env;
+  for (const wchar_t* entry = block.get(); *entry != L'\0';
+       entry += std::wcslen(entry) + 1) {
+    const std::string text = to_utf8(entry);
+    // Windows keeps each drive's current directory in a hidden variable, whose
+    // name starts with a =.
+    const std::size_t equals = text.find('=');
+    if (equals != 0 && equals != std::string::npos) {
+      env.emplace(text.substr(0, equals), text.substr(equals + 1));
+    }
+  }
+  return env;
+}
+
+void init_console() {
+  // By default, Windows turns LF into CRLF on the way out, and back on the way
+  // in.
+  for (std::FILE* stream : {stdin, stdout, stderr}) {
+    _setmode(_fileno(stream), _O_BINARY);
+  }
+
+  static UINT old_encoding = 0;
+  old_encoding = GetConsoleOutputCP(); // 0 if there is no console
+  if (old_encoding != 0 && old_encoding != CP_UTF8 &&
+      SetConsoleOutputCP(CP_UTF8) != 0) {
+    std::atexit([] { SetConsoleOutputCP(old_encoding); });
+  }
+}
+
+bool is_terminal(std::FILE* stream) {
+  // Not _isatty(): that's also true for NUL.
+  // _get_osfhandle() returns the handle as a number.
+  // NOLINTNEXTLINE(performance-no-int-to-ptr)
+  const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream)));
+  DWORD mode = 0;
+  return GetConsoleMode(handle, &mode) != 0;
 }
 
 std::string read_file(const std::filesystem::path& path) {

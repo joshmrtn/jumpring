@@ -33,7 +33,7 @@ Nothing in =core= includes anything from another layer.
   UTF-8 arguments and console, starting processes (git, the editor), reading
   files and listing directories, rename with retry, file locking, terminal
   detection, the home directory and path normalization.
-- *main.cpp* — ~10 lines: build an =Invocation= from the real world, call
+- *main.cpp* — small: build an =Invocation= from the real world, call
   =run()=, print the =Output=, return its exit code.
 
 * Style
@@ -272,12 +272,15 @@ Functions only, declared in =platform.hpp=, implemented in =win.cpp= and
 system's one empty. Failures throw =std::system_error=, whose code callers can
 compare with =std::errc= values (a file deleted since it was listed is
 =no_such_file_or_directory=).
-- =utf8_args()= — Windows: =GetCommandLineW= → UTF-8 (or a UTF-8 code-page
-  manifest).
+- =utf8_args(argc, argv)=, =utf8_env()= — Windows: =GetCommandLineW= and
+  =GetEnvironmentStringsW= → UTF-8.
 - =init_console()= — Windows: =SetConsoleOutputCP(CP_UTF8)=; stdin, stdout and
   stderr in binary mode, so output LF isn't turned into CRLF and input
   arrives byte-exact (CRLF is the parser's job). Every file write opens in
-  binary mode for the same reason.
+  binary mode for the same reason. The code page belongs to the terminal and
+  outlives jr, so the old one is put back at exit.
+- =is_terminal(stream)= — Windows: =GetConsoleMode=, since =_isatty= also says
+  yes to =NUL=.
 - =run_process(cmd, args) → {exit, stdout}= — git, the editor.
 - =read_file(path) → bytes= — Windows: =CreateFileW= with =FILE_SHARE_DELETE=,
   so a jr reader doesn't block another jr process's POSIX-semantics rename.
