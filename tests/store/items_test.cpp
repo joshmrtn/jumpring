@@ -1,20 +1,36 @@
 #include "store/items.hpp"
 
 #include "../temp_dir.hpp"
+#include "core/error.hpp"
+#include "core/item.hpp"
+#include "core/org.hpp"
 #include "doctest/doctest.h"
 #include "platform/platform.hpp"
+#include "store/layout.hpp"
+#include "store/lock.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace fs = std::filesystem;
+using jumpring::ExitCode;
 using jumpring::Finding;
 using jumpring::Id;
+using jumpring::Item;
+using jumpring::JrError;
 using jumpring::load_items;
 using jumpring::LoadedItems;
+using jumpring::parse_item;
+using jumpring::read_file;
+using jumpring::save_item;
+using jumpring::save_new_item;
+using jumpring::Status;
+using jumpring::StoreLayout;
 using jumpring::write_file;
+using jumpring::WriteLock;
 
 namespace {
 
@@ -35,6 +51,47 @@ Keys keys(const LoadedItems& loaded) {
   }
   return result;
 }
+
+// A store with the lock held, and the file of item a().
+struct TestStore {
+  // Writes the file and returns the item in it.
+  [[nodiscard]] Item put(const std::string& text) const {
+    write_file(file, text);
+    return parse_item(text, a()).item.value();
+  }
+
+  // What saving failed with, if it did.
+  [[nodiscard]] std::optional<ExitCode> save(const Item& old,
+                                             const Item& item) const {
+    try {
+      save_item(layout, old, item, lock);
+    } catch (const JrError& error) {
+      return error.code();
+    }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] std::optional<ExitCode> save_new(const Item& item) const {
+    try {
+      save_new_item(layout, item, lock);
+    } catch (const JrError& error) {
+      return error.code();
+    }
+    return std::nullopt;
+  }
+
+  TempDir dir;
+  StoreLayout layout{dir.path()};
+  fs::path file = layout.items / "A48K7QZ2.org";
+  WriteLock lock{lock_file(layout)};
+
+private:
+  // The lock can only be taken once the store exists.
+  static fs::path lock_file(const StoreLayout& layout) {
+    create_store(layout);
+    return layout.lock;
+  }
+};
 
 } // namespace
 
@@ -123,3 +180,137 @@ TEST_CASE("load_items reports a file the system won't let it read") {
   CHECK(keys(loaded) == Keys{"cant-read-file A48K7QZ2"});
 }
 #endif
+
+TEST_CASE("save_new_item creates the item's file") {
+  const TestStore store;
+  // Without a newline at the end, which the file gets.
+  const Item item{.id = a(), .title = "First", .description = "Some text"};
+  CHECK(store.save_new(item) == std::nullopt);
+
+  const LoadedItems loaded = load_items(store.layout.items);
+  REQUIRE(loaded.snapshot.find(a()) != nullptr);
+  CHECK(loaded.snapshot.find(a())->title == "First");
+  CHECK(loaded.snapshot.find(a())->description == "Some text\n");
+  CHECK(loaded.findings.empty());
+}
+
+TEST_CASE("save_new_item never replaces a file") {
+  const TestStore store;
+  write_file(store.file, "anything");
+  CHECK(store.save_new({.id = a(), .title = "First"}) == ExitCode::busy);
+  CHECK(read_file(store.file) == "anything");
+}
+
+TEST_CASE("save_new_item refuses an item that would read back differently") {
+  const TestStore store;
+  // The first word would become the keyword.
+  CHECK(store.save_new({.id = a(), .title = "TODO conventions"}) ==
+        ExitCode::invalid);
+  CHECK_FALSE(fs::exists(store.file));
+}
+
+TEST_CASE("save_item changes only what differs") {
+  const TestStore store;
+  const Item old = store.put(todo("A48K7QZ2", "Old") + "Some   text\n");
+  Item item = old;
+  item.title = "New";
+  CHECK(store.save(old, item) == std::nullopt);
+  CHECK(read_file(store.file) == todo("A48K7QZ2", "New") + "Some   text\n");
+}
+
+TEST_CASE("save_item writes nothing if nothing changed") {
+  const TestStore store;
+  const Item old = store.put(todo("A48K7QZ2", "Same"));
+  // Makes any write fail.
+  const StoreLayout no_cache = [&] {
+    StoreLayout layout = store.layout;
+    layout.cache = store.dir.path() / "missing";
+    return layout;
+  }();
+  CHECK_NOTHROW(save_item(no_cache, old, old, store.lock));
+}
+
+TEST_CASE("save_item doesn't undo a change made after loading") {
+  const TestStore store;
+  const Item old = store.put(todo("A48K7QZ2", "Old"));
+  Item item = old;
+  item.status = Status::done;
+
+  SUBCASE("edited") {
+    const std::string edited = todo("A48K7QZ2", "Edited by hand");
+    write_file(store.file, edited);
+    CHECK(store.save(old, item) == ExitCode::busy);
+    CHECK(read_file(store.file) == edited);
+  }
+  SUBCASE("can't be read as an item any more") {
+    write_file(store.file, "not an item\n");
+    CHECK(store.save(old, item) == ExitCode::busy);
+    CHECK(read_file(store.file) == "not an item\n");
+  }
+  SUBCASE("deleted") {
+    fs::remove(store.file);
+    CHECK(store.save(old, item) == ExitCode::busy);
+    CHECK_FALSE(fs::exists(store.file));
+  }
+}
+
+TEST_CASE("save_item refuses text that would damage the file") {
+  const TestStore store;
+  const std::string text = todo("A48K7QZ2", "Title") +
+                           "** Comments\n*** [2026-12-20 Sun 09:12]\nOne\n";
+  const Item old = store.put(text);
+  Item item = old;
+
+  SUBCASE("reads back differently") { item.title = "Title :tag:"; }
+  SUBCASE("reads back the same, but with a new finding") {
+    item.description = "* one\n";
+  }
+  SUBCASE("update_item refuses it") { item.comments.clear(); }
+  CHECK(store.save(old, item) == ExitCode::invalid);
+  CHECK(read_file(store.file) == text);
+}
+
+TEST_CASE("save_item refuses a change that update_item can't write") {
+  const TestStore store;
+  const std::string text = todo("A48K7QZ2", "Title");
+  const Item old = store.put(text);
+  Item item = old;
+  item.tags = {"urgent"};
+  CHECK(store.save(old, item) == ExitCode::invalid);
+  CHECK(read_file(store.file) == text);
+}
+
+TEST_CASE("save_item accepts the file's own line endings and indentation") {
+  const TestStore store;
+  const std::string head = "* TODO Title\r\n"
+                           "  :PROPERTIES:\r\n"
+                           "  :JR_ID: A48K7QZ2\r\n"
+                           "  :END:\r\n";
+  const std::string old_entry = "  - Note taken on [2026-12-20 Sun 09:12]\r\n";
+  const Item old =
+      store.put(head + "  :LOGBOOK:\r\n" + old_entry + "  :END:\r\n");
+  Item item = old;
+  item.logbook = "- Note taken on [2026-12-21 Mon 09:12]\n" + old.logbook;
+  item.description = "One\nTwo";
+  CHECK(store.save(old, item) == std::nullopt);
+  CHECK(read_file(store.file) ==
+        head + "  :LOGBOOK:\r\n  - Note taken on [2026-12-21 Mon 09:12]\r\n" +
+            old_entry + "  :END:\r\nOne\r\nTwo\r\n");
+}
+
+TEST_CASE("save_item can change a file that has findings") {
+  const TestStore store;
+  // Two planning lines, from a union merge. The finding's key contains the
+  // second line, so changing that line gives the finding another key.
+  const Item old = store.put("* DONE Title\n"
+                             "SCHEDULED: <2026-12-20 Sun>\n"
+                             "DEADLINE: <2026-12-24 Thu> "
+                             "CLOSED: [2026-12-21 Mon 09:12]\n"
+                             ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  REQUIRE(old.closed);
+  Item item = old;
+  item.status = Status::todo;
+  item.closed.reset();
+  CHECK(store.save(old, item) == std::nullopt);
+  CHECK(parse_item(read_file(store.file), a()).item == item);
+}

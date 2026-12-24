@@ -1,11 +1,18 @@
 #include "store/items.hpp"
 
+#include "core/error.hpp"
+#include "core/finding.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/org.hpp"
+#include "core/org_lines.hpp"
 #include "platform/platform.hpp"
+#include "store/fs.hpp"
+#include "store/layout.hpp"
+#include "store/lock.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <iterator>
 #include <optional>
@@ -40,6 +47,111 @@ Finding cant_read_file(const Id& id, const std::system_error& error) {
           .message = error.what(),
           .fix = "check the file's permissions, and that no other program has "
                  "it locked"};
+}
+
+std::filesystem::path item_path(const StoreLayout& store, const Id& id) {
+  return store.items / (std::string(id.text()) + std::string(extension));
+}
+
+// Empty if the file doesn't exist.
+std::string read_if_exists(const std::filesystem::path& path) {
+  try {
+    return read_file(path);
+  } catch (const std::system_error& error) {
+    if (error.code() == std::errc::no_such_file_or_directory) {
+      return "";
+    }
+    throw;
+  }
+}
+
+JrError cant_save(const Id& id, const std::string& reason) {
+  return {"can't save " + std::string(id.text()) + ": " + reason,
+          ExitCode::invalid};
+}
+
+// Whether `saved` is `text`, apart from what writing it to a file may change:
+// line endings, a missing newline at the end and, for log entries, extra blanks
+// at the start of a line, since they're indented like the drawer they go in.
+bool same_text(std::string_view text, std::string_view saved,
+               bool may_be_indented = false) {
+  return std::ranges::equal(
+      split_lines(text), split_lines(saved),
+      [&](std::string_view line, std::string_view saved_line) {
+        for (std::string_view* end : {&line, &saved_line}) {
+          if (end->ends_with('\n')) {
+            end->remove_suffix(end->ends_with("\r\n") ? 2 : 1);
+          }
+        }
+        if (may_be_indented && saved_line.ends_with(line)) {
+          saved_line.remove_suffix(line.size());
+          return trim(saved_line).empty();
+        }
+        return line == saved_line;
+      });
+}
+
+// Whether `saved`, read back from the new text, is the item that was meant.
+bool same_item(const Item& item, Item saved) {
+  if (!same_text(item.description, saved.description) ||
+      !same_text(item.logbook, saved.logbook, true) ||
+      !std::ranges::equal(item.comments, saved.comments,
+                          [](const Comment& a, const Comment& b) {
+                            return same_text(a.body, b.body);
+                          })) {
+    return false;
+  }
+  // These are fine. Make them equal, so that == compares all the rest.
+  saved.description = item.description;
+  saved.logbook = item.logbook;
+  for (std::size_t i = 0; i < item.comments.size(); ++i) {
+    saved.comments[i].body = item.comments[i].body;
+  }
+  return saved == item;
+}
+
+// A finding that the change added, or null.
+//
+// Counts the findings with the same code, the first word of the key. Keys can
+// contain the text of the line, so in a damaged file, a good change to that
+// line gives an old finding a new key.
+const Finding* added_finding(const std::vector<Finding>& before,
+                             const std::vector<Finding>& after) {
+  const Finding* added = nullptr;
+  for (const Finding& finding : after) {
+    const auto same_code = [&](const Finding& other) {
+      const auto code = [](std::string_view key) { return take_word(key); };
+      return code(other.key) == code(finding.key);
+    };
+    if (std::ranges::count_if(after, same_code) <=
+        std::ranges::count_if(before, same_code)) {
+      continue;
+    }
+    // One with a new key is the best to show. There is none if, say, a second
+    // heading was added that's the same as an old one.
+    if (std::ranges::find(before, finding.key, &Finding::key) == before.end()) {
+      return &finding;
+    }
+    added = &finding;
+  }
+  return added;
+}
+
+// Throws if `text`, the item's new file, doesn't read back as `item` or has
+// findings that weren't there `before`.
+void check_new_text(std::string_view text, const Item& item,
+                    const std::vector<Finding>& before) {
+  const ParsedItem saved = parse_item(text, item.id);
+  // First, since it says more about what's wrong.
+  if (const Finding* finding = added_finding(before, saved.findings)) {
+    throw cant_save(item.id, "the new file would have a problem at " +
+                                 finding->message + " (" + finding->fix + ")");
+  }
+  if (!saved.item || !same_item(item, *saved.item)) {
+    throw cant_save(item.id,
+                    "it would read back differently, as when a title starts "
+                    "with TODO or a description with a log entry");
+  }
 }
 
 } // namespace
@@ -88,6 +200,42 @@ LoadedItems load_items(const std::filesystem::path& dir) {
   }
   return {.snapshot = Snapshot(std::move(items), std::move(unreadable)),
           .findings = std::move(findings)};
+}
+
+void save_new_item(const StoreLayout& store, const Item& item,
+                   const WriteLock& /*lock*/) {
+  const std::filesystem::path path = item_path(store, item.id);
+  if (std::filesystem::exists(path)) {
+    throw JrError("the file of " + std::string(item.id.text()) +
+                      " already exists; try again",
+                  ExitCode::busy);
+  }
+  const std::string text = write_item(item);
+  check_new_text(text, item, {});
+  atomic_write(path, text, store.cache);
+}
+
+void save_item(const StoreLayout& store, const Item& old, const Item& item,
+               const WriteLock& /*lock*/) {
+  const std::filesystem::path path = item_path(store, item.id);
+  const std::string old_text = read_if_exists(path);
+  const ParsedItem current = parse_item(old_text, item.id);
+  if (current.item != old) {
+    throw JrError("the file of " + std::string(item.id.text()) +
+                      " was changed by another program just now; try again",
+                  ExitCode::busy);
+  }
+  const std::optional<std::string> text = update_item(old_text, item);
+  if (!text) {
+    throw cant_save(item.id,
+                    "that would change an existing comment or log entry, or "
+                    "text below a second top-level heading");
+  }
+  // Even if the text is the same: update_item() ignores changes it can't write.
+  check_new_text(*text, item, current.findings);
+  if (*text != old_text) {
+    atomic_write(path, *text, store.cache);
+  }
 }
 
 } // namespace jumpring

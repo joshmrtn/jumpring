@@ -169,6 +169,13 @@ Free functions:
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
   don't end in =.org= or start with a dot (editors' backup and lock files).
+- =save_new_item(layout, item, lock)=, =save_item(layout, old, item, lock)= —
+  write one item file, but only if the new text reads back as =item= and has no
+  more findings of any code than before. (Not by key, as in [[*Validation
+  compares before and after]]: here, a key can contain the text of the changed
+  line.) =old= is the item as it was loaded. If the file no longer holds it, an
+  editor or git changed it in the meantime, and saving is refused as busy: the
+  lock only keeps out other jr processes.
 - =Index= — two files, each atomic and versioned:
   - metadata: one entry per file — filename, mtime, size, content hash, and
     the =Item='s metadata, including its outgoing mentions (item IDs found in
@@ -297,9 +304,10 @@ compare with =std::errc= values (a file deleted since it was listed is
 6. =validate()= the snapshot before and after the change; refuse only if the
    change *adds* keys of errors (see [[*Validation compares before and after]]).
    Show the warnings it adds.
-7. =update_item()=, or =write_item()= for a new item; check that the result
-   reads back as the same item, line endings and a final newline aside →
-   atomic write of the item file.
+7. =save_item()=, or =save_new_item()= for a new item: the new text from
+   =update_item()= or =write_item()=; check that it reads back as the same
+   item (line endings, a final newline and the indentation of log entries
+   aside) without new findings → atomic write of the item file.
 8. Update and save the =Index=.
 9. Release the lock (destructor); print.
 
@@ -362,7 +370,7 @@ the command takes the =WriteLock= just long enough to create it.
   caught in =run()= and in the hook adapter (which fails open).
 - *Exit codes* (documented, stable): 0 success, 1 validation/usage error, 2
   ambiguous ID, 3 ID not found, 4 busy (another jr process kept the write lock
-  too long: trying again can work), further codes as needed.
+  too long, or a file changed while jr was working: trying again can work), further codes as needed.
 - *Output columns are an interface.* TOON field order is documented and only
   ever extended, never reordered.
 - *New projects.* The first =jr add= in an unknown repo registers it under the
