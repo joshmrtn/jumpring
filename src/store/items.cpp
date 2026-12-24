@@ -12,8 +12,10 @@
 #include "store/lock.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -160,49 +162,91 @@ void check_new_text(std::string_view text, const Item& item,
   }
 }
 
+// What load_items() gets from one file. All empty if the file is ignored.
+struct LoadedFile {
+  std::optional<Item> item = {};
+  std::optional<Id> unreadable = {};
+  std::vector<Finding> findings = {};
+};
+
+LoadedFile load_file(const std::filesystem::path& dir,
+                     const std::string& name) {
+  std::string_view stem = name;
+  if (stem.starts_with('.') || !stem.ends_with(extension)) {
+    return {};
+  }
+  stem.remove_suffix(extension.size());
+
+  const std::optional<Id> id = Id::parse(stem);
+  if (!id || id->text() != stem) {
+    return {.unreadable = id, .findings = {bad_file_name(name, id)}};
+  }
+
+  std::string text;
+  try {
+    text = read_file(dir / name);
+  } catch (const std::system_error& error) {
+    if (error.code() == std::errc::no_such_file_or_directory) {
+      return {}; // it was deleted after list_dir() saw it
+    }
+    return {.unreadable = id, .findings = {cant_read_file(*id, error)}};
+  }
+
+  ParsedItem parsed = parse_item(text, *id);
+  const std::optional<Id> unreadable = parsed.item ? std::nullopt : id;
+  return {.item = std::move(parsed.item),
+          .unreadable = unreadable,
+          .findings = std::move(parsed.findings)};
+}
+
 } // namespace
 
 LoadedItems load_items(const std::filesystem::path& dir) {
   std::vector<DirEntry> entries = list_dir(dir);
   std::ranges::sort(entries, {}, &DirEntry::name);
 
+  // Each thread takes the next file that nobody has taken yet, until there are
+  // none left. A file's result goes in its own place in `files`, so the threads
+  // never write to the same one, and the order doesn't depend on their timing.
+  std::vector<LoadedFile> files(entries.size());
+  std::atomic<std::size_t> next = 0;
+  const auto work = [&] {
+    for (std::size_t i = next++; i < entries.size(); i = next++) {
+      files[i] = load_file(dir, entries[i].name);
+    }
+  };
+  // Threads help even with few cores: most of the time goes to waiting for the
+  // system to open files. On Windows, Microsoft Defender may scan a file then,
+  // which takes several milliseconds. It always does for a new file, and
+  // sometimes again for an old one.
+  constexpr std::size_t max_threads = 8;
+  constexpr std::size_t files_per_thread = 8; // fewer aren't worth a thread
+  const std::size_t threads =
+      std::min(entries.size() / files_per_thread, max_threads);
+  std::vector<std::future<void>> others;
+  for (std::size_t i = 1; i < threads; ++i) { // this thread is the first
+    try {
+      others.push_back(std::async(std::launch::async, work));
+    } catch (const std::system_error&) {
+      break; // the system won't start more: the ones there are read all files
+    }
+  }
+  work();
+  for (std::future<void>& other : others) {
+    other.get(); // waits, and throws what the thread threw, if anything
+  }
+
   std::vector<Item> items;
   std::vector<Id> unreadable;
   std::vector<Finding> findings;
-  for (const DirEntry& entry : entries) {
-    std::string_view stem = entry.name;
-    if (stem.starts_with('.') || !stem.ends_with(extension)) {
-      continue;
+  for (LoadedFile& file : files) {
+    if (file.item) {
+      items.push_back(std::move(*file.item));
     }
-    stem.remove_suffix(extension.size());
-
-    const std::optional<Id> id = Id::parse(stem);
-    if (!id || id->text() != stem) {
-      findings.push_back(bad_file_name(entry.name, id));
-      if (id) {
-        unreadable.push_back(*id);
-      }
-      continue;
+    if (file.unreadable) {
+      unreadable.push_back(*file.unreadable);
     }
-
-    std::string text;
-    try {
-      text = read_file(dir / entry.name);
-    } catch (const std::system_error& error) {
-      if (error.code() != std::errc::no_such_file_or_directory) {
-        findings.push_back(cant_read_file(*id, error));
-        unreadable.push_back(*id);
-      } // else it was deleted after list_dir() saw it
-      continue;
-    }
-
-    ParsedItem parsed = parse_item(text, *id);
-    if (parsed.item) {
-      items.push_back(std::move(*parsed.item));
-    } else {
-      unreadable.push_back(*id);
-    }
-    std::ranges::move(parsed.findings, std::back_inserter(findings));
+    std::ranges::move(file.findings, std::back_inserter(findings));
   }
   return {.snapshot = Snapshot(std::move(items), std::move(unreadable)),
           .findings = std::move(findings)};
