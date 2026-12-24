@@ -1,7 +1,10 @@
 #pragma once
 
 #include "core/finding.hpp"
+#include "core/item.hpp"
 #include "core/snapshot.hpp"
+#include "store/layout.hpp"
+#include "store/lock.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -25,5 +28,26 @@ struct LoadedItems {
 // Needs no lock: a file is replaced as a whole, and one that's deleted during
 // this is left out. Throws std::system_error if `dir` can't be listed.
 LoadedItems load_items(const std::filesystem::path& dir);
+
+// Both functions below check the new text before writing it: it must read back
+// as `item`, and have no problems the file didn't have before, not even
+// warnings. If it doesn't pass, they throw JrError with ExitCode::invalid and
+// leave the file as it was. They throw std::system_error if reading or writing
+// fails.
+
+// Creates the item's file. Throws JrError with ExitCode::busy if it exists.
+void save_new_item(const StoreLayout& store, const Item& item,
+                   const WriteLock& lock);
+
+// Changes the item's file from `old`, the item as it was loaded, to `item`.
+// What can be changed is up to update_item(). Writes nothing if the text stays
+// the same.
+//
+// Throws JrError with ExitCode::busy if the file no longer holds `old`. The
+// lock doesn't keep out editors or git, and their changes would be undone.
+// One made between this check and the rename is still undone. That's usually
+// a moment, but up to a second on Windows if another program has the file open.
+void save_item(const StoreLayout& store, const Item& old, const Item& item,
+               const WriteLock& lock);
 
 } // namespace jumpring
