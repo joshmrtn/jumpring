@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <future>
 #include <iterator>
@@ -294,7 +296,14 @@ LoadedItems load_items(const std::filesystem::path& dir) {
   return combine(load_files(dir, list_by_name(dir)));
 }
 
-LoadedItems load_metadata(const StoreLayout& store) {
+LoadedItems load_metadata(const StoreLayout& store,
+                          std::chrono::system_clock::time_point now) {
+  // A file that changed after this isn't put in the index: another change could
+  // come so soon that the file gets the same time again, and maybe the same
+  // size. For an older file, that can't happen. File systems' clocks advance in
+  // steps of up to 2 seconds (FAT), and usually far less.
+  const std::int64_t recent = file_time(now - std::chrono::seconds(2));
+
   std::vector<IndexEntry> old_index = load_index(store);
   std::vector<IndexEntry> index;
   std::vector<DirEntry> to_read;
@@ -319,7 +328,7 @@ LoadedItems load_metadata(const StoreLayout& store) {
     keep_metadata(*item);
     // The index has no findings, so a file that has some stays out of it and
     // is read every time. Otherwise they'd only be reported once.
-    if (files[i].findings.empty()) {
+    if (files[i].findings.empty() && to_read[i].mtime < recent) {
       index.push_back({.mtime = to_read[i].mtime,
                        .size = to_read[i].size,
                        .item = std::move(*item)});

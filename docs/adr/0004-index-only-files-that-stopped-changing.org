@@ -1,0 +1,42 @@
+#+title: 0004. Index only files that stopped changing
+#+date: 2026-12-24
+
+* Status
+
+Accepted
+
+* Context
+
+jr re-reads an item file if its time or size differs from the index. But a file
+system's clock advances in steps: about 4 ms on Linux, 2 seconds on FAT. If a
+file is written, read into the index, and written again within one step, with a
+text of the same size (TODO → DONE), both stay the same. jr would show the old
+status until the file changes again.
+
+The design was that jr puts its own writes into the index, and that missing such
+an edit from another program is a known limitation.
+
+* Decision
+
+A file goes into the index only if its last change is at least 2 seconds old.
+Until then, every command reads the file. Any later change then gets another
+time. jr's writes don't touch the index: the next command reads the file.
+
+* Alternatives
+
+- Put jr's own writes into the index — another jr process that read the file
+  just before the write can still save the old item over it. It does nothing for
+  editors, and makes every write load and save the index.
+- Distrust entries that aren't older than the index file, like git — misses a
+  change made between reading the file and saving the index.
+
+* Consequences
+
+- A file that just changed is read by each command in the next 2 seconds, and
+  the index is saved twice: without the file, and later with it.
+- =load_metadata()= needs the current time, which comes from =Invocation=.
+- A file dated in the future is read every time until then.
+- A clock on a network drive that runs more than 2 seconds behind can still
+  hide a change.
+- "Every write command" and "Who writes what, and under which rules" in
+  architecture.org describe the new rule.

@@ -187,7 +187,7 @@ Free functions:
     =about=, =ls=, =ready= and neighbor lines.
   - full text: description, comments, word frequencies. Loaded only by =find=
     and the duplicate hint.
-  - =load_metadata(layout) → {Snapshot, findings}= — what most commands use
+  - =load_metadata(layout, now) → {Snapshot, findings}= — what most commands use
     instead of =load_items=. Loads the index, lists the directory once, reads
     only the files whose time or size changed, and saves the index if it's
     different now. The items have only their metadata, so a command that
@@ -291,6 +291,8 @@ compare with =std::errc= values (a file deleted since it was listed is
   POSIX: =readdir= + =fstatat=. (=std::filesystem='s directory iterator
   would stat every file again.) Files only, no subdirectories. =mtime= is in
   the system's own unit, only for comparing with an earlier value.
+- =file_time(time) → mtime= — a moment in =list_dir='s unit, to tell how old a
+  file is.
 - =create_private_dir(path)= — a directory only its owner can open. POSIX:
   =mkdir= with mode 0700. Windows: an ordinary directory.
 - =rename_replace(from, to)= — atomic replace. Windows: rename the open
@@ -332,8 +334,8 @@ compare with =std::errc= values (a file deleted since it was listed is
    =update_item()= or =write_item()=; check that it reads back as the same
    item (line endings, a final newline and the indentation of log entries
    aside) without new findings → atomic write of the item file.
-8. Update and save the =Index=.
-9. Release the lock (destructor); print.
+8. Release the lock (destructor); print. The next command reads the changed file
+   and updates the =Index=.
 
 ** Read commands
 Steps 1, 3, 4, then query the =Snapshot=. No lock: every write is an atomic
@@ -370,12 +372,14 @@ the command takes the =WriteLock= just long enough to create it.
   command (reads included), atomically, last writer wins. Every cache can be
   rebuilt, so the worst a race can do is cause one extra re-parse or a reminder
   shown twice (e.g. parallel file edits each firing the hook).
-- *Known limitation:* change detection uses mtime and size, so an outside edit
-  that keeps the size (TODO → DONE is the same length) within the filesystem's
-  timestamp precision can be missed. jr's own writes update the index
-  directly, so only outside edits are affected. On Windows, an edit through
-  another hard link to the file can be missed too: the directory listing keeps
-  the old time and size. (Symlinks are followed.) Remedies: =jr check= always
+- *Change detection* uses mtime and size. Two changes within one step of the
+  file system's clock can leave both the same (TODO → DONE is the same length),
+  so a file goes into the index only once its last change is 2 seconds old (see
+  [[file:adr/0004-index-only-files-that-stopped-changing.org][ADR 0004]]).
+- *Known limitation:* a change is missed if the program that made it puts back
+  the old mtime and keeps the size. On Windows, an edit through another hard
+  link to the file can be missed too: the directory listing keeps the old time
+  and size. (Symlinks are followed.) Remedies: =jr check= always
   re-parses every file; deleting =.cache/= always fixes it.
 
 * Rules that are cheap now and expensive later

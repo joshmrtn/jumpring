@@ -24,6 +24,7 @@
 
 namespace fs = std::filesystem;
 using jumpring::DirEntry;
+using jumpring::file_time;
 using jumpring::FileLockPtr;
 using jumpring::list_dir;
 using jumpring::read_file;
@@ -258,6 +259,16 @@ TEST_CASE("list_dir's mtime changes only when the file does") {
   fs::last_write_time(path,
                       fs::last_write_time(path) + std::chrono::seconds(2));
   CHECK(list_dir(dir.path()).at(0).mtime > before);
+}
+
+TEST_CASE("file_time counts like list_dir's mtime") {
+  const TempDir dir;
+  const auto now = std::chrono::system_clock::now();
+  write(dir.path() / "a.org", "12345");
+  const auto mtime = list_dir(dir.path()).at(0).mtime;
+  // Some room, since the clock for files can be a bit behind.
+  CHECK(mtime > file_time(now - std::chrono::seconds(3)));
+  CHECK(mtime < file_time(now + std::chrono::minutes(1)));
 }
 
 TEST_CASE("list_dir describes the file that a symlink points to") {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -63,6 +64,9 @@ struct DirEntry {
   std::int64_t mtime = 0;
   std::uint64_t size = 0; // in bytes
 };
+
+// This moment in the unit and epoch of DirEntry::mtime.
+std::int64_t file_time(std::chrono::system_clock::time_point time);
 
 // The files directly in `dir`, in no particular order. Leaves out
 // subdirectories, and symlinks to nothing. Another symlink gets the time and

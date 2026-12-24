@@ -60,6 +60,12 @@ Keys keys(const LoadedItems& loaded) {
   return result;
 }
 
+// An hour from now. By then, the files that a test writes are old enough for
+// the index.
+std::chrono::system_clock::time_point later() {
+  return std::chrono::system_clock::now() + std::chrono::hours(1);
+}
+
 // Gives the item in the index another title than its file has. If loading then
 // returns this title, it didn't open the file.
 void mark_index(const StoreLayout& store) {
@@ -246,8 +252,8 @@ TEST_CASE("load_metadata gives the same with and without an index") {
   write_file(store.layout.items / "B7QM2D9X.org", other);
   write_file(store.layout.items / "C0000000.org", "not an item\n");
 
-  const LoadedItems first = load_metadata(store.layout);
-  const LoadedItems second = load_metadata(store.layout);
+  const LoadedItems first = load_metadata(store.layout, later());
+  const LoadedItems second = load_metadata(store.layout, later());
   for (const LoadedItems* loaded : {&first, &second}) {
     CHECK(loaded->snapshot.items().size() == 2);
     for (const Item& item : loaded->snapshot.items()) {
@@ -270,7 +276,7 @@ TEST_CASE("load_metadata only opens a file that changed") {
   // exactly the same.
   const fs::file_time_type time = fs::last_write_time(store.file);
   fs::last_write_time(store.file, time);
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   mark_index(store.layout);
 
   std::string expected = "New";
@@ -285,42 +291,62 @@ TEST_CASE("load_metadata only opens a file that changed") {
     fs::last_write_time(store.file, time);
     expected = "Longer";
   }
-  CHECK(title(load_metadata(store.layout)) == expected);
+  CHECK(title(load_metadata(store.layout, later())) == expected);
   // The new index has it too.
   CHECK(load_index(store.layout).at(0).item.title == expected);
+}
+
+TEST_CASE("load_metadata sees a change right after it read the file") {
+  const TestStore store;
+  const auto now = std::chrono::system_clock::now();
+  write_file(store.file, todo("A48K7QZ2", "Old"));
+  // Set here too, since that can round it: see above.
+  const fs::file_time_type time = fs::last_write_time(store.file);
+  fs::last_write_time(store.file, time);
+  CHECK(title(load_metadata(store.layout, now)) == "Old");
+
+  // The same size and time, as when the system's clock hasn't moved on yet.
+  write_file(store.file, todo("A48K7QZ2", "New"));
+  fs::last_write_time(store.file, time);
+  CHECK(title(load_metadata(store.layout, now)) == "New");
+  CHECK(load_index(store.layout).empty());
+
+  // Once the file is older, it's in the index.
+  CHECK(title(load_metadata(store.layout, later())) == "New");
+  CHECK(load_index(store.layout).size() == 1);
 }
 
 TEST_CASE("load_metadata notices new and deleted files") {
   const TestStore store;
   const fs::path other = store.layout.items / "B7QM2D9X.org";
   write_file(other, todo("B7QM2D9X", "Second"));
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   // Before the other one in the index, which must stay sorted.
   write_file(store.file, todo("A48K7QZ2", "First"));
-  CHECK(load_metadata(store.layout).snapshot.items().size() == 2);
+  CHECK(load_metadata(store.layout, later()).snapshot.items().size() == 2);
   CHECK(load_index(store.layout).size() == 2);
 
   fs::remove(other);
-  CHECK(load_metadata(store.layout).snapshot.items().size() == 1);
+  CHECK(load_metadata(store.layout, later()).snapshot.items().size() == 1);
   CHECK(load_index(store.layout).size() == 1);
 }
 
 TEST_CASE("load_metadata drops a file from the index once it has findings") {
   const TestStore store;
   write_file(store.file, todo("A48K7QZ2", "Title"));
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   write_file(store.file, "not an item\n");
-  CHECK(load_metadata(store.layout).snapshot.is_unreadable(a()));
+  CHECK(load_metadata(store.layout, later()).snapshot.is_unreadable(a()));
   CHECK(load_index(store.layout).empty());
 }
 
 TEST_CASE("load_metadata still reports a file renamed to lower case") {
   const TestStore store;
   write_file(store.file, todo("A48K7QZ2", "Title"));
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   // Keeps its time and size.
   fs::rename(store.file, store.layout.items / "a48k7qz2.org");
-  const LoadedItems loaded = load_metadata(store.layout);
+  const LoadedItems loaded = load_metadata(store.layout, later());
   CHECK(loaded.snapshot.is_unreadable(a()));
   CHECK(keys(loaded) == Keys{"bad-file-name a48k7qz2.org"});
 }
@@ -330,12 +356,12 @@ TEST_CASE("load_metadata only writes the index if it changed") {
   write_file(store.file, todo("A48K7QZ2", "Title"));
   // Opened every time, but that doesn't change the index.
   write_file(store.layout.items / "B7QM2D9X.org", "not an item\n");
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   REQUIRE(fs::exists(store.layout.index));
   const fs::file_time_type old =
       fs::last_write_time(store.layout.index) - std::chrono::hours(1);
   fs::last_write_time(store.layout.index, old);
-  load_metadata(store.layout);
+  load_metadata(store.layout, later());
   CHECK(fs::last_write_time(store.layout.index) == old);
 }
 
