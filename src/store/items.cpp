@@ -8,6 +8,7 @@
 #include "core/org_lines.hpp"
 #include "platform/platform.hpp"
 #include "store/fs.hpp"
+#include "store/index.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 
@@ -51,8 +52,12 @@ Finding cant_read_file(const Id& id, const std::system_error& error) {
                  "it locked"};
 }
 
+std::string file_name(const Id& id) {
+  return std::string(id.text()) + std::string(extension);
+}
+
 std::filesystem::path item_path(const StoreLayout& store, const Id& id) {
-  return store.items / (std::string(id.text()) + std::string(extension));
+  return store.items / file_name(id);
 }
 
 // Empty if the file doesn't exist.
@@ -258,10 +263,79 @@ LoadedItems combine(std::vector<LoadedFile> files) {
           .findings = std::move(findings)};
 }
 
+const Id& entry_id(const IndexEntry& entry) { return entry.item.id; }
+
+// The entry in `index` for this file, or null if there is none or the file has
+// changed since. `index` is sorted by ID.
+IndexEntry* find_entry(std::vector<IndexEntry>& index, const DirEntry& file) {
+  const auto id = Id::parse(std::string_view(file.name).substr(0, Id::length));
+  if (!id || file.name != file_name(*id)) {
+    return nullptr;
+  }
+  const auto found = std::ranges::lower_bound(index, *id, {}, entry_id);
+  const bool same = found != index.end() && entry_id(*found) == *id &&
+                    found->mtime == file.mtime && found->size == file.size;
+  return same ? &*found : nullptr;
+}
+
+// Empties what the index doesn't keep, so that an item is the same whether it
+// comes from its file or from the index.
+void keep_metadata(Item& item) {
+  item.tags.clear();
+  item.other_properties.clear();
+  item.logbook.clear();
+  item.description.clear();
+  item.comments.clear();
+}
+
 } // namespace
 
 LoadedItems load_items(const std::filesystem::path& dir) {
   return combine(load_files(dir, list_by_name(dir)));
+}
+
+LoadedItems load_metadata(const StoreLayout& store) {
+  std::vector<IndexEntry> old_index = load_index(store);
+  std::vector<IndexEntry> index;
+  std::vector<DirEntry> to_read;
+  for (DirEntry& file : list_by_name(store.items)) {
+    if (IndexEntry* const entry = find_entry(old_index, file)) {
+      index.push_back(std::move(*entry));
+    } else {
+      to_read.push_back(std::move(file));
+    }
+  }
+  // Fewer if a file changed or was deleted.
+  bool index_changed = index.size() != old_index.size();
+
+  // An entry gets the time and size from before its file was read. If the file
+  // changes in between, they won't match next time, and it's read again.
+  std::vector<LoadedFile> files = load_files(store.items, to_read);
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    std::optional<Item>& item = files[i].item;
+    if (!item) {
+      continue;
+    }
+    keep_metadata(*item);
+    // The index has no findings, so a file that has some stays out of it and
+    // is read every time. Otherwise they'd only be reported once.
+    if (files[i].findings.empty()) {
+      index.push_back({.mtime = to_read[i].mtime,
+                       .size = to_read[i].size,
+                       .item = std::move(*item)});
+      item.reset(); // it comes back from `index` below
+      index_changed = true;
+    }
+  }
+  if (index_changed) {
+    std::ranges::sort(index, {}, entry_id);
+    save_index(store, index);
+  }
+
+  for (IndexEntry& entry : index) {
+    files.push_back({.item = std::move(entry.item)});
+  }
+  return combine(std::move(files));
 }
 
 void save_new_item(const StoreLayout& store, const Item& item,

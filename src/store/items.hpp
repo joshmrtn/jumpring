@@ -29,6 +29,15 @@ struct LoadedItems {
 // this is left out. Throws std::system_error if `dir` can't be listed.
 LoadedItems load_items(const std::filesystem::path& dir);
 
+// Like load_items(), but the items only have what the index keeps: see
+// IndexEntry. Don't pass one to save_item(), which needs the whole item.
+//
+// Much faster, since it only opens the files that changed since the last time,
+// going by their time and size, and the ones with findings. Then it updates the
+// index. A change that keeps both the time and the size is missed; so can, on
+// Windows, one made through another hard link to the file.
+LoadedItems load_metadata(const StoreLayout& store);
+
 // Both functions below check the new text before writing it: it must read back
 // as `item`, and have no problems the file didn't have before, not even
 // warnings. If it doesn't pass, they throw JrError with ExitCode::invalid and
