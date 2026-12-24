@@ -497,11 +497,11 @@ Decision Record (ADR) in
   [[*Sync: the user's job, with a documented recipe]]).
 - UTF-8 console output on Windows; =std::filesystem= wide paths; locating
   the editor.
-- Atomic writes for everything, index included: write a temp file, rename into
-  place. On Windows an ordinary rename fails while any process has the target
-  open. jr uses the POSIX-semantics rename (Windows 10 1607 or later, NTFS),
-  which succeeds while the target is open with delete sharing — as jr's own
-  readers open it — and falls back to an ordinary rename. Either way it
+- Atomic writes for everything, index included: write a temp file in =.cache/=,
+  rename into place. On Windows an ordinary rename fails while any process has
+  the target open. jr uses the POSIX-semantics rename (Windows 10 1607 or later,
+  NTFS), which succeeds while the target is open with delete sharing — as jr's
+  own readers open it — and falls back to an ordinary rename. Either way it
   retries briefly, since Microsoft Defender or the search indexer may hold the
   file without delete sharing. Concurrent creates are already safe (unique
   filenames).
