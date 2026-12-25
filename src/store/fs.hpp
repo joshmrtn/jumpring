@@ -2,9 +2,13 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <string_view>
 
 namespace jumpring {
+
+// Like read_file(), but empty if the file doesn't exist.
+std::string read_if_exists(const std::filesystem::path& path);
 
 // Creates the file, or replaces it, with exactly these bytes. Atomic: a reader
 // gets the whole old file or the whole new one, and on failure the old one is
