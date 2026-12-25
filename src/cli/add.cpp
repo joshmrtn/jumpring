@@ -150,10 +150,6 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args,
 Output add(Context& context, const Args& args) {
   const Invocation& invocation = context.invocation;
   std::optional<std::vector<std::string>> projects = project_names(args);
-  if (!projects) {
-    refuse("jr can't tell yet which project you're in; add --proj NAME, or "
-           "--global to make an item that belongs to none");
-  }
 
   // Before taking the lock: it may wait for stdin, and others shouldn't have to
   // wait for that too.
@@ -162,7 +158,7 @@ Output add(Context& context, const Args& args) {
   const StoreLayout store = open_store(invocation);
   // Before taking the lock, since it runs git.
   std::optional<CurrentRepo> repo;
-  if (!unknown_names(load_registry(store), *projects).empty()) {
+  if (!projects || !unknown_names(load_registry(store), *projects).empty()) {
     repo = current_repo(invocation);
   }
 
@@ -170,6 +166,9 @@ Output add(Context& context, const Args& args) {
   const WriteLock lock(store.lock);
   // Loaded again: another jr may just have registered this repo.
   const ParsedRegistry registry = load_registry(store);
+  if (!projects) {
+    projects = default_projects(registry, repo);
+  }
   const std::optional<Project> project = new_project(registry, *projects, repo);
   const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();

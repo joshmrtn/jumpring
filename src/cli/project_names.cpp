@@ -1,11 +1,13 @@
 #include "cli/project_names.hpp"
 
 #include "core/error.hpp"
+#include "core/file_path.hpp"
 #include "core/finding.hpp"
 #include "core/org_lines.hpp"
 #include "store/repo.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -40,24 +42,49 @@ std::string unknown_project(const ParsedRegistry& registry,
   return message;
 }
 
-// "project webapp", or "projects webapp, fork" if several have one of `roots`.
-// Empty if none has.
-std::string projects_with(const ParsedRegistry& registry,
-                          const std::vector<std::string>& roots) {
-  std::string names;
-  bool several = false;
+// The names of the projects that have one of `roots`.
+std::vector<std::string> projects_with(const ParsedRegistry& registry,
+                                       const std::vector<std::string>& roots) {
+  std::vector<std::string> names;
   for (const Project& project : registry.projects) {
-    if (std::ranges::find_first_of(project.roots, roots) ==
+    if (std::ranges::find_first_of(project.roots, roots) !=
         project.roots.end()) {
-      continue;
+      names.push_back(project.name);
     }
-    several = !names.empty();
-    names += (several ? ", " : "") + project.name;
   }
-  if (names.empty()) {
-    return "";
+  return names;
+}
+
+// "project webapp", or "projects webapp, fork" if there are several.
+std::string listed(const std::vector<std::string>& names) {
+  std::string result = names.size() > 1 ? "projects " : "project ";
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    result += (i == 0 ? "" : ", ") + names[i];
   }
-  return (several ? "projects " : "project ") + names;
+  return result;
+}
+
+// Why no new project can have this name. Empty if one can.
+std::string name_problem(const std::string& name) {
+  const std::string start = "a project can't be called \"" + name + "\": ";
+  if (name == "all") {
+    return start + "--proj all means every project";
+  }
+  if (name == "none") {
+    return start + "--proj none means no project";
+  }
+  // NAME:path in :FILES: ends the name at the first colon, and there's no way
+  // to write a quote in projects.org.
+  if (name.find_first_of(":\"") != std::string::npos) {
+    return start + "names can't have a colon or a double quote";
+  }
+  return "";
+}
+
+// Why a repo without root commits can't be recognized.
+const char* no_roots_reason(const CurrentRepo& repo) {
+  return repo.roots ? "it has no commits"
+                    : "it's a shallow clone, without its first commits";
 }
 
 } // namespace
@@ -104,7 +131,57 @@ std::optional<CurrentRepo> current_repo(const Invocation& invocation) {
   if (!repo) {
     return std::nullopt;
   }
-  return CurrentRepo{.roots = invocation.root_commits(*repo)};
+  const std::u8string folder = repo->filename().u8string();
+  return CurrentRepo{
+      .folder = std::string(trim(std::string(folder.begin(), folder.end()))),
+      .is_linked = !std::filesystem::is_directory(*repo / ".git"),
+      .roots = invocation.root_commits(*repo)};
+}
+
+std::vector<std::string>
+default_projects(const ParsedRegistry& registry,
+                 const std::optional<CurrentRepo>& repo) {
+  if (!repo) {
+    return {};
+  }
+  const std::vector<std::string> roots =
+      repo->roots.value_or(std::vector<std::string>());
+  if (roots.empty()) {
+    refuse("jr can't recognize this repo yet: " +
+           std::string(no_roots_reason(*repo)) +
+           "; use --proj with a project that's there, or --global");
+  }
+  std::vector<std::string> known = projects_with(registry, roots);
+  if (known.size() > 1) {
+    refuse("this repo is in " + listed(known) +
+           "; choose one with --proj NAME");
+  }
+  if (!known.empty()) {
+    return known;
+  }
+
+  // It's new. Only take a name that the user would expect.
+  const std::string start = "jr doesn't know this repo, and ";
+  const std::string end = "; name it with --proj NAME";
+  if (repo->is_linked) {
+    refuse(start + "won't name it after a worktree or submodule" + end);
+  }
+  if (repo->folder.empty()) {
+    refuse(start + "its folder has no name" + end);
+  }
+  if (const std::string problem = name_problem(repo->folder);
+      !problem.empty()) {
+    refuse(start + "can't name it after its folder: " + problem + end);
+  }
+  std::vector<std::string> names = {repo->folder};
+  if (unknown_names(registry, names).empty()) {
+    // Another repo, or this one with its history rewritten.
+    refuse(start + "there's a project called \"" + repo->folder +
+           "\" already, with other first commits; use --proj with a new name "
+           "to add this repo, or --proj " +
+           quote(repo->folder) + " if the item belongs there");
+  }
+  return names;
 }
 
 std::optional<Project> new_project(const ParsedRegistry& registry,
@@ -116,28 +193,30 @@ std::optional<Project> new_project(const ParsedRegistry& registry,
   }
   const std::string& name = unknown.front();
   if (std::ranges::find(unknown, "all") != unknown.end()) {
-    refuse("a project can't be called \"all\": --proj all means every project");
+    refuse(name_problem("all"));
   }
   if (!repo) {
     refuse(unknown_project(registry, name));
   }
   const std::vector<std::string> roots =
       repo->roots.value_or(std::vector<std::string>());
-  if (const std::string known = projects_with(registry, roots);
+  if (const std::vector<std::string> known = projects_with(registry, roots);
       !known.empty()) {
-    refuse(unknown_project(registry, name) + "\nThis repo is in " + known +
-           ".");
+    refuse(unknown_project(registry, name) + "\nThis repo is in " +
+           listed(known) + ".");
   }
   if (roots.empty()) {
     refuse(unknown_project(registry, name) +
            "\nThis repo can't be added as a new project yet: " +
-           (repo->roots ? "it has no commits"
-                        : "it's a shallow clone, without its first commits") +
+           no_roots_reason(*repo) +
            ". Use --global, or a project that's there.");
   }
   if (unknown.size() > 1) {
     refuse("there are no projects called \"" + name + "\" and \"" + unknown[1] +
            "\", and jr can only add this repo under one name");
+  }
+  if (const std::string problem = name_problem(name); !problem.empty()) {
+    refuse(problem);
   }
   return Project{.name = name, .roots = roots};
 }
