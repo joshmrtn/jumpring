@@ -1,3 +1,4 @@
+#include "core/date.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
@@ -245,5 +246,66 @@ TEST_CASE("add refuses a description it can't store") {
     CAPTURE(text);
     CHECK(refusal(cli, {"add", "Title", "-d", text, "--global"})
               .starts_with("error: can't save "));
+  }
+}
+
+TEST_CASE("add --sched and --due store active dates") {
+  TestCli cli;
+  const Item item = add_one(cli, {"add", "Title", "--sched", "2027-01-04",
+                                  "--due=2027-02-01", "--global"});
+  REQUIRE(item.scheduled);
+  CHECK(item.scheduled->text() == "<2027-01-04 Mon>");
+  REQUIRE(item.deadline);
+  CHECK(item.deadline->text() == "<2027-02-01 Mon>");
+}
+
+TEST_CASE("add counts a relative date from today") {
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"+0d", "<2026-12-20 Sun>"},   {"+3d", "<2026-12-23 Wed>"},
+      {"+2w", "<2027-01-03 Sun>"},   {"+1m", "<2027-01-20 Wed>"},
+      {"+1y", "<2027-12-20 Mon>"},   {"+12d", "<2027-01-01 Fri>"},
+      {"+7973y", "<9999-12-20 Mon>"}};
+  for (const auto& [text, expected] : cases) {
+    CAPTURE(text);
+    TestCli cli;
+    const Item item = add_one(cli, {"add", "Title", "--due", text, "--global"});
+    REQUIRE(item.deadline);
+    CHECK(item.deadline->text() == expected);
+    CHECK_FALSE(item.scheduled);
+  }
+}
+
+TEST_CASE("add rolls a relative date over at the end of a month, as org does") {
+  TestCli cli;
+  cli.invocation.today = jumpring::Date::parse("2027-01-31").value();
+  const Item item =
+      add_one(cli, {"add", "Title", "--sched", "+1m", "--global"});
+  REQUIRE(item.scheduled);
+  CHECK(item.scheduled->text() == "<2027-03-03 Wed>");
+}
+
+TEST_CASE("add refuses a date it can't read") {
+  TestCli cli;
+  for (const std::string text :
+       {"", "+", "+3", "+d", "3d", "-3d", "+-3d", "++3d", "+3h", "+3D", "+3dd",
+        "+3d ", "+ 3d", "2027-02-29", "2027-1-4", "tomorrow", "none",
+        "2027-01-04 +1w", "<2027-01-04>"}) {
+    CAPTURE(text);
+    CHECK(refusal(cli, {"add", "Title", "--due", text, "--global"}) ==
+          "error: --due: \"" + text +
+              "\" isn't a date; write one like 2027-01-04, or count from "
+              "today: +3d, +2w, +1m, +1y\n");
+  }
+  CHECK(refusal(cli, {"add", "Title", "--sched", "soon", "--global"})
+            .starts_with("error: --sched: \"soon\" isn't a date;"));
+}
+
+TEST_CASE("add refuses a relative date after the year 9999") {
+  TestCli cli;
+  for (const std::string text : {"+7974y", "+3000000d", "+4294967295w",
+                                 "+4294967295y", "+99999999999999999999d"}) {
+    CAPTURE(text);
+    CHECK(refusal(cli, {"add", "Title", "--due", text, "--global"}) ==
+          "error: --due: " + text + " is after the year 9999\n");
   }
 }

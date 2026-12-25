@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/date_value.hpp"
 #include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
@@ -28,6 +29,8 @@ constexpr std::array add_flags = {
     FlagSpec{.name = "-s", .kind = FlagKind::value},
     FlagSpec{.name = "-d", .kind = FlagKind::value},
     FlagSpec{.name = "-p", .kind = FlagKind::value},
+    FlagSpec{.name = "--sched", .kind = FlagKind::value},
+    FlagSpec{.name = "--due", .kind = FlagKind::value},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
 };
@@ -81,6 +84,16 @@ std::optional<int> priority(const Args& args) {
   return text->front() - '0';
 }
 
+// The date that `flag` gives, as an org timestamp.
+std::optional<Timestamp> date(const Invocation& invocation, const Args& args,
+                              const std::string& flag) {
+  const std::optional<std::string> text = args.value(flag);
+  if (!text) {
+    return std::nullopt;
+  }
+  return Timestamp{.date = date_value(*text, invocation.today, flag)};
+}
+
 // Who runs jr, if JR_AUTHOR says so.
 std::optional<std::string> author(const Invocation& invocation) {
   const auto name = invocation.env.find("JR_AUTHOR");
@@ -99,6 +112,8 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args,
       .status = note ? Status::none : Status::todo,
       .kind = note ? Kind::note : Kind::todo,
       .priority = priority(args),
+      .scheduled = date(invocation, args, "--sched"),
+      .deadline = date(invocation, args, "--due"),
       .created = Timestamp{.date = invocation.today,
                            .time = invocation.time,
                            .active = false},
