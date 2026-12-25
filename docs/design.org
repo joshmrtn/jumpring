@@ -337,7 +337,7 @@ Decision Record (ADR) in
 - *Scope:* the hook and the shipped git-hook script check only files inside
   a git repo (tracked or not, since untracked files can be committed later),
   never anything under =JR_DIR=, and never a repo whose project is marked
-  private (=:PRIVATE: yes= on its entry in =projects.org=, e.g. a personal
+  private (=:PRIVATE:= on its line in =projects.org=, e.g. a personal
   notes repo that links to items on purpose). =check --leaks= itself checks
   whatever text it's given.
 - *Reminder for agents:* bare =jr= ends with one line restating the rule. It is
@@ -430,6 +430,24 @@ Decision Record (ADR) in
   stdout stays clean for agents.
 - An item's =:PROJECT:= holds zero or more names: zero = global (outside any
   repo, or e.g. OS configuration), several = spans repos.
+- =projects.org= has one line per project, as an org list:
+  #+begin_example
+  ,#+JR_FORMAT: 1
+  - webapp :: HASH HASH
+  - notes :: :PRIVATE: HASH
+  - "My Docs" :: ~/projects/My Docs
+  #+end_example
+  - After the =::= come flags, then root commit hashes in full, then a path. The
+    path is last because it may contain spaces: it goes on to the end of the
+    line. If someone adds a flag or hash after it, it ends there.
+    Names are quoted as in =:PROJECT:=.
+  - One line each, not a heading with a drawer, because a union merge of two
+    new entries can lose an =:END:=.
+  - Several lines with the same name are one project with all of their values,
+    and it's private if any of them says so. A union merge leaves two lines if
+    both machines changed the project.
+  - Lines that start with =#= are comments. Any other line or value that can't
+    be read is a warning, and stays in the file as it is.
 - The registry (names ↔ fingerprints) is portable and synced; the path cache is
   per-machine and lives in =.cache/=. The exception is a repo registered by
   path before its first commit: that path only means something on the
