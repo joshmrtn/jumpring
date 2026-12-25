@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,18 @@ public:
     git({"replace", commit, by});
   }
 
+  // Cuts the history off at `commit`, as `git clone --depth` does.
+  void make_shallow(const std::string& commit) {
+    jumpring::write_file(dir_ / ".git" / "shallow", commit + "\n");
+  }
+
+  // Checks HEAD out in another directory as well.
+  void add_worktree(const std::filesystem::path& dir) {
+    const std::u8string text = dir.generic_u8string();
+    git({"worktree", "add", "--quiet", "--detach",
+         std::string(text.begin(), text.end())});
+  }
+
 private:
   [[nodiscard]] std::string git_dir() const {
     const std::u8string text = (dir_ / ".git").generic_u8string();
@@ -56,7 +69,13 @@ private:
   std::string git(std::vector<std::string> args) {
     args.insert(args.begin(), {"--git-dir=" + git_dir(), "-c", "user.name=Test",
                                "-c", "user.email=test@example.com"});
-    jumpring::ProcessResult result = jumpring::run_process("git", args);
+    // When a git hook runs the tests, GIT_INDEX_FILE is that of the hook's own
+    // repo, and `worktree add` would overwrite it.
+    jumpring::Environment env = jumpring::utf8_env();
+    std::erase_if(env, [](const auto& variable) {
+      return variable.first.starts_with("GIT_");
+    });
+    jumpring::ProcessResult result = jumpring::run_process("git", args, env);
     CAPTURE(result.output);
     REQUIRE(result.exit_code == 0);
     if (result.output.ends_with('\n')) {
@@ -92,7 +111,29 @@ TEST_CASE("root_commits finds every root of a merged history") {
 TEST_CASE("root_commits is empty for a repo without commits") {
   const TempDir dir;
   Repo repo(dir.path());
-  CHECK(root_commits(dir.path()).empty());
+  CHECK(root_commits(dir.path()) == std::vector<std::string>());
+}
+
+TEST_CASE("root_commits is null for a shallow clone") {
+  const TempDir dir;
+  Repo repo(dir.path());
+  const std::string second = repo.commit("second", {repo.commit("first")});
+  repo.set_head(second);
+  repo.make_shallow(second);
+  CHECK_FALSE(root_commits(dir.path()).has_value());
+}
+
+TEST_CASE("root_commits in a worktree is that of its repo") {
+  const TempDir dir;
+  Repo repo(dir.path() / "repo");
+  const std::string first = repo.commit("first");
+  const std::string second = repo.commit("second", {first});
+  repo.set_head(second);
+  repo.add_worktree(dir.path() / "tree");
+  CHECK(root_commits(dir.path() / "tree") == std::vector{first});
+
+  repo.make_shallow(second);
+  CHECK_FALSE(root_commits(dir.path() / "tree").has_value());
 }
 
 #ifdef _WIN32
