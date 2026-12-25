@@ -450,6 +450,10 @@ Decision Record (ADR) in
   never the description.
 - =show= prints the org file itself, with computed fields on top (blocked by /
   blocks / mentioned in — each neighbor one line: ID, status, summary or title).
+  Those lines start with =# =, so the output is still valid org. Blocked by and
+  blocks only list unfinished items, and those that are missing or unreadable.
+  A damaged file is printed too, with warnings on stderr: seeing it is the first
+  step to repairing it.
 - =about= prints plain lines, one per item (handle, kind, summary or title),
   not TOON: its output is injected into an agent's context, and usually
   there's nothing to print. Bare =jr= prints a line of counts, then the top

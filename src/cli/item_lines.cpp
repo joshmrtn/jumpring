@@ -1,0 +1,67 @@
+#include "cli/item_lines.hpp"
+
+#include "core/error.hpp"
+#include "core/id.hpp"
+#include "core/item.hpp"
+#include "core/prefix_table.hpp"
+#include "core/snapshot.hpp"
+
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace jumpring {
+
+namespace {
+
+std::string_view status_word(Status status) {
+  switch (status) {
+  case Status::none:
+    return "note";
+  case Status::todo:
+    return "TODO";
+  case Status::done:
+    return "DONE";
+  case Status::dropped:
+    return "DROPPED";
+  }
+  return "";
+}
+
+} // namespace
+
+Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
+           std::string_view text) {
+  const std::string quoted = '"' + std::string(text) + '"';
+  if (text.starts_with('#')) {
+    text.remove_prefix(1);
+  }
+  const std::span<const Id> matches = ids.resolve(text);
+  if (matches.empty()) {
+    throw JrError("no item has an ID that starts with " + quoted,
+                  ExitCode::not_found);
+  }
+  if (matches.size() > 1) {
+    std::string message = quoted + " can be any of these:";
+    for (const Id& id : matches) {
+      message += "\n  " + item_line(snapshot, ids, id);
+    }
+    throw JrError(message, ExitCode::ambiguous_id);
+  }
+  return matches.front();
+}
+
+std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,
+                      const Id& id) {
+  if (const Item* const item = snapshot.find(id)) {
+    return ids.handle(id) + ' ' + std::string(status_word(item->status)) + ' ' +
+           item->summary.value_or(item->title);
+  }
+  if (snapshot.is_unreadable(id)) {
+    return ids.handle(id) + " unreadable";
+  }
+  // In full: a handle is only good for looking up what's in the store.
+  return std::string(id.text()) + " missing";
+}
+
+} // namespace jumpring

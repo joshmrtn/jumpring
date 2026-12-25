@@ -347,6 +347,10 @@ LoadedItems load_metadata(const StoreLayout& store,
   return combine(std::move(files));
 }
 
+std::string read_item_text(const StoreLayout& store, const Id& id) {
+  return read_file(item_path(store, id));
+}
+
 void save_new_item(const StoreLayout& store, const Item& item,
                    const WriteLock& /*lock*/) {
   const std::filesystem::path path = item_path(store, item.id);
