@@ -16,7 +16,7 @@ namespace jumpring {
 namespace {
 
 std::string utf8(const std::filesystem::path& path) {
-  const std::u8string text = path.generic_u8string();
+  const std::u8string text = path.u8string();
   return {text.begin(), text.end()};
 }
 

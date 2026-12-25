@@ -95,6 +95,20 @@ TEST_CASE("root_commits is empty for a repo without commits") {
   CHECK(root_commits(dir.path()).empty());
 }
 
+#ifdef _WIN32
+// Network paths (\\server\share) start the same way, but a test can't count
+// on having one.
+TEST_CASE("root_commits can read a path that starts with two backslashes") {
+  const TempDir dir;
+  Repo repo(dir.path());
+  const std::string first = repo.commit("first");
+  repo.set_head(first);
+  std::filesystem::path path = dir.path();
+  path = LR"(\\?\)" + path.make_preferred().native();
+  CHECK(root_commits(path) == std::vector{first});
+}
+#endif
+
 TEST_CASE("root_commits on a branch without commits uses the other ones") {
   const TempDir dir;
   Repo repo(dir.path());
