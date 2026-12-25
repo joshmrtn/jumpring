@@ -80,9 +80,11 @@ std::optional<std::vector<KnownRepo>> parse_path_cache(std::string_view text) {
     const std::size_t end = std::min(text.find('\0'), text.size());
     const std::string_view line = text.substr(0, end);
     const std::size_t tab = line.find('\t');
-    if (!text.substr(end).starts_with(line_end) || tab == line.npos) {
+    text.remove_prefix(end);
+    if (!text.starts_with(line_end) || tab == line.npos) {
       return std::nullopt;
     }
+    text.remove_prefix(line_end.size());
     std::optional<std::vector<std::string>> roots =
         parse_roots(line.substr(0, tab));
     std::optional<std::filesystem::path> path =
@@ -91,7 +93,6 @@ std::optional<std::vector<KnownRepo>> parse_path_cache(std::string_view text) {
       return std::nullopt;
     }
     repos.push_back({.path = std::move(*path), .roots = std::move(*roots)});
-    text.remove_prefix(end + line_end.size());
   }
   return repos;
 }
