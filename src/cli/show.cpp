@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
@@ -66,7 +67,7 @@ std::string warnings(const std::vector<Finding>& findings, const Id& id) {
   std::string lines;
   for (const Finding& finding : findings) {
     if (finding.item == id) {
-      lines += "warning: " + finding.message + " (" + finding.fix + ")\n";
+      lines += warning_line(finding);
     }
   }
   return lines;

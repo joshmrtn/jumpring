@@ -9,6 +9,8 @@
 #include "store/layout.hpp"
 #include "test_cli.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -49,6 +51,33 @@ std::string refusal(TestCli& cli, std::vector<std::string> args) {
   CHECK(output.exit_code == ExitCode::invalid);
   const std::filesystem::path items = StoreLayout(cli.store()).items;
   CHECK((!std::filesystem::exists(items) || std::filesystem::is_empty(items)));
+  return output.err;
+}
+
+// Adds an item to a store that has others, and returns it. `err` is what the
+// command must print on stderr.
+Item add_to(TestCli& cli, std::vector<std::string> args,
+            const std::string& err = "") {
+  const std::vector<Item> before = items_in(cli.store());
+  const Output output = cli.run(std::move(args));
+  CHECK(output.err == err);
+  CHECK(output.exit_code == ExitCode::success);
+  for (const Item& item : items_in(cli.store())) {
+    if (std::ranges::find(before, item.id, &Item::id) == before.end()) {
+      return item;
+    }
+  }
+  throw std::runtime_error("nothing was added");
+}
+
+// The message of an `add --needs` that must fail without adding anything.
+std::string needs_failure(TestCli& cli, std::vector<std::string> args,
+                          ExitCode code) {
+  const std::size_t before = items_in(cli.store()).size();
+  const Output output = cli.run(std::move(args));
+  CHECK(output.out.empty());
+  CHECK(output.exit_code == code);
+  CHECK(items_in(cli.store()).size() == before);
   return output.err;
 }
 
@@ -308,4 +337,78 @@ TEST_CASE("add refuses a relative date after the year 9999") {
     CHECK(refusal(cli, {"add", "Title", "--due", text, "--global"}) ==
           "error: --due: " + text + " is after the year 9999\n");
   }
+}
+
+TEST_CASE("add --needs stores full IDs, each one once, in the order given") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO One");
+  put(cli, "B7QM2D9X", "DONE Two");
+  const Item item =
+      add_to(cli, {"add", "Title", "--needs", "b7q", "--needs=#A48", "--needs",
+                   "B7QM2D9X", "--global"});
+  CHECK(item.needs == std::vector{Id::parse("B7QM2D9X").value(),
+                                  Id::parse("A48K7QZ2").value()});
+}
+
+TEST_CASE("add --needs refuses an ID that doesn't stand for one item") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO One");
+  put(cli, "A48MZZZZ", "TODO Two");
+  CHECK(needs_failure(cli, {"add", "Title", "--needs", "XYZ", "--global"},
+                      ExitCode::not_found) ==
+        "error: no item has an ID that starts with \"XYZ\"\n");
+  CHECK(needs_failure(cli, {"add", "Title", "--needs", "A48", "--global"},
+                      ExitCode::ambiguous_id) ==
+        "error: \"A48\" can be any of these:\n"
+        "  A48K TODO One\n"
+        "  A48M TODO Two\n");
+}
+
+TEST_CASE("add --needs refuses what is never done") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "A finding", ":KIND:     note\n");
+  put(cli, "B7QM2D9X",
+      "TODO Water the plants\nSCHEDULED: <2026-12-21 Mon +1w>");
+  // No fix: the dependency it would remove isn't stored.
+  CHECK(needs_failure(
+            cli,
+            {"add", "Title", "--needs", "A48", "--needs", "B7Q", "--global"},
+            ExitCode::invalid) ==
+        "error: can't save this:\n"
+        "  needs A48K7QZ2, a note, which is never done\n"
+        "  needs B7QM2D9X, which repeats, so it's never done\n");
+}
+
+TEST_CASE("add refuses a note that needs something") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO One");
+  CHECK(needs_failure(cli,
+                      {"add", "Title", "--note", "--needs", "A48", "--global"},
+                      ExitCode::invalid) ==
+        "error: can't save this:\n"
+        "  needs A48K7QZ2, but a note can't need anything\n");
+}
+
+TEST_CASE("add --needs warns about a dropped item, but adds the new one") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "DROPPED One");
+  const Output output = cli.run({"add", "Title", "--needs", "A48", "--global"});
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(output.out.size() == 4); // the handle and a newline
+  const std::vector<Item> items = items_in(cli.store());
+  REQUIRE(items.size() == 2);
+  const Item& item = items[items[0].title == "Title" ? 0 : 1];
+  CHECK(output.err ==
+        "warning: needs A48K7QZ2, which is dropped (run: jr dep " +
+            std::string(item.id.text()) + " rm A48K7QZ2)\n");
+}
+
+TEST_CASE("add neither refuses nor repeats problems that were there before") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO In a cycle", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "B7QM2D9X", "TODO In it too", ":NEEDS:    A48K7QZ2\n");
+  put(cli, "C2MZZZZZ", "TODO Needs a dropped one", ":NEEDS:    D5NZZZZZ\n");
+  put(cli, "D5NZZZZZ", "DROPPED One");
+  CHECK(add_to(cli, {"add", "Title", "--needs", "A48", "--global"}).needs ==
+        std::vector{Id::parse("A48K7QZ2").value()});
 }

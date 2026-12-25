@@ -362,9 +362,10 @@ the command takes the =WriteLock= just long enough to create it.
   hand edit), validating the whole snapshot would refuse /every/ write —
   including the one that fixes it.
 - So a write is refused only when it introduces errors that weren't there
-  before. New warnings and existing problems are reported on stderr and block
-  nothing: =jr done= on a blocked item adds a warning, and must succeed. A
-  change that only removes findings is always allowed.
+  before. New warnings are reported on stderr and block nothing: =jr done= on a
+  blocked item adds a warning, and must succeed. Problems that were there
+  before are left to =jr check=. A change that only removes findings is always
+  allowed.
 - "Weren't there before" compares finding *keys*, never messages: a group of
   cycles that gets smaller, or a count in a message changing, must not look like
   a new problem.
