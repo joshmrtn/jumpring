@@ -5,17 +5,20 @@
 #include "cli/item_lines.hpp"
 #include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
+#include "cli/project_names.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/org_lines.hpp"
 #include "core/prefix_table.hpp"
+#include "core/registry.hpp"
 #include "core/snapshot.hpp"
 #include "core/timestamp.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
+#include "store/registry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +40,7 @@ constexpr std::array add_flags = {
     FlagSpec{.name = "--sched", .kind = FlagKind::value},
     FlagSpec{.name = "--due", .kind = FlagKind::value},
     FlagSpec{.name = "--needs", .kind = FlagKind::list},
+    FlagSpec{.name = "--proj", .kind = FlagKind::list},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
 };
@@ -144,9 +148,10 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args,
 
 Output add(Context& context, const Args& args) {
   const Invocation& invocation = context.invocation;
-  if (!args.has("--global")) {
-    refuse("jr can't tell projects apart yet; add --global to make an item "
-           "that belongs to none");
+  std::optional<std::vector<std::string>> projects = project_names(args);
+  if (!projects) {
+    refuse("jr can't tell yet which project you're in; add --proj NAME, or "
+           "--global to make an item that belongs to none");
   }
 
   // Before taking the lock: it may wait for stdin, and others shouldn't have to
@@ -156,6 +161,12 @@ Output add(Context& context, const Args& args) {
   const StoreLayout store = open_store(invocation);
   // Taken before loading, so that no other jr can add the same ID in between.
   const WriteLock lock(store.lock);
+  if (!projects->empty()) {
+    const ParsedRegistry registry = load_registry(store);
+    for (const std::string& name : *projects) {
+      check_known(registry, name);
+    }
+  }
   const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();
 
@@ -163,6 +174,7 @@ Output add(Context& context, const Args& args) {
   const Id id = Id::generate(rng, ids.ids());
   Item item = new_item(id, invocation, args, std::move(text));
   item.needs = needs(snapshot, ids, args);
+  item.projects = std::move(*projects);
 
   std::string warnings = check_change(snapshot, snapshot.with(item));
   save_new_item(store, item, lock);
