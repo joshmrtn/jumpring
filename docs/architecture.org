@@ -262,6 +262,9 @@ Free functions:
 - =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
   found" or "ambiguous" error), and an item into one line of output. Shared by
   the commands that take an ID.
+- =project_names= and =check_known= — read =--proj= and =--global=, and refuse a
+  name that isn't in =projects.org=. Shared by the commands that set an item's
+  projects.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
@@ -578,8 +581,8 @@ Test-first; each step ends in something that can be tried by hand.
    whether the index format needs to change before the CLI builds on it.
 3. CLI: =add=, =show=, =ls=, =ready=, =edit= (flags), =done=/=drop=/=reopen=,
    =dep=, =check=, =help=, bare =jr=. Every item is global until step 5 (no
-   repo detection yet), so =add= needs =--global= until then: an item is never
-   filed as global by mistake.
+   repo detection yet) unless =--proj= says otherwise, so =add= needs =--proj= or
+   =--global= until then: an item is never filed as global by mistake.
 4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
    =check --leaks=, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,

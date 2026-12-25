@@ -54,6 +54,12 @@ std::string refusal(TestCli& cli, std::vector<std::string> args) {
   return output.err;
 }
 
+// Writes projects.org by hand.
+void put_projects(const TestCli& cli, const std::string& text) {
+  std::filesystem::create_directories(cli.store());
+  jumpring::write_file(StoreLayout(cli.store()).projects, text);
+}
+
 // Adds an item to a store that has others, and returns it. `err` is what the
 // command must print on stderr.
 Item add_to(TestCli& cli, std::vector<std::string> args,
@@ -174,11 +180,68 @@ TEST_CASE("add refuses arguments it can't use") {
   }
 }
 
-TEST_CASE("add needs --global as long as there are no projects") {
+TEST_CASE("add needs --proj or --global, since it can't find the repo yet") {
   TestCli cli;
   CHECK(refusal(cli, {"add", "Title"}) ==
-        "error: jr can't tell projects apart yet; add --global to make an item "
-        "that belongs to none\n");
+        "error: jr can't tell yet which project you're in; add --proj NAME, or "
+        "--global to make an item that belongs to none\n");
+}
+
+TEST_CASE("add --proj stores the projects, each one once, in the order given") {
+  TestCli cli;
+  put_projects(cli, "- webapp ::\n- infra ::\n- \"My Docs\" ::\n");
+  const Item item = add_one(cli, {"add", "Title", "--proj", "My Docs",
+                                  "--proj=webapp", "--proj", " My Docs "});
+  CHECK(item.projects == std::vector<std::string>{"My Docs", "webapp"});
+}
+
+TEST_CASE("add --proj none is the same as --global") {
+  TestCli cli;
+  CHECK(add_one(cli, {"add", "Title", "--proj", "none", "--global"})
+            .projects.empty());
+}
+
+TEST_CASE("add refuses a project together with none") {
+  TestCli cli;
+  put_projects(cli, "- webapp ::\n");
+  const std::string message =
+      "error: --global and --proj none mean no project, so they can't be used "
+      "with --proj webapp\n";
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webapp", "--global"}) ==
+        message);
+  CHECK(refusal(cli, {"add", "Title", "--proj=none", "--proj=webapp"}) ==
+        message);
+}
+
+TEST_CASE("add --proj refuses a name it doesn't know, and lists the others") {
+  TestCli cli;
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webapp"}) ==
+        "error: there's no project called \"webapp\"; projects.org has none "
+        "yet\n");
+  CHECK(refusal(cli, {"add", "Title", "--proj", " "}) ==
+        "error: the project name is empty\n");
+
+  put_projects(cli, "- webapp ::\n- infra ::\n");
+  // One known name doesn't make up for another.
+  CHECK(refusal(cli, {"add", "Title", "--proj", "infra", "--proj", "Webapp"}) ==
+        "error: there's no project called \"Webapp\"; projects.org has these:\n"
+        "  infra\n"
+        "  webapp\n");
+}
+
+TEST_CASE("add --proj says so if projects.org has lines it can't read") {
+  TestCli cli;
+  // The project can be on one of them.
+  put_projects(cli, "- infra ::\nwebapp\n");
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webapp"}) ==
+        "error: there's no project called \"webapp\"; projects.org has these:\n"
+        "  infra\n"
+        "projects.org, line 2: can't read webapp (write it like \"- NAME :: "
+        "HASH\", with quotes around a name that has spaces, or start it with # "
+        "if it's a comment)\n");
+  // It's no obstacle for a project that can be read.
+  CHECK(add_one(cli, {"add", "Title", "--proj", "infra"}).projects ==
+        std::vector<std::string>{"infra"});
 }
 
 TEST_CASE("add refuses a title that org would read as something else") {
