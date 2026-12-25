@@ -1,6 +1,8 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
 #include "cli/date_value.hpp"
+#include "cli/findings.hpp"
+#include "cli/item_lines.hpp"
 #include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
@@ -9,17 +11,20 @@
 #include "core/item.hpp"
 #include "core/org_lines.hpp"
 #include "core/prefix_table.hpp"
+#include "core/snapshot.hpp"
 #include "core/timestamp.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace jumpring {
 
@@ -31,6 +36,7 @@ constexpr std::array add_flags = {
     FlagSpec{.name = "-p", .kind = FlagKind::value},
     FlagSpec{.name = "--sched", .kind = FlagKind::value},
     FlagSpec{.name = "--due", .kind = FlagKind::value},
+    FlagSpec{.name = "--needs", .kind = FlagKind::list},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
 };
@@ -94,6 +100,19 @@ std::optional<Timestamp> date(const Invocation& invocation, const Args& args,
   return Timestamp{.date = date_value(*text, invocation.today, flag)};
 }
 
+// The items that --needs names, each one once.
+std::vector<Id> needs(const Snapshot& snapshot, const PrefixTable& ids,
+                      const Args& args) {
+  std::vector<Id> result;
+  for (const std::string& text : args.values("--needs")) {
+    const Id id = find_id(snapshot, ids, text);
+    if (std::ranges::find(result, id) == result.end()) {
+      result.push_back(id);
+    }
+  }
+  return result;
+}
+
 // Who runs jr, if JR_AUTHOR says so.
 std::optional<std::string> author(const Invocation& invocation) {
   const auto name = invocation.env.find("JR_AUTHOR");
@@ -137,13 +156,17 @@ Output add(Context& context, const Args& args) {
   const StoreLayout store = open_store(invocation);
   // Taken before loading, so that no other jr can add the same ID in between.
   const WriteLock lock(store.lock);
-  const PrefixTable ids =
-      load_metadata(store, invocation.now).snapshot.prefix_table();
+  const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
+  const PrefixTable ids = snapshot.prefix_table();
 
   std::mt19937_64 rng(invocation.seed);
   const Id id = Id::generate(rng, ids.ids());
-  save_new_item(store, new_item(id, invocation, args, std::move(text)), lock);
-  return {.out = ids.handle(id) + "\n"};
+  Item item = new_item(id, invocation, args, std::move(text));
+  item.needs = needs(snapshot, ids, args);
+
+  std::string warnings = check_change(snapshot, snapshot.with(item));
+  save_new_item(store, item, lock);
+  return {.out = ids.handle(id) + "\n", .err = std::move(warnings)};
 }
 
 } // namespace

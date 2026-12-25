@@ -2,6 +2,8 @@
 
 #include "../temp_dir.hpp"
 #include "cli/run.hpp"
+#include "platform/platform.hpp"
+#include "store/layout.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -41,3 +43,17 @@ public:
       .seed = 1,
   };
 };
+
+// Writes an item file by hand, and returns its text. `heading` is all that
+// follows the star, and `properties` are whole lines.
+inline std::string put(const TestCli& cli, const std::string& id,
+                       const std::string& heading,
+                       const std::string& properties = "") {
+  const std::filesystem::path items = jumpring::StoreLayout(cli.store()).items;
+  std::filesystem::create_directories(items);
+  std::string text = "#+TODO: TODO | DONE DROPPED\n* " + heading +
+                     "\n:PROPERTIES:\n:JR_ID:    " + id + "\n" + properties +
+                     ":END:\n";
+  jumpring::write_file(items / (id + ".org"), text);
+  return text;
+}

@@ -26,6 +26,10 @@ public:
   // Whether `id` has a file, but one that can't be read as an item.
   [[nodiscard]] bool is_unreadable(const Id& id) const;
 
+  // A copy with `item` added, or put in place of the item or unreadable file
+  // that has its ID: what the store would be after saving it.
+  [[nodiscard]] Snapshot with(Item item) const;
+
   // Every ID in use, those of unreadable files included. Makes a new table on
   // every call: keep it if you need it more than once.
   [[nodiscard]] PrefixTable prefix_table() const;
