@@ -2,6 +2,9 @@
 
 #include "doctest/doctest.h"
 
+#include <algorithm>
+#include <array>
+
 using jumpring::Id;
 using jumpring::Snapshot;
 
@@ -27,4 +30,7 @@ TEST_CASE("Snapshot finds items and unreadable files by ID, in any order") {
   CHECK(snapshot.is_unreadable(b));
   CHECK(snapshot.is_unreadable(d));
   CHECK_FALSE(snapshot.is_unreadable(a));
+
+  CHECK(std::ranges::equal(snapshot.prefix_table().ids(),
+                           std::array{a, b, c, d}));
 }

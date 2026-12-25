@@ -234,6 +234,11 @@ std::map<std::string, std::string, std::less<>> utf8_env() {
   return env;
 }
 
+std::filesystem::path home_dir() {
+  const wchar_t* const home = _wgetenv(L"USERPROFILE");
+  return home == nullptr ? L"" : home;
+}
+
 void init_console() {
   // By default, Windows turns LF into CRLF on the way out, and back on the way
   // in.

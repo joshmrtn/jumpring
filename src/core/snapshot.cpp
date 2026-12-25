@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace jumpring {
 
@@ -18,6 +19,15 @@ const Item* Snapshot::find(const Id& id) const {
 
 bool Snapshot::is_unreadable(const Id& id) const {
   return std::ranges::binary_search(unreadable_, id);
+}
+
+PrefixTable Snapshot::prefix_table() const {
+  std::vector<Id> ids = unreadable_;
+  ids.reserve(ids.size() + items_.size());
+  for (const Item& item : items_) {
+    ids.push_back(item.id);
+  }
+  return PrefixTable(std::move(ids));
 }
 
 } // namespace jumpring

@@ -855,6 +855,10 @@ survey, each confirmed when its translator is built:
   session switch) can only run a command, and all SessionEnd hooks share a
   1.5 s budget that a plugin's own timeouts can't raise. So it only commits
   =~/.jr= locally; the pull and push happen at the next SessionStart.
+- *Author:* the agent's shell gets =JR_AUTHOR=claude=, overriding the user's own
+  value, so an agent's items and comments never carry the user's name. By hand,
+  that's =env= in Claude Code's =settings.json=; whether the plugin can set it
+  too is checked when it's built.
 - *git pre-commit / commit-msg → =jumpring check --leaks=* on added lines and
   the message, as the backstop for human-written text. Opt-in per repo.
 

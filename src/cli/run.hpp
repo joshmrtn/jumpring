@@ -24,6 +24,7 @@ struct Invocation {
   std::vector<std::string> args; // without the program's name
   std::map<std::string, std::string, std::less<>> env;
   std::filesystem::path cwd;
+  std::filesystem::path home; // empty if the system doesn't say
   // Reads all of stdin. A function, since reading when nobody asked for it
   // would wait forever at a terminal.
   std::function<std::string()> read_stdin;

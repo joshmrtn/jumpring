@@ -27,6 +27,10 @@ std::vector<std::string> utf8_args(int argc, const char* const* argv);
 // The environment variables, in UTF-8.
 std::map<std::string, std::string, std::less<>> utf8_env();
 
+// The user's own directory, or an empty path if the system doesn't say. Windows
+// uses USERPROFILE and ignores HOME, which only some shells set.
+std::filesystem::path home_dir();
+
 // Makes stdin, stdout and stderr pass bytes through unchanged, and the console
 // show UTF-8. Call it before using any of them. Only does something on Windows.
 //

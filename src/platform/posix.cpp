@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -81,6 +82,11 @@ std::map<std::string, std::string, std::less<>> utf8_env() {
     }
   }
   return env;
+}
+
+std::filesystem::path home_dir() {
+  const char* const home = std::getenv("HOME");
+  return home == nullptr ? "" : home;
 }
 
 void init_console() {}

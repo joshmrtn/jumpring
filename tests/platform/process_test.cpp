@@ -40,6 +40,10 @@ TEST_CASE("utf8_env has the variables in UTF-8") {
   CHECK_FALSE(env.contains(""));
 }
 
+TEST_CASE("home_dir is an existing directory") {
+  CHECK(std::filesystem::is_directory(jumpring::home_dir()));
+}
+
 TEST_CASE("is_terminal says no to a file and the null device") {
   const TempDir dir;
 #ifdef _WIN32

@@ -2,6 +2,7 @@
 
 #include "core/id.hpp"
 #include "core/item.hpp"
+#include "core/prefix_table.hpp"
 
 #include <span>
 #include <vector>
@@ -24,6 +25,10 @@ public:
 
   // Whether `id` has a file, but one that can't be read as an item.
   [[nodiscard]] bool is_unreadable(const Id& id) const;
+
+  // Every ID in use, those of unreadable files included. Makes a new table on
+  // every call: keep it if you need it more than once.
+  [[nodiscard]] PrefixTable prefix_table() const;
 
 private:
   std::vector<Item> items_;
