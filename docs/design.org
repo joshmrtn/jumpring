@@ -604,19 +604,17 @@ A comment.
 - A note has no keyword on the heading and carries =:KIND: note= (see
   [[*Notes: an item with no status]]); a TODO carries no =:KIND:=.
 - When done: =DONE=, and =CLOSED: [timestamp]= joins the planning line.
-- Markdown written by agents is the main hazard. The domain is small and jr
-  controls what it writes; the cases to handle when the writer is built:
-  - column-0 stars followed by a space (=^\*+ =) would be headings — escaped
-    with a leading space, as above (a single star then reads as a list item,
-    several as plain text);
-  - a =# Heading= line is an org comment (hidden on export, dimmed in Emacs),
-    indented or not;
-  - lines starting =#+= (keywords and blocks), also when indented;
-  - a =:NAME:= line with a later =:END:= (a drawer);
-  - lines starting =|= (an org table) or =:= followed by a space or nothing
-    (fixed-width text), also when indented;
-  - a line of five or more dashes (a horizontal rule);
-  - =[fn:N]= at column 0 (a footnote definition).
+- Agents tend to write Markdown. In text from the command line, jr changes only
+  what would damage the item: column-0 stars followed by a space (=^\*+ =) would
+  be headings, so they get a leading space, as above (a single star then reads
+  as a list item, several as plain text).
+- Everything else is stored as it is, even where org reads it differently: a
+  =# Heading= line is an org comment (hidden on export, dimmed in Emacs). No
+  text is lost, and =jr show= prints it unchanged. Escaping it would put
+  characters in the text that break pasted code, and tables, =#+begin_src=
+  blocks and drawers may well be org written on purpose.
+- A description that starts like a log entry or a =:LOGBOOK:= drawer is refused:
+  org would read it as the item's log.
 
 * Validation rules
 
@@ -935,8 +933,6 @@ survey, each confirmed when its translator is built:
 
 * Open questions
 
-- How each Markdown hazard is written (see [[*Item file format]]) — decide when
-  the writer is built.
 - The Stop handoff's exact trigger (see [[*v1 recipes]]): when a turn has
   done enough work to deserve a handoff, without nagging every turn. The
   alternative is no Stop hook and a user-run =/handoff= command. Decide when
