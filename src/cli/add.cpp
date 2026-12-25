@@ -8,6 +8,7 @@
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
+#include "core/finding.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/org_lines.hpp"
@@ -159,14 +160,17 @@ Output add(Context& context, const Args& args) {
   std::string text = description(invocation, args);
 
   const StoreLayout store = open_store(invocation);
+  // Before taking the lock, since it runs git.
+  std::optional<CurrentRepo> repo;
+  if (!unknown_names(load_registry(store), *projects).empty()) {
+    repo = current_repo(invocation);
+  }
+
   // Taken before loading, so that no other jr can add the same ID in between.
   const WriteLock lock(store.lock);
-  if (!projects->empty()) {
-    const ParsedRegistry registry = load_registry(store);
-    for (const std::string& name : *projects) {
-      check_known(registry, name);
-    }
-  }
+  // Loaded again: another jr may just have registered this repo.
+  const ParsedRegistry registry = load_registry(store);
+  const std::optional<Project> project = new_project(registry, *projects, repo);
   const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();
 
@@ -176,9 +180,20 @@ Output add(Context& context, const Args& args) {
   item.needs = needs(snapshot, ids, args);
   item.projects = std::move(*projects);
 
-  std::string warnings = check_change(snapshot, snapshot.with(item));
+  const std::string warnings = check_change(snapshot, snapshot.with(item));
+  std::string registered;
+  if (project) {
+    // The project goes first, so that no item is ever in an unknown one. If the
+    // item can't be saved, the project shouldn't be either.
+    check_new_item(item);
+    save_new_project(store, *project, lock);
+    registered = "registered this repo as project " + project->name + "\n";
+    for (const Finding& finding : registry.findings) {
+      registered += warning_line(finding);
+    }
+  }
   save_new_item(store, item, lock);
-  return {.out = ids.handle(id) + "\n", .err = std::move(warnings)};
+  return {.out = ids.handle(id) + "\n", .err = registered + warnings};
 }
 
 } // namespace

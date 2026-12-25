@@ -262,9 +262,11 @@ Free functions:
 - =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
   found" or "ambiguous" error), and an item into one line of output. Shared by
   the commands that take an ID.
-- =project_names= and =check_known= — read =--proj= and =--global=, and refuse a
-  name that isn't in =projects.org=. Shared by the commands that set an item's
-  projects.
+- =project_names=, =current_repo= and =new_project= — read =--proj= and
+  =--global=, run git for the repo jr was started in, and decide whether to
+  register that repo or refuse a name that isn't in =projects.org=. Git runs
+  before the lock is taken, and only if a name is unknown. Shared by the
+  commands that set an item's projects.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
