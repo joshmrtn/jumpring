@@ -1,3 +1,4 @@
+#include "cli/git.hpp"
 #include "cli/run.hpp"
 #include "core/date.hpp"
 #include "core/error.hpp"
@@ -58,6 +59,7 @@ jumpring::Invocation real_invocation(int argc, const char* const* argv) {
       .cwd = std::filesystem::current_path(),
       .home = jumpring::home_dir(),
       .read_stdin = read_stdin,
+      .root_commits = jumpring::root_commits,
       .now = now,
       .today = date_of(local),
       .time = {.hour = local.tm_hour, .minute = local.tm_min},

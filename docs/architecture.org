@@ -240,6 +240,10 @@ Free functions:
   (=root_commits(repo) → fingerprints=). =main()= builds the real one, which
   runs git; tests build their own and pass a fake, so CLI tests never spawn
   processes. =cli= hands the git function to =Store= when opening it.
+  The real one is in =git.cpp=, the only code that starts git, and has its own
+  tests, which do run git. It leaves git's ownership check on (so not
+  =--git-dir=, which skips it), because settings in someone else's repo can run
+  programs, and hides the variables that git sets for hooks.
 - =Output= — ={out, err, exit_code}=.
 - =Context= — per run: =Invocation=, current project.
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=

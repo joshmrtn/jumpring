@@ -36,6 +36,10 @@ public:
       .cwd = dir_.path(),
       .home = dir_.path() / "home",
       .read_stdin = [] { return std::string(); },
+      .root_commits =
+          [](const std::filesystem::path&) {
+            return std::vector<std::string>();
+          },
       .now = std::chrono::sys_days(std::chrono::year(2026) / 12 / 20) +
              std::chrono::hours(9) + std::chrono::minutes(12),
       .today = jumpring::Date::parse("2026-12-20").value(),
