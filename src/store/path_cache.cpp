@@ -53,6 +53,12 @@ std::optional<std::filesystem::path> parse_path(std::string_view text) {
   }
 }
 
+// Whether there's no repo at `path` any more. False if that can't be told.
+bool is_gone(const std::filesystem::path& path) {
+  std::error_code error;
+  return !std::filesystem::exists(path / ".git", error) && !error;
+}
+
 } // namespace
 
 std::string write_path_cache(std::span<const KnownRepo> repos) {
@@ -118,12 +124,21 @@ known_roots(std::span<const KnownRepo> repos,
 }
 
 void remember_repo(const StoreLayout& store, const KnownRepo& repo) {
-  std::vector<KnownRepo> repos = load_path_cache(store);
+  std::vector<KnownRepo> repos;
+  try {
+    // Empty if it's missing or damaged. If it can't be read just now, leave it
+    // alone: writing it would lose the other repos.
+    repos = parse_path_cache(read_if_exists(store.paths))
+                .value_or(std::vector<KnownRepo>());
+  } catch (const std::system_error&) {
+    return;
+  }
   if (std::ranges::find(repos, repo) != repos.end()) {
     return;
   }
   std::erase_if(repos, [&](const KnownRepo& other) {
-    return same_path(other.path, repo.path);
+    return same_path(other.path, repo.path) ||
+           (other.roots == repo.roots && is_gone(other.path));
   });
   repos.push_back(repo);
   try {

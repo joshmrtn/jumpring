@@ -407,21 +407,21 @@ Decision Record (ADR) in
     fingerprint; lookup is by path only, with a stderr hint for an unseen
     path.
   - *Orphan branches* (e.g. =gh-pages=) have their own root. Checking one out
-    shows a known path with an unknown root (noticed the next time git runs
-    there), which is handled like a history rewrite below: the root joins
-    the project's set. Harmless.
+    shows a known path with an unknown root, which is handled like a history
+    rewrite below: the root joins the project's set. Harmless.
   - *History rewrites* (filter-repo, a squashed first commit) change the root.
     A known path showing an unknown root is taken as the same project: the new
     fingerprint is added to its set, with one stderr line ("root changed at
     ~/projects/x; added to project x"). If that guess is wrong (a different
     repo cloned into the same folder), =projects.org= is plain text to fix by
-    hand. No new verb.
+    hand. No new verb. =--proj NEWNAME= says beforehand that it's another
+    repo, and registers it as a new project.
 - Read commands avoid spawning git (~30–50 ms on Windows): walk up from cwd to
   find =.git= (a directory, or a file for worktrees/submodules), then look the
-  path up in a local path cache. git runs only for an unseen path, on write
-  commands (rare, so the cost doesn't matter) and in =jr check=. That is when
-  a known path's first commit or changed root is noticed; a read command
-  never updates the registry.
+  path up in a local path cache. git runs only in =jr check=, and on write
+  commands that need the current repo's project: =jr add= without =--proj= or
+  =--global=, or with a new name. That is when a known path's first commit or
+  changed root is noticed; a read command never updates the registry.
 - Unseen path whose fingerprint is already registered: the repo moved. jr
   updates the path *silently* — paths are only lookup hints.
 - Project *names* are human labels written into item files, so jr never changes

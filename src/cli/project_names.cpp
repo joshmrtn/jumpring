@@ -4,6 +4,8 @@
 #include "core/file_path.hpp"
 #include "core/finding.hpp"
 #include "core/org_lines.hpp"
+#include "store/layout.hpp"
+#include "store/path_cache.hpp"
 #include "store/repo.hpp"
 
 #include <algorithm>
@@ -81,6 +83,28 @@ std::string name_problem(const std::string& name) {
   return "";
 }
 
+// The name of the repo's folder. Empty at the root of a drive.
+std::string folder_name(const CurrentRepo& repo) {
+  const std::u8string name = repo.path.filename().u8string();
+  return std::string(trim(std::string(name.begin(), name.end())));
+}
+
+// `path` with forward slashes, and with ~ for the home directory.
+std::string shown_path(const std::filesystem::path& path,
+                       const std::filesystem::path& home) {
+  std::filesystem::path shown = path;
+  if (!home.empty()) {
+    const std::filesystem::path below = path.lexically_relative(home);
+    if (below == ".") {
+      shown = "~";
+    } else if (!below.empty() && *below.begin() != "..") {
+      shown = "~" / below;
+    }
+  }
+  const std::u8string text = shown.generic_u8string();
+  return {text.begin(), text.end()};
+}
+
 // Why a repo without root commits can't be recognized.
 const char* no_roots_reason(const CurrentRepo& repo) {
   return repo.roots ? "it has no commits"
@@ -126,16 +150,18 @@ std::vector<std::string> unknown_names(const ParsedRegistry& registry,
   return result;
 }
 
-std::optional<CurrentRepo> current_repo(const Invocation& invocation) {
+std::optional<CurrentRepo> current_repo(const Invocation& invocation,
+                                        const StoreLayout& store) {
   const std::optional<std::filesystem::path> repo = find_repo(invocation.cwd);
   if (!repo) {
     return std::nullopt;
   }
-  const std::u8string folder = repo->filename().u8string();
-  return CurrentRepo{
-      .folder = std::string(trim(std::string(folder.begin(), folder.end()))),
-      .is_linked = !std::filesystem::is_directory(*repo / ".git"),
-      .roots = invocation.root_commits(*repo)};
+  return CurrentRepo{.path = *repo,
+                     .is_linked =
+                         !std::filesystem::is_directory(*repo / ".git"),
+                     .roots = invocation.root_commits(*repo),
+                     .last_roots = known_roots(load_path_cache(store), *repo)
+                                       .value_or(std::vector<std::string>())};
 }
 
 std::vector<std::string>
@@ -152,6 +178,19 @@ default_projects(const ParsedRegistry& registry,
            "; use --proj with a project that's there, or --global");
   }
   std::vector<std::string> known = projects_with(registry, roots);
+  if (known.empty()) {
+    known = projects_with(registry, repo->last_roots);
+    if (known.size() > 1) {
+      std::string message =
+          "this repo's root changed, and it was in " + listed(known) +
+          "; choose one with --proj NAME, and add this to its line in "
+          "projects.org to keep the repo there:";
+      for (const std::string& root : roots) {
+        message += " " + root;
+      }
+      refuse(message);
+    }
+  }
   if (known.size() > 1) {
     refuse("this repo is in " + listed(known) +
            "; choose one with --proj NAME");
@@ -166,22 +205,35 @@ default_projects(const ParsedRegistry& registry,
   if (repo->is_linked) {
     refuse(start + "won't name it after a worktree or submodule" + end);
   }
-  if (repo->folder.empty()) {
+  const std::string folder = folder_name(*repo);
+  if (folder.empty()) {
     refuse(start + "its folder has no name" + end);
   }
-  if (const std::string problem = name_problem(repo->folder);
-      !problem.empty()) {
+  if (const std::string problem = name_problem(folder); !problem.empty()) {
     refuse(start + "can't name it after its folder: " + problem + end);
   }
-  std::vector<std::string> names = {repo->folder};
+  std::vector<std::string> names = {folder};
   if (unknown_names(registry, names).empty()) {
     // Another repo, or this one with its history rewritten.
-    refuse(start + "there's a project called \"" + repo->folder +
+    refuse(start + "there's a project called \"" + folder +
            "\" already, with other first commits; use --proj with a new name "
            "to add this repo, or --proj " +
-           quote(repo->folder) + " if the item belongs there");
+           quote(folder) + " if the item belongs there");
   }
   return names;
+}
+
+bool has_unknown_roots(const ParsedRegistry& registry,
+                       const CurrentRepo& repo) {
+  return repo.roots && !repo.roots->empty() &&
+         projects_with(registry, *repo.roots).empty();
+}
+
+std::string changed_root_line(const Invocation& invocation,
+                              const CurrentRepo& repo,
+                              const std::string& project) {
+  return "root changed at " + shown_path(repo.path, invocation.home) +
+         "; added to project " + project + "\n";
 }
 
 std::optional<Project> new_project(const ParsedRegistry& registry,

@@ -31,8 +31,9 @@ void save_new_project(const StoreLayout& store, const Project& project,
                       const WriteLock& lock);
 
 // Adds root commits to the project called `name`. Writes nothing if it has all
-// of them. Throws JrError with ExitCode::busy if there's no such project: it
-// was renamed or removed after the caller looked.
+// of them. Throws JrError with ExitCode::busy if there's no such project, or if
+// another one has a root that this one doesn't: the file was changed after the
+// caller looked.
 void save_roots(const StoreLayout& store, const std::string& name,
                 const std::vector<std::string>& roots, const WriteLock& lock);
 

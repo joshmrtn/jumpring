@@ -3,7 +3,9 @@
 #include "cli/args.hpp"
 #include "cli/run.hpp"
 #include "core/registry.hpp"
+#include "store/layout.hpp"
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,20 +26,28 @@ std::vector<std::string> unknown_names(const ParsedRegistry& registry,
 
 // The repo that jr was started in.
 struct CurrentRepo {
-  std::string folder; // its name; empty at the root of a drive
+  std::filesystem::path path; // from find_repo()
   // .git is a file: this is a worktree or a submodule.
   bool is_linked = false;
   // From root_commits(): null for a shallow clone, empty without commits.
   std::optional<std::vector<std::string>> roots;
+  // Those of the repo that was at this path when jr last remembered it. Empty
+  // if there was none.
+  std::vector<std::string> last_roots = {};
 };
 
 // Null outside a repo. Runs git inside one, so call this before taking the
 // lock, and only if it's needed.
-std::optional<CurrentRepo> current_repo(const Invocation& invocation);
+std::optional<CurrentRepo> current_repo(const Invocation& invocation,
+                                        const StoreLayout& store);
 
 // The projects of an item when neither --proj nor --global was given: the
 // current repo's, or none outside a repo. For a repo that no project has, it's
 // the folder's name, which new_project() then registers.
+//
+// If no project has the repo's root commits, but one has those it had before,
+// that's still its project: the history was rewritten, or this is a branch with
+// a history of its own. has_unknown_roots() is true then.
 //
 // Throws JrError if the user has to choose: several projects have the repo, its
 // first commits aren't there, or it's new and the folder's name is taken, can't
@@ -45,6 +55,15 @@ std::optional<CurrentRepo> current_repo(const Invocation& invocation);
 std::vector<std::string>
 default_projects(const ParsedRegistry& registry,
                  const std::optional<CurrentRepo>& repo);
+
+// Whether no project has the repo's root commits, though it has some.
+bool has_unknown_roots(const ParsedRegistry& registry, const CurrentRepo& repo);
+
+// "root changed at ~/projects/webapp; added to project webapp", as a line for
+// stderr.
+std::string changed_root_line(const Invocation& invocation,
+                              const CurrentRepo& repo,
+                              const std::string& project);
 
 // The project to register, so that an item can be in all of `names`: the
 // current repo, under the name that isn't known yet. Null if all are known.

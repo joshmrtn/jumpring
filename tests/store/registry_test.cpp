@@ -175,6 +175,17 @@ TEST_CASE("save_roots writes nothing if nothing changed") {
                   std::system_error);
 }
 
+TEST_CASE("save_roots refuses a new root that another project has") {
+  const TestStore store;
+  const std::string text = "- webapp :: " + hash('a') +
+                           "\n- fork :: " + hash('a') + ' ' + hash('b') + "\n";
+  store.put(text);
+  CHECK(store.add_roots("webapp", {hash('b')}) == ExitCode::busy);
+  CHECK(store.text() == text);
+  // They can share one that both have already.
+  CHECK(store.add_roots("webapp", {hash('a'), hash('c')}) == std::nullopt);
+}
+
 TEST_CASE("save_roots refuses an unknown project or a bad hash") {
   const TestStore store;
   const std::string text = "- webapp :: " + hash('a') + "\n";

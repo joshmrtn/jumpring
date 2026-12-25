@@ -13,6 +13,11 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 using jumpring::known_roots;
 using jumpring::KnownRepo;
 using jumpring::load_path_cache;
@@ -162,6 +167,41 @@ TEST_CASE("remember_repo writes nothing if nothing changed") {
   remember_repo(store, docs());
   CHECK(std::filesystem::last_write_time(store.paths) != before);
 }
+
+TEST_CASE("remember_repo forgets where a moved repo was, but not a clone") {
+  const TempDir dir;
+  const StoreLayout store(dir.path());
+  std::filesystem::create_directory(store.cache);
+  const KnownRepo clone = {.path = dir.path() / "clone", .roots = {hash('a')}};
+  std::filesystem::create_directories(clone.path / ".git");
+  const KnownRepo moved = {.path = dir.path() / "moved", .roots = {hash('a')}};
+
+  remember_repo(store, clone);
+  remember_repo(store, webapp()); // isn't there, and has the same roots
+  remember_repo(store, docs());   // isn't there, but it's another repo
+  remember_repo(store, moved);
+  CHECK(load_path_cache(store) == Repos{clone, docs(), moved});
+}
+
+#ifdef _WIN32 // elsewhere, a lock doesn't keep others from reading
+TEST_CASE("remember_repo keeps a cache that can't be read just now") {
+  const TempDir dir;
+  const StoreLayout store(dir.path());
+  std::filesystem::create_directory(store.cache);
+  remember_repo(store, webapp());
+
+  // Locked by a program that would let the file be replaced.
+  HANDLE file =
+      CreateFileW(store.paths.c_str(), GENERIC_READ,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(file != INVALID_HANDLE_VALUE);
+  REQUIRE(LockFile(file, 0, 0, 1, 0) != 0);
+  remember_repo(store, docs());
+  CloseHandle(file);
+  CHECK(load_path_cache(store) == Repos{webapp()});
+}
+#endif
 
 TEST_CASE("a damaged path cache counts as missing, and is replaced") {
   const TempDir dir;
