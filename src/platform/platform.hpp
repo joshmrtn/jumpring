@@ -24,8 +24,11 @@ namespace jumpring {
 // an old encoding that can't hold every character.
 std::vector<std::string> utf8_args(int argc, const char* const* argv);
 
-// The environment variables, in UTF-8.
-std::map<std::string, std::string, std::less<>> utf8_env();
+// Environment variables, in UTF-8.
+using Environment = std::map<std::string, std::string, std::less<>>;
+
+// Those of this process.
+Environment utf8_env();
 
 // The user's own directory, or an empty path if the system doesn't say. Windows
 // uses USERPROFILE and ignores HOME, which only some shells set.
@@ -117,5 +120,26 @@ using FileLockPtr = std::unique_ptr<FileLock, ReleaseLock>;
 // The lock only keeps out others who call this. Never delete the file: someone
 // could then lock a new one while the old one is still locked.
 FileLockPtr try_lock_file(const std::filesystem::path& path);
+
+struct ProcessResult {
+  int exit_code = 0;
+  std::string output; // stdout and stderr together, in the order written
+};
+
+// Runs a program and waits until it's done. Its stdin is empty. No shell is
+// involved, so the arguments arrive exactly as they are here.
+//
+// `program` is a path, or a name to look up in jr's own PATH. Windows would
+// also look in the current directory, which can be a cloned repo with a program
+// of that name in it. This doesn't, unless PATH has it by name.
+//
+// `env` is all the program gets: to change something, change a copy of
+// utf8_env().
+//
+// Throws std::system_error if the program can't be started, but not for an exit
+// code other than 0.
+ProcessResult run_process(const std::string& program,
+                          const std::vector<std::string>& args,
+                          const Environment& env = utf8_env());
 
 } // namespace jumpring

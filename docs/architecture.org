@@ -289,7 +289,10 @@ compare with =std::errc= values (a file deleted since it was listed is
   outlives jr, so the old one is put back at exit.
 - =is_terminal(stream)= — Windows: =GetConsoleMode=, since =_isatty= also says
   yes to =NUL=.
-- =run_process(cmd, args) → {exit, stdout}= — git, the editor.
+- =run_process(program, args, env) → {exit_code, output}= — for git. =output= has
+  stdout and stderr together, so an error message can include what git said.
+  Looks the program up in =PATH= only: Windows would try the current directory
+  first, which can be a cloned repo with a =git.exe= in it.
 - =read_file(path) → bytes= — Windows: =CreateFileW= with =FILE_SHARE_DELETE=,
   so a jr reader doesn't block another jr process's POSIX-semantics rename.
 - =write_file(path, bytes)= — creates or overwrites, then flushes to the disk

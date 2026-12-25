@@ -5,24 +5,27 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <spawn.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace jumpring {
@@ -58,6 +61,96 @@ struct CloseDir {
   void operator()(DIR* dir) const { closedir(dir); }
 };
 
+// Reads until the end of a file, or until everyone has closed the other end of
+// a pipe.
+std::string read_all(int file) {
+  std::string text;
+  std::array<char, 16384> buffer;
+  while (true) {
+    const ssize_t count = read(file, buffer.data(), buffer.size());
+    if (count == -1) {
+      if (errno == EINTR) { // interrupted by a signal: try again
+        continue;
+      }
+      throw_errno("can't read file");
+    }
+    if (count == 0) {
+      return text;
+    }
+    text.append(buffer.data(), static_cast<std::size_t>(count));
+  }
+}
+
+// What a new program's stdin, stdout and stderr are.
+class SpawnFiles {
+public:
+  SpawnFiles() { check(posix_spawn_file_actions_init(&raw_)); }
+  ~SpawnFiles() { posix_spawn_file_actions_destroy(&raw_); }
+  SpawnFiles(const SpawnFiles&) = delete;
+  SpawnFiles& operator=(const SpawnFiles&) = delete;
+
+  void copy(int from, int to) {
+    check(posix_spawn_file_actions_adddup2(&raw_, from, to));
+  }
+  void open_for_reading(int descriptor, const char* path) {
+    check(
+        posix_spawn_file_actions_addopen(&raw_, descriptor, path, O_RDONLY, 0));
+  }
+  [[nodiscard]] const posix_spawn_file_actions_t* get() const { return &raw_; }
+
+  // The posix_spawn functions return their error instead of setting errno.
+  static void check(int error) {
+    if (error != 0) {
+      throw std::system_error(error, std::generic_category(),
+                              "can't start program");
+    }
+  }
+
+private:
+  posix_spawn_file_actions_t raw_{};
+};
+
+// For the system, which wants char* but doesn't change the text. Ends with a
+// null pointer. Only valid as long as `texts` is.
+std::vector<char*> pointers(const std::vector<std::string>& texts) {
+  std::vector<char*> result;
+  result.reserve(texts.size() + 1);
+  for (const std::string& text : texts) {
+    result.push_back(const_cast<char*>(text.c_str()));
+  }
+  result.push_back(nullptr);
+  return result;
+}
+
+// Starts a program that writes its stdout and stderr to `output`.
+pid_t start_process(const std::string& program,
+                    const std::vector<std::string>& args,
+                    const Environment& env, int output) {
+  std::vector<std::string> argv = {program};
+  argv.insert(argv.end(), args.begin(), args.end());
+  std::vector<std::string> variables;
+  variables.reserve(env.size());
+  for (const auto& [name, value] : env) {
+    std::string variable = name;
+    variable += '=';
+    variable += value;
+    variables.push_back(std::move(variable));
+  }
+
+  SpawnFiles files;
+  files.copy(output, STDOUT_FILENO);
+  files.copy(output, STDERR_FILENO);
+  // Last: `output` itself can be 0 if jr was started without a stdin.
+  files.open_for_reading(STDIN_FILENO, "/dev/null");
+
+  // The p means: look it up in PATH if there's no slash in it.
+  pid_t process = 0;
+  SpawnFiles::check(posix_spawnp(&process, program.c_str(), files.get(),
+                                 nullptr, pointers(argv).data(),
+                                 pointers(variables).data()));
+  return process;
+}
+
 } // namespace
 
 struct FileLock {
@@ -72,8 +165,8 @@ std::vector<std::string> utf8_args(int argc, const char* const* argv) {
                   : std::vector<std::string>(argv + 1, argv + argc);
 }
 
-std::map<std::string, std::string, std::less<>> utf8_env() {
-  std::map<std::string, std::string, std::less<>> env;
+Environment utf8_env() {
+  Environment env;
   for (char** entry = environ; *entry != nullptr; ++entry) {
     const std::string_view text = *entry;
     const std::size_t equals = text.find('=');
@@ -100,21 +193,7 @@ std::string read_file(const std::filesystem::path& path) {
     throw_errno("can't open file");
   }
 
-  std::string text;
-  std::array<char, 16384> buffer;
-  while (true) {
-    const ssize_t count = read(file.get(), buffer.data(), buffer.size());
-    if (count == -1) {
-      if (errno == EINTR) { // interrupted by a signal: try again
-        continue;
-      }
-      throw_errno("can't read file");
-    }
-    if (count == 0) {
-      return text;
-    }
-    text.append(buffer.data(), static_cast<std::size_t>(count));
-  }
+  return read_all(file.get());
 }
 
 void write_file(const std::filesystem::path& path, std::string_view text,
@@ -227,6 +306,40 @@ FileLockPtr try_lock_file(const std::filesystem::path& path) {
     throw_errno("can't lock file");
   }
   return lock;
+}
+
+ProcessResult run_process(const std::string& program,
+                          const std::vector<std::string>& args,
+                          const Environment& env) {
+  // If jr's parent ignores this signal, so does jr, and then the system throws
+  // the program's exit code away.
+  std::signal(SIGCHLD, SIG_DFL);
+
+  std::array<int, 2> ends{};
+  // O_CLOEXEC: the program only gets the copies that start_process() makes.
+  if (pipe2(ends.data(), O_CLOEXEC) == -1) {
+    throw_errno("can't create pipe");
+  }
+  const File from_program(ends[0]);
+  const pid_t process = [&] {
+    // Closed as soon as the program has its own copy. The pipe only ends once
+    // nobody can write to it any more.
+    const File to_jr(ends[1]);
+    return start_process(program, args, env, to_jr.get());
+  }();
+
+  // Read first, then wait: a program stops when the pipe is full.
+  ProcessResult result{.output = read_all(from_program.get())};
+  int status = 0;
+  while (waitpid(process, &status, 0) == -1) {
+    if (errno != EINTR) {
+      throw_errno("can't wait for program");
+    }
+  }
+  // A program that was killed has no exit code. Shells use this number then.
+  result.exit_code =
+      WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+  return result;
 }
 
 } // namespace jumpring

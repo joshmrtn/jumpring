@@ -23,10 +23,10 @@
 #include <cwchar>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <ratio>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -82,6 +82,15 @@ std::string to_utf8(const wchar_t* text) {
   return result;
 }
 
+std::wstring to_wide(const std::string& text) {
+  const int size =
+      MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  std::wstring result(static_cast<std::size_t>(size), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, result.data(), size);
+  result.pop_back(); // the zero character
+  return result;
+}
+
 // Windows hands out these blocks of memory, each with its own way to free it.
 struct FreeArgs {
   void operator()(LPWSTR* args) const { LocalFree(static_cast<void*>(args)); }
@@ -131,6 +140,152 @@ std::optional<DirEntry> follow_symlink(const std::filesystem::path& dir,
   }
   return dir_entry(data.cFileName, info.ftLastWriteTime, info.nFileSizeHigh,
                    info.nFileSizeLow);
+}
+
+// Reads until the end of a file, or until everyone has closed the other end of
+// a pipe.
+std::string read_all(HANDLE file) {
+  std::string text;
+  std::array<char, 16384> buffer;
+  while (true) {
+    DWORD count = 0;
+    if (ReadFile(file, buffer.data(), DWORD{buffer.size()}, &count, nullptr) ==
+        0) {
+      if (GetLastError() == ERROR_BROKEN_PIPE) { // the end of a pipe
+        return text;
+      }
+      throw_last_error("can't read file");
+    }
+    if (count == 0) {
+      return text;
+    }
+    text.append(buffer.data(), count);
+  }
+}
+
+// The full path of a program, looked up in PATH if it's only a name.
+// CreateProcessW can look it up too, but starts in the current directory.
+std::wstring find_program(const std::string& program) {
+  const std::wstring name = to_wide(program);
+  // SearchPathW takes an empty entry for the current directory. PATH often has
+  // one by accident: two semicolons in a row, or one at the start.
+  std::wstring dirs;
+  const wchar_t* const path = _wgetenv(L"PATH");
+  std::wistringstream entries(path == nullptr ? L"" : path);
+  for (std::wstring dir; std::getline(entries, dir, L';');) {
+    if (!dir.empty()) {
+      dirs += dirs.empty() ? L"" : L";";
+      dirs += dir;
+    }
+  }
+  std::wstring result(MAX_PATH, L'\0');
+  while (true) {
+    const DWORD size =
+        SearchPathW(dirs.c_str(), name.c_str(), L".exe",
+                    static_cast<DWORD>(result.size()), result.data(), nullptr);
+    if (size == 0) {
+      throw_last_error("can't find program");
+    }
+    const bool fits = size < result.size();
+    result.resize(size); // if it didn't fit, this is how much room it needs
+    if (fits) {
+      return result;
+    }
+  }
+}
+
+// Adds an argument to a command line. A Windows program gets its arguments as
+// one text and splits it up itself, by these rules: quotes keep blanks
+// together, \" is a quote, and backslashes are special only before a quote,
+// where each needs another one in front.
+void add_argument(std::wstring& command_line, const std::wstring& arg) {
+  if (!command_line.empty()) {
+    command_line += L' ';
+  }
+  command_line += L'"';
+  std::size_t backslashes = 0; // right before the current character
+  for (const wchar_t c : arg) {
+    if (c == L'"') {
+      command_line.append(backslashes + 1, L'\\');
+    }
+    backslashes = c == L'\\' ? backslashes + 1 : 0;
+    command_line += c;
+  }
+  command_line.append(backslashes, L'\\'); // the closing quote comes next
+  command_line += L'"';
+}
+
+// The variables as CreateProcessW wants them: NAME=value, a zero character, the
+// next one, and an extra zero character at the end. Sorted without regard to
+// case, which Windows asks for.
+std::wstring env_block(const Environment& env) {
+  std::vector<std::pair<std::wstring, std::wstring>> variables;
+  variables.reserve(env.size());
+  for (const auto& [name, value] : env) {
+    variables.emplace_back(to_wide(name), to_wide(value));
+  }
+  std::ranges::sort(variables, [](const auto& a, const auto& b) {
+    return CompareStringOrdinal(a.first.c_str(), -1, b.first.c_str(), -1,
+                                TRUE) == CSTR_LESS_THAN;
+  });
+  std::wstring block;
+  for (const auto& [name, value] : variables) {
+    block += name;
+    block += L'=';
+    block += value;
+    block += L'\0';
+  }
+  if (block.empty()) {
+    block += L'\0'; // the end of a variable, even if there are none
+  }
+  block += L'\0';
+  return block;
+}
+
+// Starts a program that writes its stdout and stderr to `output`. Returns its
+// process handle, for the caller to close.
+HANDLE start_process(const std::string& program,
+                     const std::vector<std::string>& args,
+                     const Environment& env, HANDLE output) {
+  const std::wstring path = find_program(program);
+  std::wstring command_line;
+  add_argument(command_line, path);
+  for (const std::string& arg : args) {
+    add_argument(command_line, to_wide(arg));
+  }
+
+  // A program only gets the handles that are marked as inheritable. The files
+  // jr opens elsewhere aren't.
+  SECURITY_ATTRIBUTES inheritable{.nLength = sizeof(SECURITY_ATTRIBUTES),
+                                  .lpSecurityDescriptor = nullptr,
+                                  .bInheritHandle = TRUE};
+  const Handle<CloseHandle> input(CreateFileW(L"NUL", GENERIC_READ, share_all,
+                                              &inheritable, OPEN_EXISTING, 0,
+                                              nullptr));
+  if (!input.valid()) {
+    throw_last_error("can't open NUL");
+  }
+  if (SetHandleInformation(output, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) ==
+      0) {
+    throw_last_error("can't start program");
+  }
+
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = input.get();
+  startup.hStdOutput = output;
+  startup.hStdError = output;
+  PROCESS_INFORMATION process{};
+  std::wstring variables = env_block(env);
+  // data(): Windows wants to be able to change the command line.
+  if (CreateProcessW(path.c_str(), command_line.data(), nullptr, nullptr, TRUE,
+                     CREATE_UNICODE_ENVIRONMENT, variables.data(), nullptr,
+                     &startup, &process) == 0) {
+    throw_last_error("can't start program");
+  }
+  CloseHandle(process.hThread);
+  return process.hProcess;
 }
 
 // One attempt at rename_replace(). Returns ERROR_SUCCESS or what went wrong.
@@ -213,14 +368,14 @@ std::vector<std::string> utf8_args(int, const char* const*) {
   return result;
 }
 
-std::map<std::string, std::string, std::less<>> utf8_env() {
+Environment utf8_env() {
   // One block of text: NAME=value, a zero character, the next one, and an
   // empty one at the end.
   const std::unique_ptr<wchar_t, FreeEnv> block(GetEnvironmentStringsW());
   if (!block) {
     throw_last_error("can't read the environment");
   }
-  std::map<std::string, std::string, std::less<>> env;
+  Environment env;
   for (const wchar_t* entry = block.get(); *entry != L'\0';
        entry += std::wcslen(entry) + 1) {
     const std::string text = to_utf8(entry);
@@ -273,19 +428,7 @@ std::string read_file(const std::filesystem::path& path) {
     throw_last_error("can't open file");
   }
 
-  std::string text;
-  std::array<char, 16384> buffer;
-  while (true) {
-    DWORD count = 0;
-    if (ReadFile(file.get(), buffer.data(), DWORD{buffer.size()}, &count,
-                 nullptr) == 0) {
-      throw_last_error("can't read file");
-    }
-    if (count == 0) {
-      return text;
-    }
-    text.append(buffer.data(), count);
-  }
+  return read_all(file.get());
 }
 
 void write_file(const std::filesystem::path& path, std::string_view text,
@@ -403,6 +546,33 @@ FileLockPtr try_lock_file(const std::filesystem::path& path) {
     throw_last_error("can't lock file");
   }
   return lock;
+}
+
+ProcessResult run_process(const std::string& program,
+                          const std::vector<std::string>& args,
+                          const Environment& env) {
+  HANDLE read_end = nullptr;
+  HANDLE write_end = nullptr;
+  if (CreatePipe(&read_end, &write_end, nullptr, 0) == 0) {
+    throw_last_error("can't create pipe");
+  }
+  const Handle<CloseHandle> from_program(read_end);
+  const Handle<CloseHandle> process([&] {
+    // Closed as soon as the program has its own copy. The pipe only ends once
+    // nobody can write to it any more.
+    const Handle<CloseHandle> to_jr(write_end);
+    return start_process(program, args, env, to_jr.get());
+  }());
+
+  // Read first, then wait: a program stops when the pipe is full.
+  ProcessResult result{.output = read_all(from_program.get())};
+  DWORD exit_code = 0;
+  if (WaitForSingleObject(process.get(), INFINITE) == WAIT_FAILED ||
+      GetExitCodeProcess(process.get(), &exit_code) == 0) {
+    throw_last_error("can't wait for program");
+  }
+  result.exit_code = static_cast<int>(exit_code);
+  return result;
 }
 
 } // namespace jumpring
