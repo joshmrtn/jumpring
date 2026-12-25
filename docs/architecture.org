@@ -241,7 +241,9 @@ Free functions:
   The real one is in =git.cpp=, the only code that starts git, and has its own
   tests, which do run git. It leaves git's ownership check on (so not
   =--git-dir=, which skips it), because settings in someone else's repo can run
-  programs, and hides the variables that git sets for hooks.
+  programs, and hides the variables that git sets for hooks. For a shallow
+  clone it returns null; git says so in the call that checks the repo, which
+  saves jr from finding the =shallow= file of a worktree or submodule itself.
 - =Output= — ={out, err, exit_code}=.
 - =Context= — per run: =Invocation=, current project.
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=

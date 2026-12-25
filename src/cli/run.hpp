@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,7 +31,8 @@ struct Invocation {
   std::function<std::string()> read_stdin;
   // root_commits() from cli/git.hpp. Tests pass their own, so they don't need
   // git.
-  std::function<std::vector<std::string>(const std::filesystem::path& repo)>
+  std::function<std::optional<std::vector<std::string>>(
+      const std::filesystem::path& repo)>
       root_commits;
 
   // The same moment twice: for comparing with file times, and as the user's

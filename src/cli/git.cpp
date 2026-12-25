@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -65,18 +66,24 @@ ProcessResult run_git(const std::filesystem::path& repo,
                 ExitCode::failed);
 }
 
-// Throws JrError unless git takes `repo` itself for a repo. If the .git there
-// is damaged, git goes on to a repo further up, without a word.
-void check_repo(const std::filesystem::path& repo) {
-  // Prints where in the repo this is: an empty line at the top.
-  const ProcessResult result = run_git(repo, {"rev-parse", "--show-prefix"});
+// Whether `repo` is a shallow clone. Throws JrError unless git takes `repo`
+// itself for a repo: if the .git there is damaged, git goes on to a repo
+// further up, without a word.
+bool is_shallow(const std::filesystem::path& repo) {
+  // Prints two lines: where in the repo this is, which is empty at the top, and
+  // true or false.
+  const ProcessResult result =
+      run_git(repo, {"rev-parse", "--show-prefix", "--is-shallow-repository"});
   if (result.exit_code != 0) {
     cant_read(repo, result.output);
   }
-  // There can be warnings above it.
-  if (result.output != "\n" && !result.output.ends_with("\n\n")) {
+  // There can be warnings above them.
+  const std::string output = "\n" + result.output;
+  const bool shallow = output.ends_with("\n\ntrue\n");
+  if (!shallow && !output.ends_with("\n\nfalse\n")) {
     cant_read(repo, "its .git is damaged");
   }
+  return shallow;
 }
 
 // SHA-1, or SHA-256 in newer repos.
@@ -87,8 +94,11 @@ bool is_hash(std::string_view text) {
 
 } // namespace
 
-std::vector<std::string> root_commits(const std::filesystem::path& repo) {
-  check_repo(repo);
+std::optional<std::vector<std::string>>
+root_commits(const std::filesystem::path& repo) {
+  if (is_shallow(repo)) {
+    return std::nullopt;
+  }
   // The -- says that HEAD isn't a file.
   ProcessResult result =
       run_git(repo, {"rev-list", "--max-parents=0", "HEAD", "--"});

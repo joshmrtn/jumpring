@@ -403,11 +403,9 @@ Decision Record (ADR) in
   - *No commits yet:* the project is registered by path. When that path gets
     its first commit, the fingerprint is attached to the existing project.
   - *Shallow clones:* ~rev-list --max-parents=0~ returns the shallow boundary,
-    not the true root. If the repo is shallow (a =shallow= file in its git
-    directory: =.git/=, or for a worktree or submodule the directory that
-    =.git='s =gitdir:= line points to, following =commondir= for worktrees),
-    jr doesn't fingerprint; lookup is by path only, with a stderr hint for an
-    unseen path.
+    not the true root. If git says the repo is shallow, jr doesn't
+    fingerprint; lookup is by path only, with a stderr hint for an unseen
+    path.
   - *Orphan branches* (e.g. =gh-pages=) have their own root. Checking one out
     shows a known path with an unknown root (noticed the next time git runs
     there), which is handled like a history rewrite below: the root joins
