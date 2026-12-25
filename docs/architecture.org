@@ -262,11 +262,12 @@ Free functions:
 - =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
   found" or "ambiguous" error), and an item into one line of output. Shared by
   the commands that take an ID.
-- =project_names=, =current_repo= and =new_project= — read =--proj= and
-  =--global=, run git for the repo jr was started in, and decide whether to
-  register that repo or refuse a name that isn't in =projects.org=. Git runs
-  before the lock is taken, and only if a name is unknown. Shared by the
-  commands that set an item's projects.
+- =project_names=, =current_repo=, =default_projects= and =new_project= — read
+  =--proj= and =--global=, run git for the repo jr was started in, find its
+  project if neither flag was given, and decide whether to register that repo or
+  refuse a name that isn't in =projects.org=. Git runs before the lock is taken,
+  and only if a name is unknown or no flag was given. Shared by the commands
+  that set an item's projects.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
@@ -443,7 +444,8 @@ the command takes the =WriteLock= just long enough to create it.
   ever extended, never reordered.
 - *New projects.* The first =jr add= in an unknown repo registers it under the
   folder name. A name clash with a different repo is an error asking for
-  =--proj NAME=; no invented suffixes. A repo with no commits is registered by
+  =--proj NAME=; no invented suffixes. The same goes for a new worktree or
+  submodule, and a folder name that can't be used. A repo with no commits is registered by
   path; its first commit attaches the fingerprint to that same project. A
   known path with an unknown root (history rewrite) adds the root to the
   project's set, with a stderr note.
@@ -582,9 +584,9 @@ Test-first; each step ends in something that can be tried by hand.
    (listing + metadata index) and full-text loading. Its result decides
    whether the index format needs to change before the CLI builds on it.
 3. CLI: =add=, =show=, =ls=, =ready=, =edit= (flags), =done=/=drop=/=reopen=,
-   =dep=, =check=, =help=, bare =jr=. Every item is global until step 5 (no
-   repo detection yet) unless =--proj= says otherwise, so =add= needs =--proj= or
-   =--global= until then: an item is never filed as global by mistake.
+   =dep=, =check=, =help=, bare =jr=. =add= already recognizes and registers
+   ordinary repos, by running git each time; the path cache and the odd cases
+   come in step 5.
 4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
    =check --leaks=, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,

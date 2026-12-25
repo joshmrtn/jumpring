@@ -428,6 +428,17 @@ Decision Record (ADR) in
   them on its own. If the folder name no longer matches the project name, jr
   prints a one-line hint on stderr suggesting =jr project rename OLD NEW=.
   stdout stays clean for agents.
+- The first =jr add= in an unknown repo registers it under its folder's name,
+  and says so on stderr. jr doesn't guess when that name may be wrong, but asks
+  for =--proj NAME=:
+  - another project has the name already;
+  - =.git= is a file: a worktree's folder is often named after a branch, and a
+    submodule's after its place in the other repo. This only matters for a new
+    repo: in a known one, a worktree finds its project by the root commits;
+  - the name can't be used: =all= and =none= mean something else to =--proj=, a
+    colon ends the name in =NAME:path=, and a double quote can't be written in
+    =projects.org=.
+  If several projects have the repo's root commit (forks), jr asks which one.
 - An item's =:PROJECT:= holds zero or more names: zero = global (outside any
   repo, or e.g. OS configuration), several = spans repos.
 - =projects.org= has one line per project, as an org list:

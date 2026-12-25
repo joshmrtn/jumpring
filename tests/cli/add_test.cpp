@@ -1,3 +1,4 @@
+#include "cli/project_names.hpp"
 #include "core/date.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
@@ -203,11 +204,127 @@ TEST_CASE("add refuses arguments it can't use") {
   }
 }
 
-TEST_CASE("add needs --proj or --global, since it can't find the repo yet") {
+TEST_CASE("add makes a global item outside a repo") {
   TestCli cli;
+  CHECK(add_one(cli, {"add", "Title"}).projects.empty());
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add registers a new repo under its folder's name") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.cwd = repo / "src";
+  CHECK(add_to(cli, {"add", "One"}, "registered this repo as project repo\n")
+            .projects == std::vector<std::string>{"repo"});
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n- repo :: " + hash('a') + "\n");
+
+  // Now it's known, so nothing is registered.
+  CHECK(add_to(cli, {"add", "Two"}).projects ==
+        std::vector<std::string>{"repo"});
+}
+
+TEST_CASE("add finds the current repo's project by its first commits") {
+  TestCli cli;
+  const std::filesystem::path repo =
+      enter_repo(cli, std::vector{hash('a'), hash('b')});
+  // Another repo has the folder's name, which doesn't matter.
+  put_projects(cli, "- repo :: " + hash('c') +
+                        "\n- \"My App\" :: " + hash('b') + "\n");
+  CHECK(add_to(cli, {"add", "Title"}).projects ==
+        std::vector<std::string>{"My App"});
+
+  // The same in a worktree, where .git is a file.
+  std::filesystem::remove(repo / ".git");
+  jumpring::write_file(repo / ".git", "gitdir: elsewhere\n");
+  CHECK(add_to(cli, {"add", "Title"}).projects ==
+        std::vector<std::string>{"My App"});
+}
+
+TEST_CASE("add --global doesn't run git or register the repo") {
+  TestCli cli;
+  enter_repo(cli, std::nullopt);
+  cli.invocation.root_commits = [](const std::filesystem::path&)
+      -> std::optional<std::vector<std::string>> {
+    throw std::runtime_error("git was run");
+  };
+  CHECK(add_one(cli, {"add", "Title", "--global"}).projects.empty());
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add asks which project if several have the current repo") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  put_projects(cli,
+               "- webapp :: " + hash('a') + "\n- fork :: " + hash('a') + "\n");
   CHECK(refusal(cli, {"add", "Title"}) ==
-        "error: jr can't tell yet which project you're in; add --proj NAME, or "
-        "--global to make an item that belongs to none\n");
+        "error: this repo is in projects webapp, fork; choose one with --proj "
+        "NAME\n");
+  CHECK(add_to(cli, {"add", "Title", "--proj", "fork"}).projects ==
+        std::vector<std::string>{"fork"});
+}
+
+TEST_CASE("add doesn't take over the project of another repo") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  const std::string projects = "- repo :: " + hash('b') + "\n";
+  put_projects(cli, projects);
+  CHECK(refusal(cli, {"add", "Title"}) ==
+        "error: jr doesn't know this repo, and there's a project called "
+        "\"repo\" already, with other first commits; use --proj with a new "
+        "name to add this repo, or --proj repo if the item belongs there\n");
+  CHECK(projects_text(cli) == projects);
+}
+
+TEST_CASE("add doesn't name a project after a worktree or submodule") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  std::filesystem::remove(repo / ".git");
+  jumpring::write_file(repo / ".git", "gitdir: elsewhere\n");
+  CHECK(refusal(cli, {"add", "Title"}) ==
+        "error: jr doesn't know this repo, and won't name it after a worktree "
+        "or submodule; name it with --proj NAME\n");
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+
+  add_to(cli, {"add", "Title", "--proj", "webapp"},
+         "registered this repo as project webapp\n");
+}
+
+TEST_CASE("add can't recognize a repo without its first commits") {
+  TestCli cli;
+  const std::string end =
+      "; use --proj with a project that's there, or --global\n";
+  enter_repo(cli, std::vector<std::string>());
+  CHECK(refusal(cli, {"add", "Title"}) ==
+        "error: jr can't recognize this repo yet: it has no commits" + end);
+  enter_repo(cli, std::nullopt);
+  CHECK(refusal(cli, {"add", "Title"}) ==
+        "error: jr can't recognize this repo yet: it's a shallow clone, "
+        "without its first commits" +
+            end);
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add asks for a name if the folder's can't be used") {
+  TestCli cli;
+  const std::filesystem::path parent =
+      enter_repo(cli, std::vector{hash('a')}).parent_path();
+  for (const std::string name : {"all", "none"}) {
+    CAPTURE(name);
+    std::filesystem::create_directories(parent / name / ".git");
+    cli.invocation.cwd = parent / name;
+    CHECK(refusal(cli, {"add", "Title"})
+              .starts_with("error: jr doesn't know this repo, and can't name "
+                           "it after its folder: a project can't be called \"" +
+                           name + "\""));
+  }
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+
+  // At the root of a drive, which a test can't make a repo of.
+  CHECK_THROWS_WITH(
+      jumpring::default_projects(
+          {}, jumpring::CurrentRepo{.folder = "", .roots = {{hash('a')}}}),
+      "jr doesn't know this repo, and its folder has no name; name it with "
+      "--proj NAME");
 }
 
 TEST_CASE("add --proj stores the projects, each one once, in the order given") {
@@ -345,6 +462,13 @@ TEST_CASE("add --proj refuses new names that can't be used") {
   CHECK(refusal(cli, {"add", "Title", "--proj", "all"}) ==
         "error: a project can't be called \"all\": --proj all means every "
         "project\n");
+  // NAME:path in :FILES: ends the name at the first colon.
+  for (const std::string name : {"web:app", ":", "a\"b"}) {
+    CAPTURE(name);
+    CHECK(refusal(cli, {"add", "Title", "--proj", name}) ==
+          "error: a project can't be called \"" + name +
+              "\": names can't have a colon or a double quote\n");
+  }
   // A repo is in one project, so one of these is a mistake.
   CHECK(refusal(cli, {"add", "Title", "--proj", "one", "--proj", "two"}) ==
         "error: there are no projects called \"one\" and \"two\", and jr can "
