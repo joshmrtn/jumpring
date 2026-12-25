@@ -48,7 +48,7 @@ Output failure(const std::exception& error, ExitCode code) {
 } // namespace
 
 Output run(const Invocation& invocation) {
-  const std::array commands = {add_command()};
+  const std::array commands = {add_command(), show_command()};
   return run(invocation, commands);
 }
 

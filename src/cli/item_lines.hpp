@@ -1,0 +1,28 @@
+#pragma once
+
+#include "core/id.hpp"
+#include "core/prefix_table.hpp"
+#include "core/snapshot.hpp"
+
+#include <string>
+#include <string_view>
+
+// Helpers for commands that take an ID, or name other items in their output.
+namespace jumpring {
+
+// The ID that `text` stands for: a handle or a full ID, in either case, with or
+// without a # in front. `ids` is the snapshot's prefix_table(). The ID can be
+// that of an unreadable file.
+//
+// Throws JrError with ExitCode::not_found, or with ExitCode::ambiguous_id and a
+// message that lists the matches.
+Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
+           std::string_view text);
+
+// The item in one line, without a newline: "A48 TODO Fix the login page". Has
+// the summary if there is one, else the title. A note has "note" for a status.
+// Without an item, it says "unreadable" or "missing" instead.
+std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,
+                      const Id& id);
+
+} // namespace jumpring

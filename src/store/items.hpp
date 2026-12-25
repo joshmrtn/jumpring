@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/finding.hpp"
+#include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/snapshot.hpp"
 #include "store/layout.hpp"
@@ -8,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace jumpring {
@@ -42,6 +44,10 @@ LoadedItems load_items(const std::filesystem::path& dir);
 // kept the size, and on Windows, maybe one made through another hard link.
 LoadedItems load_metadata(const StoreLayout& store,
                           std::chrono::system_clock::time_point now);
+
+// The text of the item's file, unchanged. Throws std::system_error if it can't
+// be read.
+std::string read_item_text(const StoreLayout& store, const Id& id);
 
 // Both functions below check the new text before writing it: it must read back
 // as `item`, and have no problems the file didn't have before, not even

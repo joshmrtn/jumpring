@@ -245,6 +245,9 @@ Free functions:
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=
   in the home directory) and creates it if needed. Commands that use the store
   call it themselves, so =jr help= doesn't create one.
+- =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
+  found" or "ambiguous" error), and an item into one line of output. Shared by
+  the commands that take an ID.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
   of functions, not a class per command.
 - =Args= — small parser driven by a per-command flag spec.
