@@ -49,11 +49,15 @@ LoadedItems load_metadata(const StoreLayout& store,
 // be read.
 std::string read_item_text(const StoreLayout& store, const Id& id);
 
-// Both functions below check the new text before writing it: it must read back
+// The functions below check the new text before writing it: it must read back
 // as `item`, and have no problems the file didn't have before, not even
 // warnings. If it doesn't pass, they throw JrError with ExitCode::invalid and
 // leave the file as it was. They throw std::system_error if reading or writing
 // fails.
+
+// The check that save_new_item() does, without saving. For a command that must
+// save something else first.
+void check_new_item(const Item& item);
 
 // Creates the item's file. Throws JrError with ExitCode::busy if it exists.
 void save_new_item(const StoreLayout& store, const Item& item,

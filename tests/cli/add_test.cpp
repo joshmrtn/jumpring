@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -60,10 +61,32 @@ void put_projects(const TestCli& cli, const std::string& text) {
   jumpring::write_file(StoreLayout(cli.store()).projects, text);
 }
 
+std::string projects_text(const TestCli& cli) {
+  return jumpring::read_file(StoreLayout(cli.store()).projects);
+}
+
+// A root commit's hash.
+std::string hash(char digit) { return std::string().append(40, digit); }
+
+// Runs the next commands in a repo with these root commits, and returns its
+// directory.
+std::filesystem::path
+enter_repo(TestCli& cli, std::optional<std::vector<std::string>> roots) {
+  const std::filesystem::path repo = cli.store().parent_path() / "repo";
+  std::filesystem::create_directories(repo / ".git");
+  cli.invocation.cwd = repo;
+  cli.invocation.root_commits =
+      [roots = std::move(roots)](const std::filesystem::path&) {
+        return roots;
+      };
+  return repo;
+}
+
 // Adds an item to a store that has others, and returns it. `err` is what the
 // command must print on stderr.
 Item add_to(TestCli& cli, std::vector<std::string> args,
             const std::string& err = "") {
+  std::filesystem::create_directories(StoreLayout(cli.store()).items);
   const std::vector<Item> before = items_in(cli.store());
   const Output output = cli.run(std::move(args));
   CHECK(output.err == err);
@@ -242,6 +265,110 @@ TEST_CASE("add --proj says so if projects.org has lines it can't read") {
   // It's no obstacle for a project that can be read.
   CHECK(add_one(cli, {"add", "Title", "--proj", "infra"}).projects ==
         std::vector<std::string>{"infra"});
+}
+
+TEST_CASE("add --proj registers the current repo under a new name") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.cwd = repo / "src";
+  std::filesystem::path asked;
+  cli.invocation.root_commits = [&](const std::filesystem::path& path) {
+    asked = path;
+    return std::vector{hash('a'), hash('b')};
+  };
+  put_projects(cli, "- infra ::\n");
+
+  const Item item =
+      add_to(cli, {"add", "Title", "--proj", "infra", "--proj", "My App"},
+             "registered this repo as project My App\n");
+  CHECK(item.projects == std::vector<std::string>{"infra", "My App"});
+  CHECK(asked == repo);
+  CHECK(projects_text(cli) ==
+        "- infra ::\n- \"My App\" :: " + hash('a') + " " + hash('b') + "\n");
+
+  // Now it's known, so nothing is registered.
+  add_to(cli, {"add", "Title", "--proj", "My App"});
+}
+
+TEST_CASE("add --proj doesn't run git for names it knows") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.root_commits = [](const std::filesystem::path&)
+      -> std::optional<std::vector<std::string>> {
+    throw std::runtime_error("git was run");
+  };
+  put_projects(cli, "- infra ::\n");
+  CHECK(add_one(cli, {"add", "Title", "--proj", "infra"}).projects ==
+        std::vector<std::string>{"infra"});
+}
+
+TEST_CASE("add --proj doesn't register a repo twice") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a'), hash('b')});
+  std::string projects = "- webapp :: " + hash('b') + "\n";
+  put_projects(cli, projects);
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webap"}) ==
+        "error: there's no project called \"webap\"; projects.org has these:\n"
+        "  webapp\n"
+        "This repo is in project webapp.\n");
+
+  // A fork that was given a line of its own.
+  projects += "- fork :: " + hash('b') + "\n";
+  put_projects(cli, projects);
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webap"}) ==
+        "error: there's no project called \"webap\"; projects.org has these:\n"
+        "  fork\n"
+        "  webapp\n"
+        "This repo is in projects webapp, fork.\n");
+  CHECK(projects_text(cli) == projects);
+}
+
+TEST_CASE("add --proj can't register a repo without its first commits") {
+  TestCli cli;
+  const std::string start =
+      "error: there's no project called \"webapp\"; projects.org has none yet\n"
+      "This repo can't be added as a new project yet: ";
+  const std::string end = ". Use --global, or a project that's there.\n";
+
+  enter_repo(cli, std::vector<std::string>());
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webapp"}) ==
+        start + "it has no commits" + end);
+  enter_repo(cli, std::nullopt);
+  CHECK(refusal(cli, {"add", "Title", "--proj", "webapp"}) ==
+        start + "it's a shallow clone, without its first commits" + end);
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add --proj refuses new names that can't be used") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  CHECK(refusal(cli, {"add", "Title", "--proj", "all"}) ==
+        "error: a project can't be called \"all\": --proj all means every "
+        "project\n");
+  // A repo is in one project, so one of these is a mistake.
+  CHECK(refusal(cli, {"add", "Title", "--proj", "one", "--proj", "two"}) ==
+        "error: there are no projects called \"one\" and \"two\", and jr can "
+        "only add this repo under one name\n");
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add registers nothing if the item is refused") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  refusal(cli, {"add", "TODO conventions", "--note", "--proj", "webapp"});
+  CHECK(projects_text(cli) == "#+JR_FORMAT: 1\n");
+}
+
+TEST_CASE("add shows lines it can't read when it registers a repo") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  // The repo can be on one of them, under another name.
+  put_projects(cli, "- webapp :: abc\n");
+  add_to(cli, {"add", "Title", "--proj", "new"},
+         "registered this repo as project new\n"
+         "warning: projects.org, line 1: can't read abc in project webapp "
+         "(write the full hashes of root commits, :PRIVATE:, or a path that "
+         "starts with ~/, / or a drive like C:/)\n");
 }
 
 TEST_CASE("add refuses a title that org would read as something else") {

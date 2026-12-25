@@ -339,6 +339,10 @@ std::string read_item_text(const StoreLayout& store, const Id& id) {
   return read_file(item_path(store, id));
 }
 
+void check_new_item(const Item& item) {
+  check_new_text(write_item(item), item, {});
+}
+
 void save_new_item(const StoreLayout& store, const Item& item,
                    const WriteLock& /*lock*/) {
   const std::filesystem::path path = item_path(store, item.id);
