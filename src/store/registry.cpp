@@ -104,9 +104,19 @@ void save_roots(const StoreLayout& store, const std::string& name,
                   ExitCode::busy);
   }
   for (const std::string& root : roots) {
-    if (std::ranges::find(project->roots, root) == project->roots.end()) {
-      project->roots.push_back(root);
+    if (std::ranges::find(project->roots, root) != project->roots.end()) {
+      continue;
     }
+    for (const Project& other : registry.projects) {
+      if (std::ranges::find(other.roots, root) != other.roots.end()) {
+        throw JrError("root " + root +
+                          " is already in projects.org, in "
+                          "project " +
+                          other.name + "; try again",
+                      ExitCode::busy);
+      }
+    }
+    project->roots.push_back(root);
   }
   save(store, text, *new_text, registry.projects, registry.findings.size(),
        name);

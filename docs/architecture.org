@@ -236,7 +236,8 @@ Free functions:
   - =load_path_cache(layout)=, =known_roots(repos, path)=,
     =remember_repo(layout, repo)=. Paths are compared with =same_path=, so there's
     one entry per repo, however its path was spelled. As with the index, none of
-    these fail because of the file, and no lock is needed.
+    these fail because of the file, and no lock is needed. =remember_repo= forgets
+    the old path of a repo that was moved, since a new repo may come there.
   - format: a line with the version, then one line per repo: its root commits, a
     tab, the path, a zero character. That's the one character no path can have.
 - =find_repo(path)= — walks up from any path (the cwd, or =about='s PATH) to
@@ -263,7 +264,8 @@ Free functions:
   clone it returns null; git says so in the call that checks the repo, which
   saves jr from finding the =shallow= file of a worktree or submodule itself.
 - =Output= — ={out, err, exit_code}=.
-- =Context= — per run: =Invocation=, current project.
+- =Context= — per run: =Invocation=, current project, and notices about changes
+  already made, which are printed even if the command then fails.
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=
   in the home directory) and creates it if needed. Commands that use the store
   call it themselves, so =jr help= doesn't create one.
@@ -274,8 +276,10 @@ Free functions:
   =--proj= and =--global=, run git for the repo jr was started in, find its
   project if neither flag was given, and decide whether to register that repo or
   refuse a name that isn't in =projects.org=. Git runs before the lock is taken,
-  and only if a name is unknown or no flag was given. Shared by the commands
-  that set an item's projects.
+  and only if a name is unknown or no flag was given. If no project has the root
+  commits that git gives, the path cache says which ones the repo had before:
+  =has_unknown_roots= is then true, and the command adds the new ones to that
+  project. Shared by the commands that set an item's projects.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
@@ -417,7 +421,9 @@ the command takes the =WriteLock= just long enough to create it.
 - *Caches* — the index, the path cache, seen-sets: may be written by any
   command (reads included), atomically, last writer wins. Every cache can be
   rebuilt, so the worst a race can do is cause one extra re-parse or a reminder
-  shown twice (e.g. parallel file edits each firing the hook).
+  shown twice (e.g. parallel file edits each firing the hook). One thing in them
+  is lost for good: the root commits a repo had before its history was
+  rewritten. Without those, the repo looks like a new one.
 - *Change detection* uses mtime and size. Two changes within one step of the
   file system's clock can leave both the same (TODO → DONE is the same length),
   so a file goes into the index only once its last change is 2 seconds old (see
@@ -596,8 +602,9 @@ Test-first; each step ends in something that can be tried by hand.
    whether the index format needs to change before the CLI builds on it.
 3. CLI: =add=, =show=, =ls=, =ready=, =edit= (flags), =done=/=drop=/=reopen=,
    =dep=, =check=, =help=, bare =jr=. =add= already recognizes and registers
-   ordinary repos, by running git each time; the path cache and the odd cases
-   come in step 5.
+   ordinary repos, by running git each time, and uses the path cache to notice
+   changed root commits. Finding the project without git, for reading, comes with
+   =ls=; the odd cases come in step 5.
 4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
    =check --leaks=, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,

@@ -19,6 +19,7 @@
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
+#include "store/path_cache.hpp"
 #include "store/registry.hpp"
 
 #include <algorithm>
@@ -159,17 +160,24 @@ Output add(Context& context, const Args& args) {
   // Before taking the lock, since it runs git.
   std::optional<CurrentRepo> repo;
   if (!projects || !unknown_names(load_registry(store), *projects).empty()) {
-    repo = current_repo(invocation);
+    repo = current_repo(invocation, store);
   }
 
   // Taken before loading, so that no other jr can add the same ID in between.
   const WriteLock lock(store.lock);
   // Loaded again: another jr may just have registered this repo.
   const ParsedRegistry registry = load_registry(store);
-  if (!projects) {
+  const bool by_default = !projects;
+  if (by_default) {
     projects = default_projects(registry, repo);
   }
   const std::optional<Project> project = new_project(registry, *projects, repo);
+  const std::vector<std::string> roots =
+      repo ? repo->roots.value_or(std::vector<std::string>())
+           : std::vector<std::string>();
+  // The project is known, but not by the root commits that the repo has now.
+  const bool new_roots =
+      by_default && !project && repo && has_unknown_roots(registry, *repo);
   const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();
 
@@ -180,19 +188,30 @@ Output add(Context& context, const Args& args) {
   item.projects = std::move(*projects);
 
   const std::string warnings = check_change(snapshot, snapshot.with(item));
-  std::string registered;
-  if (project) {
+  if (project || (repo && new_roots)) {
     // The project goes first, so that no item is ever in an unknown one. If the
     // item can't be saved, the project shouldn't be either.
     check_new_item(item);
-    save_new_project(store, *project, lock);
-    registered = "registered this repo as project " + project->name + "\n";
+    if (project) {
+      save_new_project(store, *project, lock);
+      context.notices +=
+          "registered this repo as project " + project->name + "\n";
+    } else {
+      const std::string& name = item.projects.front();
+      save_roots(store, name, roots, lock);
+      context.notices += changed_root_line(invocation, *repo, name);
+    }
     for (const Finding& finding : registry.findings) {
-      registered += warning_line(finding);
+      context.notices += warning_line(finding);
     }
   }
   save_new_item(store, item, lock);
-  return {.out = ids.handle(id) + "\n", .err = registered + warnings};
+  // Not if --proj named a project that another jr added in the meantime: this
+  // repo may not be in it, and its last roots would be lost.
+  if (repo && (by_default || project)) {
+    remember_repo(store, {.path = repo->path, .roots = roots});
+  }
+  return {.out = ids.handle(id) + "\n", .err = warnings};
 }
 
 } // namespace

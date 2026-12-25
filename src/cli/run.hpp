@@ -56,6 +56,9 @@ struct Output {
 // What a command works with.
 struct Context {
   const Invocation& invocation;
+  // Lines for stderr about what has been changed already. Unlike Output::err,
+  // they're also printed if the command fails after that.
+  std::string notices = {};
 };
 
 struct Command {

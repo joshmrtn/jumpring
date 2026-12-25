@@ -23,9 +23,8 @@ std::string known_commands(std::span<const Command> commands) {
   return text + ")";
 }
 
-Output dispatch(const Invocation& invocation,
-                std::span<const Command> commands) {
-  const std::span<const std::string> args = invocation.args;
+Output dispatch(Context& context, std::span<const Command> commands) {
+  const std::span<const std::string> args = context.invocation.args;
   if (args.empty()) {
     throw JrError("no command given" + known_commands(commands),
                   ExitCode::invalid);
@@ -36,12 +35,15 @@ Output dispatch(const Invocation& invocation,
     throw JrError("unknown command " + args.front() + known_commands(commands),
                   ExitCode::invalid);
   }
-  Context context{.invocation = invocation};
-  return command->handler(context, parse_args(args.subspan(1), command->flags));
+  Output output =
+      command->handler(context, parse_args(args.subspan(1), command->flags));
+  output.err.insert(0, context.notices);
+  return output;
 }
 
-Output failure(const std::exception& error, ExitCode code) {
-  return {.err = std::string("error: ") + error.what() + "\n",
+Output failure(const Context& context, const std::exception& error,
+               ExitCode code) {
+  return {.err = context.notices + "error: " + error.what() + "\n",
           .exit_code = code};
 }
 
@@ -53,12 +55,13 @@ Output run(const Invocation& invocation) {
 }
 
 Output run(const Invocation& invocation, std::span<const Command> commands) {
+  Context context{.invocation = invocation};
   try {
-    return dispatch(invocation, commands);
+    return dispatch(context, commands);
   } catch (const JrError& error) {
-    return failure(error, error.code());
+    return failure(context, error, error.code());
   } catch (const std::exception& error) {
-    return failure(error, ExitCode::failed);
+    return failure(context, error, ExitCode::failed);
   }
 }
 

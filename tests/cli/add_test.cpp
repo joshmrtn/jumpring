@@ -8,6 +8,7 @@
 #include "platform/platform.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
+#include "store/path_cache.hpp"
 #include "test_cli.hpp"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ using jumpring::ExitCode;
 using jumpring::Id;
 using jumpring::Item;
 using jumpring::Kind;
+using jumpring::KnownRepo;
 using jumpring::Output;
 using jumpring::Status;
 using jumpring::StoreLayout;
@@ -66,6 +68,11 @@ std::string projects_text(const TestCli& cli) {
   return jumpring::read_file(StoreLayout(cli.store()).projects);
 }
 
+// What .cache/paths says.
+std::vector<KnownRepo> known_repos(const TestCli& cli) {
+  return jumpring::load_path_cache(StoreLayout(cli.store()));
+}
+
 // A root commit's hash.
 std::string hash(char digit) { return std::string().append(40, digit); }
 
@@ -100,9 +107,10 @@ Item add_to(TestCli& cli, std::vector<std::string> args,
   throw std::runtime_error("nothing was added");
 }
 
-// The message of an `add --needs` that must fail without adding anything.
-std::string needs_failure(TestCli& cli, std::vector<std::string> args,
-                          ExitCode code) {
+// The message of a command that must fail without adding anything to a store
+// that has other items.
+std::string failure(TestCli& cli, std::vector<std::string> args,
+                    ExitCode code) {
   const std::size_t before = items_in(cli.store()).size();
   const Output output = cli.run(std::move(args));
   CHECK(output.out.empty());
@@ -322,9 +330,206 @@ TEST_CASE("add asks for a name if the folder's can't be used") {
   // At the root of a drive, which a test can't make a repo of.
   CHECK_THROWS_WITH(
       jumpring::default_projects(
-          {}, jumpring::CurrentRepo{.folder = "", .roots = {{hash('a')}}}),
+          {}, jumpring::CurrentRepo{.path = "", .roots = {{hash('a')}}}),
       "jr doesn't know this repo, and its folder has no name; name it with "
       "--proj NAME");
+}
+
+TEST_CASE("add remembers where the current repo is, if it ran git") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title", "--global"});
+  add_to(cli, {"add", "Title", "--proj", "webapp"});
+  CHECK(known_repos(cli).empty());
+
+  add_to(cli, {"add", "Title"});
+  CHECK(known_repos(cli) ==
+        std::vector<KnownRepo>{{.path = repo, .roots = {hash('a')}}});
+}
+
+TEST_CASE("add keeps a repo in its project when its first commit changes") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.home = repo.parent_path();
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title"});
+
+  enter_repo(cli, std::vector{hash('b')});
+  CHECK(add_to(cli, {"add", "Title"},
+               "root changed at ~/repo; added to project webapp\n")
+            .projects == std::vector<std::string>{"webapp"});
+  const std::string projects =
+      "- webapp :: " + hash('a') + " " + hash('b') + "\n";
+  CHECK(projects_text(cli) == projects);
+
+  // Both are known now, as when switching to an orphan branch and back.
+  add_to(cli, {"add", "Title"});
+  enter_repo(cli, std::vector{hash('a')});
+  add_to(cli, {"add", "Title"});
+  CHECK(projects_text(cli) == projects);
+
+  // Outside the home directory, the path is shown in full.
+  cli.invocation.home = repo.parent_path() / "home";
+  enter_repo(cli, std::vector{hash('c')});
+  const std::u8string path = repo.generic_u8string();
+  add_to(cli, {"add", "Title"},
+         "root changed at " + std::string(path.begin(), path.end()) +
+             "; added to project webapp\n");
+}
+
+TEST_CASE("add notices a changed first commit in a worktree too") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.home = repo.parent_path();
+  std::filesystem::remove(repo / ".git");
+  jumpring::write_file(repo / ".git", "gitdir: elsewhere\n");
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title"});
+
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{hash('b')};
+  };
+  add_to(cli, {"add", "Title"},
+         "root changed at ~/repo; added to project webapp\n");
+}
+
+TEST_CASE("add recognizes a moved repo, and remembers its new place") {
+  TestCli cli;
+  const std::filesystem::path parent =
+      enter_repo(cli, std::vector{hash('a')}).parent_path();
+  cli.invocation.home = parent;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title"});
+
+  std::filesystem::rename(parent / "repo", parent / "moved");
+  cli.invocation.cwd = parent / "moved";
+  add_to(cli, {"add", "Title"});
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{hash('b')};
+  };
+  add_to(cli, {"add", "Title"},
+         "root changed at ~/moved; added to project webapp\n");
+}
+
+TEST_CASE("add doesn't take a new repo for one that was moved away") {
+  TestCli cli;
+  const std::filesystem::path parent =
+      enter_repo(cli, std::vector{hash('a')}).parent_path();
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title"});
+  std::filesystem::rename(parent / "repo", parent / "moved");
+  cli.invocation.cwd = parent / "moved";
+  add_to(cli, {"add", "Title"});
+
+  enter_repo(cli, std::vector{hash('b')});
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+}
+
+TEST_CASE("add asks if the repo's first commit changed and several had it") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  add_to(cli, {"add", "Title"});
+
+  const std::string projects =
+      "- webapp :: " + hash('a') + "\n- fork :: " + hash('a') + "\n";
+  put_projects(cli, projects);
+  enter_repo(cli, std::vector{hash('b')});
+  CHECK(failure(cli, {"add", "Title"}, ExitCode::invalid) ==
+        "error: this repo's root changed, and it was in projects webapp, fork; "
+        "choose one with --proj NAME, and add this to its line in projects.org "
+        "to keep the repo there: " +
+            hash('b') + "\n");
+  CHECK(projects_text(cli) == projects);
+}
+
+TEST_CASE("add registers a repo again if its project is gone") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+  put_projects(cli, "");
+  enter_repo(cli, std::vector{hash('b')});
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+  CHECK(projects_text(cli) == "- repo :: " + hash('b') + "\n");
+}
+
+TEST_CASE("add --proj NEWNAME says that this is another repo than before") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  const std::string webapp = "- webapp :: " + hash('a') + "\n";
+  put_projects(cli, webapp);
+  add_to(cli, {"add", "Title"});
+
+  enter_repo(cli, std::vector{hash('b')});
+  add_to(cli, {"add", "Title", "--proj", "other"},
+         "registered this repo as project other\n");
+  CHECK(projects_text(cli) == webapp + "- other :: " + hash('b') + "\n");
+
+  // If the first commit changes again, it's that project's.
+  enter_repo(cli, std::vector{hash('c')});
+  cli.invocation.home = cli.invocation.cwd.parent_path();
+  CHECK(add_to(cli, {"add", "Title"},
+               "root changed at ~/repo; added to project other\n")
+            .projects == std::vector<std::string>{"other"});
+  CHECK(projects_text(cli) ==
+        webapp + "- other :: " + hash('b') + " " + hash('c') + "\n");
+}
+
+TEST_CASE("add changes no project and remembers nothing if it's refused") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+  const std::string projects = projects_text(cli);
+  const std::vector<KnownRepo> known = known_repos(cli);
+
+  enter_repo(cli, std::vector{hash('b')});
+  failure(cli, {"add", "TODO conventions", "--note"}, ExitCode::invalid);
+  CHECK(projects_text(cli) == projects);
+  CHECK(known_repos(cli) == known);
+}
+
+TEST_CASE("add still knows a repo after a time without first commits") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.home = repo.parent_path();
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+  // Its .git was deleted and made again, and has no commits yet.
+  enter_repo(cli, std::vector<std::string>());
+  failure(cli, {"add", "Title"}, ExitCode::invalid);
+  enter_repo(cli, std::vector{hash('b')});
+  add_to(cli, {"add", "Title"},
+         "root changed at ~/repo; added to project repo\n");
+}
+
+TEST_CASE("add shows lines it can't read when a first commit changes") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, std::vector{hash('a')});
+  cli.invocation.home = repo.parent_path();
+  // The repo can be on the second line, under another name.
+  put_projects(cli, "- webapp :: " + hash('a') + "\nother\n");
+  add_to(cli, {"add", "Title"});
+  enter_repo(cli, std::vector{hash('b')});
+  add_to(cli, {"add", "Title"},
+         "root changed at ~/repo; added to project webapp\n"
+         "warning: projects.org, line 2: can't read other (write it like \"- "
+         "NAME :: HASH\", with quotes around a name that has spaces, or start "
+         "it with # if it's a comment)\n");
+}
+
+TEST_CASE("add doesn't remember a repo that isn't in the item's project") {
+  TestCli cli;
+  enter_repo(cli, std::vector{hash('a')});
+  add_to(cli, {"add", "Title"}, "registered this repo as project repo\n");
+  const std::vector<KnownRepo> known = known_repos(cli);
+
+  // Another jr registers another repo as "new" while this one runs git.
+  cli.invocation.root_commits = [&](const std::filesystem::path&) {
+    put_projects(cli, projects_text(cli) + "- new :: " + hash('c') + "\n");
+    return std::vector{hash('b')};
+  };
+  add_to(cli, {"add", "Title", "--proj", "new"});
+  CHECK(known_repos(cli) == known);
 }
 
 TEST_CASE("add --proj stores the projects, each one once, in the order given") {
@@ -668,11 +873,11 @@ TEST_CASE("add --needs refuses an ID that doesn't stand for one item") {
   TestCli cli;
   put(cli, "A48K7QZ2", "TODO One");
   put(cli, "A48MZZZZ", "TODO Two");
-  CHECK(needs_failure(cli, {"add", "Title", "--needs", "XYZ", "--global"},
-                      ExitCode::not_found) ==
+  CHECK(failure(cli, {"add", "Title", "--needs", "XYZ", "--global"},
+                ExitCode::not_found) ==
         "error: no item has an ID that starts with \"XYZ\"\n");
-  CHECK(needs_failure(cli, {"add", "Title", "--needs", "A48", "--global"},
-                      ExitCode::ambiguous_id) ==
+  CHECK(failure(cli, {"add", "Title", "--needs", "A48", "--global"},
+                ExitCode::ambiguous_id) ==
         "error: \"A48\" can be any of these:\n"
         "  A48K TODO One\n"
         "  A48M TODO Two\n");
@@ -684,21 +889,20 @@ TEST_CASE("add --needs refuses what is never done") {
   put(cli, "B7QM2D9X",
       "TODO Water the plants\nSCHEDULED: <2026-12-21 Mon +1w>");
   // No fix: the dependency it would remove isn't stored.
-  CHECK(needs_failure(
-            cli,
-            {"add", "Title", "--needs", "A48", "--needs", "B7Q", "--global"},
-            ExitCode::invalid) ==
-        "error: can't save this:\n"
-        "  needs A48K7QZ2, a note, which is never done\n"
-        "  needs B7QM2D9X, which repeats, so it's never done\n");
+  CHECK(
+      failure(cli,
+              {"add", "Title", "--needs", "A48", "--needs", "B7Q", "--global"},
+              ExitCode::invalid) ==
+      "error: can't save this:\n"
+      "  needs A48K7QZ2, a note, which is never done\n"
+      "  needs B7QM2D9X, which repeats, so it's never done\n");
 }
 
 TEST_CASE("add refuses a note that needs something") {
   TestCli cli;
   put(cli, "A48K7QZ2", "TODO One");
-  CHECK(needs_failure(cli,
-                      {"add", "Title", "--note", "--needs", "A48", "--global"},
-                      ExitCode::invalid) ==
+  CHECK(failure(cli, {"add", "Title", "--note", "--needs", "A48", "--global"},
+                ExitCode::invalid) ==
         "error: can't save this:\n"
         "  needs A48K7QZ2, but a note can't need anything\n");
 }
