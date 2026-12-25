@@ -225,6 +225,11 @@ Free functions:
   repo with no commits yet, plus per-project flags (=:PRIVATE:= for the leak
   check) (synced, =projects.org=, which also carries
   =#+JR_FORMAT:=).
+  - =load_registry(layout)=, =save_new_project(layout, project, lock)=,
+    =save_roots(layout, name, roots, lock)=. Saving starts from the file as it is
+    now, not as it was loaded, so changes made since then are kept. As with
+    items, the new text must read back as meant, and saving is refused as busy
+    if an editor or git changes the file meanwhile.
 - =PathCache= — repo path → project (per machine, =.cache/=).
 - =find_repo(path)= — walks up from any path (the cwd, or =about='s PATH) to
   the closest =.git= (directory, or file for worktrees/submodules), without

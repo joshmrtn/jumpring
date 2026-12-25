@@ -62,18 +62,6 @@ std::filesystem::path item_path(const StoreLayout& store, const Id& id) {
   return store.items / file_name(id);
 }
 
-// Empty if the file doesn't exist.
-std::string read_if_exists(const std::filesystem::path& path) {
-  try {
-    return read_file(path);
-  } catch (const std::system_error& error) {
-    if (error.code() == std::errc::no_such_file_or_directory) {
-      return "";
-    }
-    throw;
-  }
-}
-
 JrError cant_save(const Id& id, const std::string& reason) {
   return {"can't save " + std::string(id.text()) + ": " + reason,
           ExitCode::invalid};

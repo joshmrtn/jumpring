@@ -13,7 +13,17 @@
 namespace fs = std::filesystem;
 using jumpring::atomic_write;
 using jumpring::read_file;
+using jumpring::read_if_exists;
 using jumpring::write_file;
+
+TEST_CASE("read_if_exists is only empty for a missing file") {
+  const TempDir dir;
+  const fs::path file = dir.path() / "file";
+  CHECK(read_if_exists(file).empty());
+  write_file(file, "text");
+  CHECK(read_if_exists(file) == "text");
+  CHECK_THROWS_AS(read_if_exists(dir.path()), std::system_error);
+}
 
 TEST_CASE("atomic_write creates or replaces the file") {
   const TempDir dir;

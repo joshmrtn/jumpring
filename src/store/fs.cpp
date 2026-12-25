@@ -22,6 +22,17 @@ std::string temp_name() {
 
 } // namespace
 
+std::string read_if_exists(const std::filesystem::path& path) {
+  try {
+    return read_file(path);
+  } catch (const std::system_error& error) {
+    if (error.code() == std::errc::no_such_file_or_directory) {
+      return "";
+    }
+    throw;
+  }
+}
+
 void atomic_write(const std::filesystem::path& path, std::string_view text,
                   const std::filesystem::path& temp_dir,
                   const std::function<void()>& check) {

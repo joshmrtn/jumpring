@@ -49,7 +49,9 @@ void create_store(const StoreLayout& store) {
   }
   create_if_missing(store.gitignore, "/.cache/\n", store.cache);
   create_if_missing(store.gitattributes,
-                    "* text eol=lf\nitems/*.org merge=union\n", store.cache);
+                    "* text eol=lf\nitems/*.org merge=union\n"
+                    "projects.org merge=union\n",
+                    store.cache);
   atomic_write(store.projects, "#+JR_FORMAT: 1\n", store.cache);
 }
 

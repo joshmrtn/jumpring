@@ -537,12 +537,15 @@ Decision Record (ADR) in
   #+begin_example
   * text eol=lf
   items/*.org merge=union
+  projects.org merge=union
   #+end_example
   The most common concurrent change — two machines commenting on the same
   item — appends at the end of the file, which conflicts every time under a
   normal merge. Union merge keeps both sides. Its risk is duplicated lines
   (e.g. two =:SUMMARY:= values when both sides edited it); =jr check= reports
   duplicate properties, and validation covers what else a merge can produce.
+  In =projects.org=, two machines that each add a project change the same place
+  too, and both lines are kept.
 - Union merge never reports a conflict, so =jr check= is where merge damage
   shows up, and it spells out the fix for each case. The worst one: both
   machines changed the status (one marked it DONE, the other DROPPED),
@@ -566,7 +569,7 @@ Decision Record (ADR) in
 ├── .cache/            gitignored, per machine: index, path cache, seen-sets,
 │                      hook state, write lock
 ├── .gitignore         ignores .cache/
-└── .gitattributes     eol=lf; merge=union for items/*.org
+└── .gitattributes     eol=lf; merge=union for items/*.org and projects.org
 #+end_example
 
 - *Created on first use:* the first jr command that needs the store creates

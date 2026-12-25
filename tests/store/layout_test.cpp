@@ -40,7 +40,8 @@ TEST_CASE("create_store creates everything") {
   CHECK(content(root / "projects.org") == "#+JR_FORMAT: 1\n");
   CHECK(content(root / ".gitignore") == "/.cache/\n");
   CHECK(content(root / ".gitattributes") ==
-        "* text eol=lf\nitems/*.org merge=union\n");
+        "* text eol=lf\nitems/*.org merge=union\n"
+        "projects.org merge=union\n");
 }
 
 #ifndef _WIN32 // Windows has no permission bits like these
