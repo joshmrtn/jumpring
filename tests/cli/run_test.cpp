@@ -95,9 +95,9 @@ TEST_CASE("run gives any other failure its own exit code") {
   CHECK(output.exit_code == ExitCode::failed);
 }
 
-TEST_CASE("jumpring has no commands yet") {
+TEST_CASE("run knows jumpring's own commands") {
   TestCli cli;
-  const Output output = cli.run({"add", "Title"});
-  CHECK(output.err == "error: unknown command add (there are none yet)\n");
+  const Output output = cli.run({"ad", "Title"});
+  CHECK(output.err == "error: unknown command ad (known: add)\n");
   CHECK(output.exit_code == ExitCode::invalid);
 }

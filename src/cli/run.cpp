@@ -1,6 +1,9 @@
 #include "cli/run.hpp"
 
+#include "cli/commands.hpp"
+
 #include <algorithm>
+#include <array>
 #include <exception>
 
 namespace jumpring {
@@ -44,7 +47,10 @@ Output failure(const std::exception& error, ExitCode code) {
 
 } // namespace
 
-Output run(const Invocation& invocation) { return run(invocation, {}); }
+Output run(const Invocation& invocation) {
+  const std::array commands = {add_command()};
+  return run(invocation, commands);
+}
 
 Output run(const Invocation& invocation, std::span<const Command> commands) {
   try {

@@ -56,6 +56,7 @@ jumpring::Invocation real_invocation(int argc, const char* const* argv) {
       .args = jumpring::utf8_args(argc, argv),
       .env = jumpring::utf8_env(),
       .cwd = std::filesystem::current_path(),
+      .home = jumpring::home_dir(),
       .read_stdin = read_stdin,
       .now = now,
       .today = date_of(local),

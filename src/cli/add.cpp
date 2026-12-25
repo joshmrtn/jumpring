@@ -1,0 +1,125 @@
+#include "cli/args.hpp"
+#include "cli/commands.hpp"
+#include "cli/open_store.hpp"
+#include "cli/run.hpp"
+#include "core/error.hpp"
+#include "core/id.hpp"
+#include "core/item.hpp"
+#include "core/org_lines.hpp"
+#include "core/prefix_table.hpp"
+#include "core/timestamp.hpp"
+#include "store/items.hpp"
+#include "store/layout.hpp"
+#include "store/lock.hpp"
+
+#include <array>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+
+namespace jumpring {
+
+namespace {
+
+constexpr std::array add_flags = {
+    FlagSpec{.name = "-s", .kind = FlagKind::value},
+    FlagSpec{.name = "-p", .kind = FlagKind::value},
+    FlagSpec{.name = "--note", .kind = FlagKind::toggle},
+    FlagSpec{.name = "--global", .kind = FlagKind::toggle},
+};
+
+[[noreturn]] void refuse(const std::string& message) {
+  throw JrError(message, ExitCode::invalid);
+}
+
+// `text` without blanks around it. Refuses what can't go on one line of the
+// item's file. `what` names it in the message.
+std::string one_line(std::string_view text, const std::string& what) {
+  text = trim(text);
+  if (text.empty()) {
+    refuse(what + " is empty");
+  }
+  if (text.find_first_of("\r\n") != std::string_view::npos) {
+    refuse(what + " must be one line");
+  }
+  return std::string(text);
+}
+
+std::string title(const Args& args) {
+  if (args.positionals.empty()) {
+    refuse("add needs a title: jr add \"Fix the login page\"");
+  }
+  if (args.positionals.size() > 1) {
+    refuse("add takes one title; put quotes around it if it has spaces");
+  }
+  return one_line(args.positionals.front(), "the title");
+}
+
+std::optional<std::string> summary(const Args& args) {
+  const std::optional<std::string> text = args.value("-s");
+  return text ? std::optional(one_line(*text, "the summary")) : std::nullopt;
+}
+
+std::optional<int> priority(const Args& args) {
+  const std::optional<std::string> text = args.value("-p");
+  if (!text) {
+    return std::nullopt;
+  }
+  if (*text != "1" && *text != "2" && *text != "3") {
+    refuse("-p must be 1, 2 or 3 (1 is the highest)");
+  }
+  return text->front() - '0';
+}
+
+// Who runs jr, if JR_AUTHOR says so.
+std::optional<std::string> author(const Invocation& invocation) {
+  const auto name = invocation.env.find("JR_AUTHOR");
+  if (name == invocation.env.end() || trim(name->second).empty()) {
+    return std::nullopt;
+  }
+  return one_line(name->second, "JR_AUTHOR");
+}
+
+Item new_item(const Id& id, const Invocation& invocation, const Args& args) {
+  const bool note = args.has("--note");
+  return {
+      .id = id,
+      .title = title(args),
+      .status = note ? Status::none : Status::todo,
+      .kind = note ? Kind::note : Kind::todo,
+      .priority = priority(args),
+      .created = Timestamp{.date = invocation.today,
+                           .time = invocation.time,
+                           .active = false},
+      .author = author(invocation),
+      .summary = summary(args),
+  };
+}
+
+Output add(Context& context, const Args& args) {
+  const Invocation& invocation = context.invocation;
+  if (!args.has("--global")) {
+    refuse("jr can't tell projects apart yet; add --global to make an item "
+           "that belongs to none");
+  }
+
+  const StoreLayout store = open_store(invocation);
+  // Taken before loading, so that no other jr can add the same ID in between.
+  const WriteLock lock(store.lock);
+  const PrefixTable ids =
+      load_metadata(store, invocation.now).snapshot.prefix_table();
+
+  std::mt19937_64 rng(invocation.seed);
+  const Id id = Id::generate(rng, ids.ids());
+  save_new_item(store, new_item(id, invocation, args), lock);
+  return {.out = ids.handle(id) + "\n"};
+}
+
+} // namespace
+
+Command add_command() {
+  return {.name = "add", .flags = add_flags, .handler = add};
+}
+
+} // namespace jumpring
