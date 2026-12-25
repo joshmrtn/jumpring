@@ -486,6 +486,32 @@ void create_private_dir(const std::filesystem::path& path) {
   }
 }
 
+bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
+  std::filesystem::path left = a;
+  std::filesystem::path right = b;
+  left.make_preferred(); // turns / into a backslash
+  right.make_preferred();
+  // Compares as the file system does, whatever the user's language. A length of
+  // -1 means that the text ends at its zero character.
+  if (CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) !=
+      CSTR_EQUAL) {
+    return false;
+  }
+  if (left == right) {
+    return true;
+  }
+  // Only the case differs. That matters in some directories, so see whether
+  // both names lead to the same place.
+  std::error_code error;
+  const bool same = std::filesystem::equivalent(left, right, error);
+  if (!error) {
+    return same;
+  }
+  // At least one doesn't exist. If the other does, they're different names.
+  return std::filesystem::exists(left, error) ==
+         std::filesystem::exists(right, error);
+}
+
 std::int64_t file_time(std::chrono::system_clock::time_point time) {
   // FILETIME counts from 1601 in steps of 100 ns, and system_clock from 1970.
   using Ticks = std::chrono::duration<std::int64_t, std::ratio<1, 10'000'000>>;

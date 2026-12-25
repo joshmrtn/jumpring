@@ -84,6 +84,16 @@ void rename_replace(
 // closed to other users.
 void create_private_dir(const std::filesystem::path& path);
 
+// Whether two absolute paths are spelled the same, going by the system's rules.
+// Windows ignores upper and lower case, also in letters like É, and takes
+// either slash. POSIX compares exactly. Two names of one file (a symlink, say)
+// are different paths.
+//
+// Windows can make single directories case-sensitive, mostly for WSL. So if
+// only the case differs, this looks on the disk whether both lead to the same
+// place. If neither exists, they count as the same.
+bool same_path(const std::filesystem::path& a, const std::filesystem::path& b);
+
 struct DirEntry {
   std::string name; // UTF-8, without the directory
   // When the file last changed, in the system's own unit and epoch. Only

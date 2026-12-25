@@ -327,6 +327,9 @@ compare with =std::errc= values (a file deleted since it was listed is
   the system's own unit, only for comparing with an earlier value.
 - =file_time(time) → mtime= — a moment in =list_dir='s unit, to tell how old a
   file is.
+- =same_path(a, b)= — Windows: ignores case (=CompareStringOrdinal=) and takes
+  either slash. If only the case differs, it checks on the disk that both are
+  the same place, since single directories can be case-sensitive. POSIX: exact.
 - =create_private_dir(path)= — a directory only its owner can open. POSIX:
   =mkdir= with mode 0700. Windows: an ordinary directory.
 - =rename_replace(from, to)= — atomic replace. Windows: rename the open
@@ -347,8 +350,8 @@ compare with =std::errc= values (a file deleted since it was listed is
 - =home_dir()= — Windows: =%USERPROFILE%= (never =HOME= or =%APPDATA%=);
   POSIX: =$HOME=.
 - =normalize_path(text) → path= — Windows: accepts either slash, maps Git
-  Bash's =/c/…= to =C:/…=; comparisons of normalized paths are
-  case-insensitive on Windows. POSIX: unchanged.
+  Bash's =/c/…= to =C:/…=. POSIX: unchanged. Compare the results with
+  =same_path=.
 
 * Data flow
 

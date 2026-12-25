@@ -251,6 +251,10 @@ void create_private_dir(const std::filesystem::path& path) {
   }
 }
 
+bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
+  return a == b;
+}
+
 std::int64_t file_time(std::chrono::system_clock::time_point time) {
   return std::chrono::nanoseconds(time.time_since_epoch()).count();
 }
