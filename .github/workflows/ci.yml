@@ -30,10 +30,10 @@ jobs:
       SAN: -fsanitize=address,undefined -fno-sanitize-recover=all
     steps:
       - uses: actions/checkout@v5
-      - name: Install g++ and make
+      - name: Install g++, make and git (some tests run git)
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends g++ make
+          apt-get install -y --no-install-recommends g++ make git
           g++ --version
       - name: Test with sanitizers
         run: make -j"$(nproc)" test CXXFLAGS="-Werror $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN"
@@ -52,7 +52,9 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
+          # git: some tests run it.
+          install: >-
+            git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
       - name: Test
         run: |
           g++ --version

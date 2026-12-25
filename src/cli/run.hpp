@@ -4,12 +4,12 @@
 #include "core/date.hpp"
 #include "core/error.hpp"
 #include "core/timestamp.hpp"
+#include "platform/platform.hpp"
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -22,12 +22,16 @@ namespace jumpring {
 // user's own store.
 struct Invocation {
   std::vector<std::string> args; // without the program's name
-  std::map<std::string, std::string, std::less<>> env;
+  Environment env;
   std::filesystem::path cwd;
   std::filesystem::path home; // empty if the system doesn't say
   // Reads all of stdin. A function, since reading when nobody asked for it
   // would wait forever at a terminal.
   std::function<std::string()> read_stdin;
+  // root_commits() from cli/git.hpp. Tests pass their own, so they don't need
+  // git.
+  std::function<std::vector<std::string>(const std::filesystem::path& repo)>
+      root_commits;
 
   // The same moment twice: for comparing with file times, and as the user's
   // clock shows it.
