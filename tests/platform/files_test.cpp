@@ -29,6 +29,7 @@ using jumpring::FileLockPtr;
 using jumpring::list_dir;
 using jumpring::read_file;
 using jumpring::rename_replace;
+using jumpring::same_path;
 using jumpring::try_lock_file;
 using jumpring::write_file;
 
@@ -226,6 +227,58 @@ TEST_CASE("a reader never sees a half-written or missing file") {
   writer.get(); // throws what the writer threw, if it did
   CHECK(whole);
 }
+
+TEST_CASE("same_path compares whole paths") {
+  CHECK(same_path("/projects/webapp", "/projects/webapp"));
+  CHECK_FALSE(same_path("/projects/webapp", "/projects/web"));
+  CHECK_FALSE(same_path("/projects/web", "/projects/webapp"));
+  CHECK_FALSE(same_path("/projects/webapp", ""));
+}
+
+TEST_CASE("same_path ignores case only on Windows") {
+#ifdef _WIN32
+  const bool ignores_case = true;
+#else
+  const bool ignores_case = false;
+#endif
+  CHECK(same_path("/Projects/WebApp", "/projects/webapp") == ignores_case);
+  CHECK(same_path(u8"/projects/\u00c9t\u00e9", u8"/projects/\u00e9T\u00c9") ==
+        ignores_case);
+  // Never the same letter, whatever the case.
+  CHECK_FALSE(same_path(u8"/projects/\u00e9t\u00e9", "/projects/ete"));
+}
+
+#ifdef _WIN32 // elsewhere, a backslash is part of a name
+TEST_CASE("same_path takes either slash on Windows") {
+  CHECK(same_path("C:/Projects/webapp", "c:\\projects\\webapp"));
+  CHECK(same_path("//server/share/webapp", "\\\\SERVER\\share\\webapp"));
+}
+
+TEST_CASE("same_path tells directories apart where Windows does") {
+  const TempDir dir;
+  const fs::path upper = dir.path() / "Repo";
+  const fs::path lower = dir.path() / "repo";
+
+  fs::create_directory(upper);
+  CHECK(same_path(upper, lower)); // two spellings of one directory
+  fs::remove(upper);
+
+  // From here on, names in `dir` that differ in case are different names.
+  const jumpring::ProcessResult result =
+      jumpring::run_process("fsutil", {"file", "setCaseSensitiveInfo",
+                                       dir.path().string(), "enable"});
+  if (result.exit_code != 0) {
+    MESSAGE("skipped the rest, no case-sensitive directories here: ",
+            result.output);
+    return;
+  }
+  fs::create_directory(upper);
+  CHECK_FALSE(same_path(upper, lower)); // only one exists
+  fs::create_directory(lower);
+  CHECK_FALSE(same_path(upper, lower));
+  CHECK(same_path(lower, lower));
+}
+#endif
 
 TEST_CASE("list_dir returns the files with their sizes") {
   const TempDir dir;
