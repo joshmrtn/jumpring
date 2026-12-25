@@ -22,12 +22,6 @@ struct ProjectLine {
   std::size_t roots_end = 0; // where another hash can go: before any path
 };
 
-// Git writes hashes in lower case: 40 digits, or 64 in a SHA-256 repo.
-bool is_hash(std::string_view word) {
-  return (word.size() == 40 || word.size() == 64) &&
-         word.find_first_not_of("0123456789abcdef") == word.npos;
-}
-
 bool is_absolute_path(std::string_view text) {
   const auto is_slash = [](char c) { return c == '/' || c == '\\'; };
   if (text.starts_with('~')) {
@@ -133,6 +127,11 @@ Finding bad_value(std::size_t line, const std::string& name,
 }
 
 } // namespace
+
+bool is_hash(std::string_view text) {
+  return (text.size() == 40 || text.size() == 64) &&
+         text.find_first_not_of("0123456789abcdef") == text.npos;
+}
 
 ParsedRegistry parse_registry(std::string_view text) {
   ParsedRegistry result;

@@ -230,7 +230,15 @@ Free functions:
     now, not as it was loaded, so changes made since then are kept. As with
     items, the new text must read back as meant, and saving is refused as busy
     if an editor or git changes the file meanwhile.
-- =PathCache= — repo path → project (per machine, =.cache/=).
+- Path cache — repo path → root commits (per machine, =.cache/paths=), so that
+  jr can recognize a repo without running git. It doesn't hold the project's
+  name: that comes from the registry, where it can change.
+  - =load_path_cache(layout)=, =known_roots(repos, path)=,
+    =remember_repo(layout, repo)=. Paths are compared with =same_path=, so there's
+    one entry per repo, however its path was spelled. As with the index, none of
+    these fail because of the file, and no lock is needed.
+  - format: a line with the version, then one line per repo: its root commits, a
+    tab, the path, a zero character. That's the one character no path can have.
 - =find_repo(path)= — walks up from any path (the cwd, or =about='s PATH) to
   the closest =.git= (directory, or file for worktrees/submodules), without
   running git. Fingerprints come from the injected git function, for unseen
@@ -359,7 +367,7 @@ compare with =std::errc= values (a file deleted since it was listed is
 1. Resolve =JR_DIR=.
 2. Take the =WriteLock=.
 3. Load the =Index=; refresh changed files.
-4. Resolve the current project (=find_repo()= → =PathCache= → =Registry=).
+4. Resolve the current project (=find_repo()= → path cache → registry).
 5. Apply the change to an in-memory copy. Expand mentions in any new text
    (ambiguous or unknown → error). Expand hand-typed short mentions already
    in the item's text that now resolve uniquely; leave the rest for

@@ -23,7 +23,8 @@ void create_if_missing(const std::filesystem::path& file, std::string_view text,
 StoreLayout::StoreLayout(const std::filesystem::path& root)
     : items(root / "items"), projects(root / "projects.org"),
       cache(root / ".cache"), lock(cache / "lock"), index(cache / "index"),
-      gitignore(root / ".gitignore"), gitattributes(root / ".gitattributes") {}
+      paths(cache / "paths"), gitignore(root / ".gitignore"),
+      gitattributes(root / ".gitattributes") {}
 
 void create_store(const StoreLayout& store) {
   // None of these do anything for a directory that exists. The store's own
