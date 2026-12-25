@@ -16,8 +16,14 @@ namespace jumpring {
 
 namespace {
 
+// For git's command line. On Windows with forward slashes, since MSYS2's git
+// takes \\ for a single backslash. Not generic_u8string(), which makes
+// /server/share of the network path \\server\share.
 std::string utf8(const std::filesystem::path& path) {
-  const std::u8string text = path.u8string();
+  std::u8string text = path.u8string();
+  if constexpr (std::filesystem::path::preferred_separator == '\\') {
+    std::ranges::replace(text, u8'\\', u8'/');
+  }
   return {text.begin(), text.end()};
 }
 
