@@ -21,7 +21,7 @@ std::string utf8(const std::filesystem::path& path) {
 }
 
 // What git gets to see of the environment.
-Environment git_env(const std::filesystem::path& repo) {
+Environment git_env() {
   Environment env = utf8_env();
   // When a git hook runs jr, these can be about the hook's own repo. From
   // `git rev-parse --local-env-vars`.
@@ -33,8 +33,6 @@ Environment git_env(const std::filesystem::path& repo) {
         "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE"}) {
     env.erase(name);
   }
-  // If this .git is broken, don't go on to a repo further up.
-  env["GIT_CEILING_DIRECTORIES"] = utf8(repo.parent_path());
   // Never contact a remote, not even for a commit that a partial clone lacks.
   env["GIT_NO_LAZY_FETCH"] = "1";
   return env;
@@ -48,7 +46,7 @@ ProcessResult run_git(const std::filesystem::path& repo,
   // Replaced commits (git replace) only exist in this clone.
   args.insert(args.begin(), {"-C", utf8(repo), "--no-replace-objects"});
   try {
-    return run_process("git", args, git_env(repo));
+    return run_process("git", args, git_env());
   } catch (const std::system_error& error) {
     if (error.code() == std::errc::no_such_file_or_directory) {
       throw JrError("can't find git, which jr needs to recognize the repo " +
@@ -56,6 +54,28 @@ ProcessResult run_git(const std::filesystem::path& repo,
                     ExitCode::failed);
     }
     throw;
+  }
+}
+
+[[noreturn]] void cant_read(const std::filesystem::path& repo,
+                            std::string_view why) {
+  why = why.substr(0, why.find_last_not_of("\r\n") + 1);
+  throw JrError("git can't read the repo " + utf8(repo) + ": " +
+                    std::string(why),
+                ExitCode::failed);
+}
+
+// Throws JrError unless git takes `repo` itself for a repo. If the .git there
+// is damaged, git goes on to a repo further up, without a word.
+void check_repo(const std::filesystem::path& repo) {
+  // Prints where in the repo this is: an empty line at the top.
+  const ProcessResult result = run_git(repo, {"rev-parse", "--show-prefix"});
+  if (result.exit_code != 0) {
+    cant_read(repo, result.output);
+  }
+  // There can be warnings above it.
+  if (result.output != "\n" && !result.output.ends_with("\n\n")) {
+    cant_read(repo, "its .git is damaged");
   }
 }
 
@@ -68,6 +88,7 @@ bool is_hash(std::string_view text) {
 } // namespace
 
 std::vector<std::string> root_commits(const std::filesystem::path& repo) {
+  check_repo(repo);
   // The -- says that HEAD isn't a file.
   ProcessResult result =
       run_git(repo, {"rev-list", "--max-parents=0", "HEAD", "--"});
@@ -78,10 +99,7 @@ std::vector<std::string> root_commits(const std::filesystem::path& repo) {
                             "--remotes", "--tags", "--"});
   }
   if (result.exit_code != 0) {
-    throw JrError(
-        "git can't read the repo " + utf8(repo) + ": " +
-            result.output.substr(0, result.output.find_last_not_of("\r\n") + 1),
-        ExitCode::failed);
+    cant_read(repo, result.output);
   }
 
   std::vector<std::string> roots;

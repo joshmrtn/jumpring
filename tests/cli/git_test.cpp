@@ -178,4 +178,10 @@ TEST_CASE("root_commits doesn't use a repo further up") {
   outer.set_head(outer.commit("outer"));
   std::filesystem::create_directories(dir.path() / "inner" / ".git");
   CHECK_THROWS_AS(root_commits(dir.path() / "inner"), jumpring::JrError);
+
+  // A crash can leave an empty HEAD behind.
+  Repo damaged(dir.path() / "damaged");
+  damaged.set_head(damaged.commit("first"));
+  jumpring::write_file(dir.path() / "damaged" / ".git" / "HEAD", "");
+  CHECK_THROWS_AS(root_commits(dir.path() / "damaged"), jumpring::JrError);
 }
