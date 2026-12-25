@@ -221,12 +221,10 @@ Free functions:
   check) (synced, =projects.org=, which also carries
   =#+JR_FORMAT:=).
 - =PathCache= — repo path → project (per machine, =.cache/=).
-- =RepoLocator= — =find_root(path)= by walking up from any path (the cwd, or
-  =about='s PATH) for =.git= (directory, or file for worktrees/submodules);
-  =fingerprint(root)= via the injected git function, for unseen paths, on
-  write commands and in =check= (never on a read of a known path), and
-  skipped for shallow clones (a =shallow= file in the git directory, found by
-  following =.git='s =gitdir:= and =commondir= for worktrees and submodules).
+- =find_repo(path)= — walks up from any path (the cwd, or =about='s PATH) to
+  the closest =.git= (directory, or file for worktrees/submodules), without
+  running git. Fingerprints come from the injected git function, for unseen
+  paths, on write commands and in =check= (never on a read of a known path).
 - =SeenSet= — items already shown under a =--once= key, with each item's
   version (content hash from the index). Pruned by age.
 - =HookState= — per hook key, the little the hook handlers remember (e.g.
@@ -340,7 +338,7 @@ compare with =std::errc= values (a file deleted since it was listed is
 1. Resolve =JR_DIR=.
 2. Take the =WriteLock=.
 3. Load the =Index=; refresh changed files.
-4. Resolve the current project (=RepoLocator= → =PathCache= → =Registry=).
+4. Resolve the current project (=find_repo()= → =PathCache= → =Registry=).
 5. Apply the change to an in-memory copy. Expand mentions in any new text
    (ambiguous or unknown → error). Expand hand-typed short mentions already
    in the item's text that now resolve uniquely; leave the rest for
