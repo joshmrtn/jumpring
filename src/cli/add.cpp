@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
@@ -17,6 +18,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace jumpring {
 
@@ -24,6 +26,7 @@ namespace {
 
 constexpr std::array add_flags = {
     FlagSpec{.name = "-s", .kind = FlagKind::value},
+    FlagSpec{.name = "-d", .kind = FlagKind::value},
     FlagSpec{.name = "-p", .kind = FlagKind::value},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
@@ -61,6 +64,12 @@ std::optional<std::string> summary(const Args& args) {
   return text ? std::optional(one_line(*text, "the summary")) : std::nullopt;
 }
 
+// Empty without -d.
+std::string description(const Invocation& invocation, const Args& args) {
+  const std::optional<std::string> text = args.value("-d");
+  return text ? long_text(invocation, *text, "the description") : "";
+}
+
 std::optional<int> priority(const Args& args) {
   const std::optional<std::string> text = args.value("-p");
   if (!text) {
@@ -81,7 +90,8 @@ std::optional<std::string> author(const Invocation& invocation) {
   return one_line(name->second, "JR_AUTHOR");
 }
 
-Item new_item(const Id& id, const Invocation& invocation, const Args& args) {
+Item new_item(const Id& id, const Invocation& invocation, const Args& args,
+              std::string description) {
   const bool note = args.has("--note");
   return {
       .id = id,
@@ -94,6 +104,7 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args) {
                            .active = false},
       .author = author(invocation),
       .summary = summary(args),
+      .description = std::move(description),
   };
 }
 
@@ -104,6 +115,10 @@ Output add(Context& context, const Args& args) {
            "that belongs to none");
   }
 
+  // Before taking the lock: it may wait for stdin, and others shouldn't have to
+  // wait for that too.
+  std::string text = description(invocation, args);
+
   const StoreLayout store = open_store(invocation);
   // Taken before loading, so that no other jr can add the same ID in between.
   const WriteLock lock(store.lock);
@@ -112,7 +127,7 @@ Output add(Context& context, const Args& args) {
 
   std::mt19937_64 rng(invocation.seed);
   const Id id = Id::generate(rng, ids.ids());
-  save_new_item(store, new_item(id, invocation, args), lock);
+  save_new_item(store, new_item(id, invocation, args, std::move(text)), lock);
   return {.out = ids.handle(id) + "\n"};
 }
 

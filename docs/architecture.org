@@ -248,6 +248,8 @@ Free functions:
 - =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
   found" or "ambiguous" error), and an item into one line of output. Shared by
   the commands that take an ID.
+- =long_text= — turns a description from the command line or stdin into org
+  text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
   of functions, not a class per command.
 - =Args= — small parser driven by a per-command flag spec.

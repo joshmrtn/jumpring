@@ -9,6 +9,7 @@
 #include "test_cli.hpp"
 
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -161,4 +162,88 @@ TEST_CASE("add refuses a title that org would read as something else") {
   // Fine for a TODO: only the first keyword counts.
   CHECK(add_one(cli, {"add", "TODO conventions", "--global"}).title ==
         "TODO conventions");
+}
+
+TEST_CASE("add -d stores a description, ending in one newline") {
+  for (const char* text :
+       {"One\n\n  Two", "One\n\n  Two\n", "\n \nOne\n\n  Two\n\n",
+        "One\r\n\r\n  Two\r\n", "One\r\r\n\n  Two\r"}) {
+    CAPTURE(text);
+    TestCli cli;
+    CHECK(add_one(cli, {"add", "Title", "-d", text, "--global"}).description ==
+          "One\n\n  Two\n");
+  }
+}
+
+TEST_CASE("add -d keeps the indentation of the first line") {
+  TestCli cli;
+  CHECK(add_one(cli, {"add", "Title", "-d", "\n  code\ntext", "--global"})
+            .description == "  code\ntext\n");
+}
+
+TEST_CASE("add -d - reads the description from stdin") {
+  TestCli cli;
+  // Some Windows programs start piped text with a byte order mark.
+  cli.invocation.read_stdin = [] {
+    return std::string("\xEF\xBB\xBF* one\r\n* two\r\n");
+  };
+  CHECK(add_one(cli, {"add", "Title", "-d", "-", "--global"}).description ==
+        " * one\n * two\n");
+}
+
+TEST_CASE("add reads stdin only for -d -") {
+  TestCli cli;
+  cli.invocation.read_stdin = []() -> std::string {
+    throw std::runtime_error("stdin was read");
+  };
+  CHECK(
+      add_one(cli, {"add", "Title", "-d", "- item", "--global"}).description ==
+      "- item\n");
+}
+
+TEST_CASE("add doesn't hold the lock while it waits for stdin") {
+  TestCli cli;
+  const StoreLayout store(cli.store());
+  cli.invocation.read_stdin = [&] {
+    std::filesystem::create_directories(store.lock.parent_path());
+    CHECK(jumpring::try_lock_file(store.lock));
+    return std::string("text");
+  };
+  CHECK(add_one(cli, {"add", "Title", "-d", "-", "--global"}).description ==
+        "text\n");
+}
+
+TEST_CASE("add -d keeps lines with stars from becoming headings") {
+  TestCli cli;
+  const std::string text = "* one\n  * nested\n** Comments\n*bold*\n**\n"
+                           "*** [2026-12-20 Sun 09:00] me";
+  const Item item = add_one(cli, {"add", "Title", "-d", text, "--global"});
+  CHECK(item.description == " * one\n  * nested\n ** Comments\n*bold*\n**\n"
+                            " *** [2026-12-20 Sun 09:00] me\n");
+  CHECK(item.comments.empty());
+}
+
+TEST_CASE("add -d leaves other Markdown and org as it is") {
+  TestCli cli;
+  const std::string text = "# Heading\n```sh\n# install\nmake\n```\n"
+                           "| a | b |\n#+begin_src sh\nls\n#+end_src\n"
+                           ":NOTE:\ntext\n:END:\n-----\n[fn:1] foot\n: x\n";
+  CHECK(add_one(cli, {"add", "Title", "-d", text, "--global"}).description ==
+        text);
+}
+
+TEST_CASE("add refuses a description it can't store") {
+  TestCli cli;
+  for (const char* text : {"", " \r\n\n"}) {
+    CAPTURE(text);
+    CHECK(refusal(cli, {"add", "Title", "-d", text, "--global"}) ==
+          "error: the description is empty\n");
+  }
+  // Org would read these as the item's log.
+  for (const char* text : {"- Note taken on [2026-12-20 Sun 09:00]",
+                           ":LOGBOOK:\ntext\n:END:", ":LOGBOOK:\ntext"}) {
+    CAPTURE(text);
+    CHECK(refusal(cli, {"add", "Title", "-d", text, "--global"})
+              .starts_with("error: can't save "));
+  }
 }
