@@ -18,6 +18,10 @@
 // files never breaks one apart. Lines that start with # are comments.
 namespace jumpring {
 
+// Whether this is a commit hash in full, as git writes them: in lower case, 40
+// digits, or 64 in a SHA-256 repo.
+bool is_hash(std::string_view text);
+
 struct Project {
   std::string name;
   // Hashes of root commits, in full: a repo with one of these is the project's.

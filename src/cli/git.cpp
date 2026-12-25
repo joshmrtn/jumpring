@@ -1,6 +1,7 @@
 #include "cli/git.hpp"
 
 #include "core/error.hpp"
+#include "core/registry.hpp"
 #include "platform/platform.hpp"
 
 #include <algorithm>
@@ -90,12 +91,6 @@ bool is_shallow(const std::filesystem::path& repo) {
     cant_read(repo, "its .git is damaged");
   }
   return shallow;
-}
-
-// SHA-1, or SHA-256 in newer repos.
-bool is_hash(std::string_view text) {
-  return (text.size() == 40 || text.size() == 64) &&
-         text.find_first_not_of("0123456789abcdef") == text.npos;
 }
 
 } // namespace
