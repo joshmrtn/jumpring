@@ -502,7 +502,8 @@ Decision Record (ADR) in
 - The fields of =ls= are id, kind (=todo= or =note=), status, priority, due (the
   date of the deadline), project, title and summary. An item without a project
   has =global= there, so no project can have that name. Files that can't be read,
-  or have damaged properties, are named on stderr.
+  or have damaged properties, are named on stderr. =ready= has the same fields
+  without kind and status, since it only lists open TODOs.
 - *JSON only at the harness boundary.* =jumpring hook= is the one place jr
   reads and writes JSON, because that's the protocol Claude Code's hooks
   speak (see [[*Integrations]]). No user-facing command has a JSON mode in
