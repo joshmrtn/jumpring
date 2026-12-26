@@ -418,10 +418,13 @@ Decision Record (ADR) in
     repo, and registers it as a new project.
 - Read commands avoid spawning git (~30–50 ms on Windows): walk up from cwd to
   find =.git= (a directory, or a file for worktrees/submodules), then look the
-  path up in a local path cache. git runs only in =jr check=, and on write
-  commands that need the current repo's project: =jr add= without =--proj= or
-  =--global=, or with a new name. That is when a known path's first commit or
-  changed root is noticed; a read command never updates the registry.
+  path up in a local path cache. They run git only if the cache doesn't have
+  the path, as in a fresh clone, and remember the result. If the repo has no
+  project, they say so on stderr and show the global items. A read command never
+  updates the registry.
+- Otherwise git runs only in =jr check=, and on write commands that need the
+  current repo's project: =jr add= without =--proj= or =--global=, or with a new
+  name. That is when a known path's first commit or changed root is noticed.
 - Unseen path whose fingerprint is already registered: the repo moved. jr
   updates the path *silently* — paths are only lookup hints.
 - Project *names* are human labels written into item files, so jr never changes
@@ -439,6 +442,7 @@ Decision Record (ADR) in
     colon ends the name in =NAME:path=, and a double quote can't be written in
     =projects.org=.
   If several projects have the repo's root commit (forks), jr asks which one.
+  Read commands don't ask, and show the items of all of them.
 - An item's =:PROJECT:= holds zero or more names: zero = global (outside any
   repo, or e.g. OS configuration), several = spans repos.
 - =projects.org= has one line per project, as an org list:

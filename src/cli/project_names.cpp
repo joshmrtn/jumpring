@@ -14,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace jumpring {
@@ -105,10 +106,11 @@ std::string shown_path(const std::filesystem::path& path,
   return {text.begin(), text.end()};
 }
 
-// Why a repo without root commits can't be recognized.
-const char* no_roots_reason(const CurrentRepo& repo) {
-  return repo.roots ? "it has no commits"
-                    : "it's a shallow clone, without its first commits";
+// Why a repo can't be recognized, if root_commits() gave none.
+const char*
+no_roots_reason(const std::optional<std::vector<std::string>>& roots) {
+  return roots ? "it has no commits"
+               : "it's a shallow clone, without its first commits";
 }
 
 } // namespace
@@ -174,7 +176,7 @@ default_projects(const ParsedRegistry& registry,
       repo->roots.value_or(std::vector<std::string>());
   if (roots.empty()) {
     refuse("jr can't recognize this repo yet: " +
-           std::string(no_roots_reason(*repo)) +
+           std::string(no_roots_reason(repo->roots)) +
            "; use --proj with a project that's there, or --global");
   }
   std::vector<std::string> known = projects_with(registry, roots);
@@ -236,6 +238,33 @@ std::string changed_root_line(const Invocation& invocation,
          "; added to project " + project + "\n";
 }
 
+CurrentProjects current_projects(const Invocation& invocation,
+                                 const StoreLayout& store,
+                                 const ParsedRegistry& registry) {
+  const std::optional<std::filesystem::path> repo = find_repo(invocation.cwd);
+  if (!repo) {
+    return {};
+  }
+  std::optional<std::vector<std::string>> roots =
+      known_roots(load_path_cache(store), *repo);
+  if (!roots || roots->empty()) {
+    roots = invocation.root_commits(*repo);
+    if (!roots || roots->empty()) {
+      return {.names = {},
+              .hint = "jr can't recognize this repo yet: " +
+                      std::string(no_roots_reason(roots)) +
+                      "; use --proj NAME to see a project\n"};
+    }
+    remember_repo(store, {.path = *repo, .roots = *roots});
+  }
+  std::vector<std::string> names = projects_with(registry, *roots);
+  if (names.empty()) {
+    return {.names = {},
+            .hint = "this repo has no project yet; jr add registers it\n"};
+  }
+  return {.names = std::move(names)};
+}
+
 std::optional<Project> new_project(const ParsedRegistry& registry,
                                    const std::vector<std::string>& names,
                                    const std::optional<CurrentRepo>& repo) {
@@ -260,7 +289,7 @@ std::optional<Project> new_project(const ParsedRegistry& registry,
   if (roots.empty()) {
     refuse(unknown_project(registry, name) +
            "\nThis repo can't be added as a new project yet: " +
-           no_roots_reason(*repo) +
+           no_roots_reason(repo->roots) +
            ". Use --global, or a project that's there.");
   }
   if (unknown.size() > 1) {
