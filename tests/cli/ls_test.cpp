@@ -165,6 +165,49 @@ TEST_CASE("ls sorts the items") {
   CHECK(ids(cli) == "C10 B10 A10");
 }
 
+TEST_CASE("ls filters by status and kind") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO Open");
+  put(cli, "B1000000", "A note");
+  put(cli, "C1000000", "DONE Finished");
+  put(cli, "D1000000", "DROPPED Never mind");
+  put(cli, "E1000000", "DROPPED An old note", ":KIND:     note\n");
+  CHECK(ids(cli) == "A10 B10");
+  CHECK(ids(cli, {"--open"}) == "A10");
+  CHECK(ids(cli, {"--notes"}) == "B10");
+  CHECK(ids(cli, {"--done"}) == "C10");
+  CHECK(ids(cli, {"--dropped"}) == "D10 E10");
+  CHECK(ids(cli, {"--all"}) == "A10 B10 C10 D10 E10");
+}
+
+TEST_CASE("ls takes one status filter at a time") {
+  TestCli cli;
+  CHECK(refusal(cli, {"--done", "--open"}) ==
+        "error: --open and --done can't be used together; --all shows "
+        "everything\n");
+  CHECK(refusal(cli, {"--all", "--notes"}) ==
+        "error: --notes and --all can't be used together; --all shows "
+        "everything\n");
+}
+
+TEST_CASE("ls -p shows the TODOs with that priority") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO [#A] High");
+  put(cli, "B1000000", "TODO [#B] Medium");
+  put(cli, "C1000000", "TODO None");
+  put(cli, "D1000000", "TODO [#C] Low");
+  put(cli, "E1000000", "A note");
+  put(cli, "F1000000", "DONE [#A] Finished");
+  CHECK(ids(cli, {"-p", "1"}) == "A10");
+  // As in org, no priority is the same as [#B].
+  CHECK(ids(cli, {"-p", "2"}) == "B10 C10");
+  CHECK(ids(cli, {"-p", "3"}) == "D10");
+  CHECK(ids(cli, {"-p", "1", "--all"}) == "A10 F10");
+  CHECK(ids(cli, {"-p", "2", "--notes"}) == "");
+  CHECK(refusal(cli, {"-p", "4"}) ==
+        "error: -p must be 1, 2 or 3 (1 is the highest)\n");
+}
+
 TEST_CASE("ls shows 20 items, and says so if there are more") {
   TestCli cli;
   for (char c = 'A'; c <= 'H'; ++c) {
