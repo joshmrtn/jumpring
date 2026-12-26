@@ -5,8 +5,10 @@
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
 #include "cli/scope.hpp"
+#include "core/date.hpp"
 #include "core/error.hpp"
 #include "core/finding.hpp"
+#include "core/graph.hpp"
 #include "core/item.hpp"
 #include "core/item_order.hpp"
 #include "core/prefix_table.hpp"
@@ -152,8 +154,15 @@ ListSource load_list(const Invocation& invocation, const Args& args) {
           .ids = std::move(ids)};
 }
 
+bool is_ready(const Item& item, const Graph& graph, const Date& today) {
+  return item.kind == Kind::todo && item.status == Status::todo &&
+         !(item.scheduled && item.scheduled->date > today) &&
+         graph.blocked_by(item.id).empty();
+}
+
 Output write_list(const ListSource& source, std::vector<const Item*> items,
-                  std::size_t max_rows, ListColumns columns) {
+                  std::size_t max_rows, ListColumns columns,
+                  std::string_view see_more) {
   std::ranges::sort(
       items, [](const Item* a, const Item* b) { return goes_above(*a, *b); });
 
@@ -161,7 +170,8 @@ Output write_list(const ListSource& source, std::vector<const Item*> items,
                        problem_lines(source.loaded, source.ids)};
   if (items.size() > max_rows) {
     output.err += std::to_string(max_rows) + " of " +
-                  std::to_string(items.size()) + " shown; use -n for more\n";
+                  std::to_string(items.size()) + " shown; use " +
+                  std::string(see_more) + " for more\n";
     items.resize(max_rows);
   }
   Table table{.name = "items", .fields = fields(columns)};

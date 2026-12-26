@@ -497,8 +497,13 @@ Decision Record (ADR) in
   step to repairing it.
 - =about= prints plain lines, one per item (handle, kind, summary or title),
   not a table: its output is injected into an agent's context, and usually
-  there's nothing to print. Bare =jr= prints a line of counts, then the top
-  of =ready= as a table.
+  there's nothing to print.
+- Bare =jr= prints a line of counts, then the first 10 rows of =ready=:
+  #+begin_example
+  webapp + global: 12 ready, 3 blocked, 1 scheduled for later, 2 notes
+  #+end_example
+  Every open item in the scope is counted once; one that's both blocked and
+  scheduled for later counts as blocked.
 - The fields of =ls= are id, kind (=todo= or =note=), status, priority, due (the
   date of the deadline), project, title and summary. An item without a project
   has =global= there, so no project can have that name. Files that can't be read,

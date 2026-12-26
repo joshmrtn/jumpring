@@ -87,13 +87,6 @@ TEST_CASE("run refuses a command it doesn't know") {
   CHECK(output.exit_code == ExitCode::invalid);
 }
 
-TEST_CASE("run needs a command") {
-  const Output output = run({});
-  CHECK(output.err ==
-        "error: no command given (known: echo, busy, notice, broken)\n");
-  CHECK(output.exit_code == ExitCode::invalid);
-}
-
 TEST_CASE("run reports arguments that don't fit the command") {
   const Output output = run({"busy", "--loud"});
   CHECK(output.err.starts_with("error: unknown flag --loud"));

@@ -67,8 +67,9 @@ struct Command {
   Output (*handler)(Context&, const Args&);
 };
 
-// Runs the command that the first argument names. Never throws: a failure
-// becomes a message in `err` and an exit code.
+// Runs the command that the first argument names, or prints the overview if
+// there are no arguments. Never throws: a failure becomes a message in `err`
+// and an exit code.
 Output run(const Invocation& invocation);
 
 // The same with other commands than jumpring's own, for tests.
