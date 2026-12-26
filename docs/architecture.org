@@ -13,13 +13,13 @@ main.cpp ──► cli ──► store ──► core
 #+end_example
 
 Dependencies point one way: each layer uses only the layers to its right and
-below (=cli= also uses =core= directly, for =Snapshot=, =ToonTable= and
+below (=cli= also uses =core= directly, for =Snapshot=, =Table= and
 =Json=).
 Nothing in =core= includes anything from another layer.
 
 - *core* — pure logic, no I/O, no clock, no randomness. The data model, the org
   parser and writer, validation, the dependency graph, IDs and prefix lookup,
-  dates and repeaters, similarity scoring, the TOON writer, the JSON reader
+  dates and repeaters, similarity scoring, the table writer, the JSON reader
   and writer. The risky logic lives here, which is why it's kept pure: it's
   the easiest part to test.
 - *store* — everything that touches files: the =~/.jr= layout, atomic writes,
@@ -127,10 +127,9 @@ Nothing in =core= includes anything from another layer.
   a parse error; limits cap nesting depth and input size. =json_string(s)=
   escapes a string for output; responses are assembled from it. Used only by
   the hook adapter.
-- =ToonTable= — ={fields, rows}= + =encode()=. Write-only; uses the
-  tab-delimited tabular form, pinned to the TOON spec version current when
-  the encoder is written (v4.4 at time of writing; read its full grammar
-  first).
+- =Table= — ={name, fields, rows}=, a list to print. =write_table(table)= writes
+  it as in design.org, "Output". Invalid UTF-8 is replaced by
+  =replace_invalid_utf8()=, which the JSON writer needs too.
 
 Free functions:
 - =parse_item(text, file_id) → ParsedItem= — an =optional<Item>=, a
@@ -457,7 +456,7 @@ the command takes the =WriteLock= just long enough to create it.
   too long, or a file changed while jr was working: trying again can work), 5
   any other failure (a full disk, a file without permission), further codes as
   needed.
-- *Output columns are an interface.* TOON field order is documented and only
+- *Output columns are an interface.* Their order is documented and only
   ever extended, never reordered.
 - *New projects.* The first =jr add= in an unknown repo registers it under the
   folder name. A name clash with a different repo is an error asking for
@@ -474,8 +473,8 @@ the command takes the =WriteLock= just long enough to create it.
 
 #+begin_example
 src/core/       id  prefix_table  date  timestamp  org  item  finding
-                mentions  snapshot  graph  validate  registry  toon  json
-                similarity
+                mentions  snapshot  graph  validate  registry  table  json
+                similarity  utf8
 src/store/      store  index  registry  path_cache  repo  seen  lock  fs
                 layout  items
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
@@ -576,8 +575,8 @@ come with the compilers (no new dependencies).
   user subheadings — parse and preserve what jr doesn't own), parser
   findings, finding keys, cycle detection, prefix resolution, mention
   expansion and shortening, leak finding, ID generation, date arithmetic
-  and repeaters (incl. Emacs-style overflow at month and year ends), TOON
-  encoding, similarity ranking, JSON parsing (a table of valid and invalid
+  and repeaters (incl. Emacs-style overflow at month and year ends), table
+  writing, similarity ranking, JSON parsing (a table of valid and invalid
   cases from RFC 8259: escapes, surrogate pairs and lone surrogates,
   nesting, the depth and size limits) and string escaping.
 - Layer 2 — in-process CLI tests: call =run()= with a hand-built =Invocation=
