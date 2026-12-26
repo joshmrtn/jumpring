@@ -32,7 +32,8 @@ This is the /what and why/. The /how/ (layers, types, data flow, build) is in
 
 - *Fast, light, simple.* Every feature has to justify itself against these.
 - *Small command surface.* =jr help= fits on one screen (~25 lines) and is the
-  whole primer an agent needs. The v1 verb list is a ceiling: a new idea has to
+  whole primer an agent needs. =jr help COMMAND= has the details of one command:
+  each flag, and examples. The v1 verb list is a ceiling: a new idea has to
   replace something or wait for v2. Plumbing that only a harness calls
   (=jumpring hook=) isn't part of that surface and isn't listed in =jr help=.
 - *Progressive disclosure.* Point at one item; follow its links to pull in
@@ -739,7 +740,7 @@ jr about PATH [--once KEY]          open items attached to PATH or a parent dir
 jr comment ID [TEXT | -d -]
 jr check [--leaks [FILE|-]]         validate the store, or scan text for item IDs
 jr project rename OLD NEW
-jr help
+jr help [COMMAND]                   also jr --help, jr COMMAND --help, and -h
 #+end_example
 
 Not in =jr help=: =jumpring hook HARNESS=, called only by a harness's hooks (see

@@ -82,8 +82,8 @@ TEST_CASE("run calls the command with its arguments") {
 TEST_CASE("run refuses a command it doesn't know") {
   const Output output = run({"ecko", "hi"});
   CHECK(output.out.empty());
-  CHECK(output.err ==
-        "error: unknown command ecko (known: echo, busy, notice, broken)\n");
+  CHECK(output.err == "error: unknown command ecko (known: echo, busy, notice, "
+                      "broken, help)\n");
   CHECK(output.exit_code == ExitCode::invalid);
 }
 
@@ -111,6 +111,6 @@ TEST_CASE("run knows jumpring's own commands") {
   TestCli cli;
   const Output output = cli.run({"ad", "Title"});
   CHECK(output.err ==
-        "error: unknown command ad (known: add, ls, ready, show)\n");
+        "error: unknown command ad (known: add, ls, ready, show, help)\n");
   CHECK(output.exit_code == ExitCode::invalid);
 }

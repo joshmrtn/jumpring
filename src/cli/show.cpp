@@ -15,6 +15,7 @@
 #include "store/layout.hpp"
 
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -97,10 +98,28 @@ Output show(Context& context, const Args& args) {
   return output;
 }
 
+constexpr std::string_view show_usage =
+    R"(jr show ID
+    Print an item in full, with what blocks it and what it blocks.
+)";
+
+constexpr std::string_view show_details =
+    R"(ID is what the lists show, such as A48. More characters of the full ID work
+too, and so does a # in front if it's in quotes: '#A48'.
+
+The output is the item's org file. Above it, "# blocked by" lines name the
+unfinished items it waits for, and "# blocks" lines those that wait for it.
+If the file is damaged, stderr says what's wrong.
+)";
+
 } // namespace
 
 Command show_command() {
-  return {.name = "show", .flags = {}, .handler = show};
+  return {.name = "show",
+          .flags = {},
+          .handler = show,
+          .usage = show_usage,
+          .details = show_details};
 }
 
 } // namespace jumpring

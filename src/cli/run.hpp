@@ -65,11 +65,17 @@ struct Command {
   std::string_view name;
   std::span<const FlagSpec> flags;
   Output (*handler)(Context&, const Args&);
+  // Its part of jr help: how to call it, then a line or two on what it does.
+  // Both texts end in a newline.
+  std::string_view usage = {};
+  // What jr NAME --help prints below that: every flag, and what else there is
+  // to know.
+  std::string_view details = {};
 };
 
-// Runs the command that the first argument names, or prints the overview if
-// there are no arguments. Never throws: a failure becomes a message in `err`
-// and an exit code.
+// Runs the command that the first argument names, or prints the help or,
+// without arguments, the overview. Never throws: a failure becomes a message in
+// `err` and an exit code.
 Output run(const Invocation& invocation);
 
 // The same with other commands than jumpring's own, for tests.
