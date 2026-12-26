@@ -62,4 +62,9 @@ struct Item {
   friend bool operator==(const Item&, const Item&) = default;
 };
 
+// Not done or dropped: a TODO that's left to do, or a note.
+inline bool is_open(const Item& item) {
+  return item.status == Status::todo || item.status == Status::none;
+}
+
 } // namespace jumpring

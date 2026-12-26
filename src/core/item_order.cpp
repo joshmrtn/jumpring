@@ -19,15 +19,34 @@ bool is_earlier(const std::optional<Timestamp>& a,
 
 } // namespace
 
+int effective_priority(const Item& item) {
+  constexpr int default_priority = 2;
+  return item.priority.value_or(default_priority);
+}
+
 bool goes_above(const Item& a, const Item& b) {
+  if (is_open(a) != is_open(b)) {
+    return is_open(a);
+  }
+  if (!is_open(a)) {
+    if (a.closed.has_value() != b.closed.has_value()) {
+      return a.closed.has_value();
+    }
+    if (is_earlier(a.closed, b.closed)) {
+      return false;
+    }
+    if (is_earlier(b.closed, a.closed)) {
+      return true;
+    }
+    return a.id < b.id;
+  }
   if (a.kind != b.kind) {
     return a.kind == Kind::todo;
   }
   const bool notes = a.kind == Kind::note;
   if (!notes) {
-    constexpr int default_priority = 2;
-    const int priority_a = a.priority.value_or(default_priority);
-    const int priority_b = b.priority.value_or(default_priority);
+    const int priority_a = effective_priority(a);
+    const int priority_b = effective_priority(b);
     if (priority_a != priority_b) {
       return priority_a < priority_b;
     }

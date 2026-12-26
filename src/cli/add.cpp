@@ -5,6 +5,7 @@
 #include "cli/item_lines.hpp"
 #include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
+#include "cli/priority_value.hpp"
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
@@ -85,17 +86,6 @@ std::string description(const Invocation& invocation, const Args& args) {
   return text ? long_text(invocation, *text, "the description") : "";
 }
 
-std::optional<int> priority(const Args& args) {
-  const std::optional<std::string> text = args.value("-p");
-  if (!text) {
-    return std::nullopt;
-  }
-  if (*text != "1" && *text != "2" && *text != "3") {
-    refuse("-p must be 1, 2 or 3 (1 is the highest)");
-  }
-  return text->front() - '0';
-}
-
 // The date that `flag` gives, as an org timestamp.
 std::optional<Timestamp> date(const Invocation& invocation, const Args& args,
                               const std::string& flag) {
@@ -136,7 +126,7 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args,
       .title = title(args),
       .status = note ? Status::none : Status::todo,
       .kind = note ? Kind::note : Kind::todo,
-      .priority = priority(args),
+      .priority = priority_value(args),
       .scheduled = date(invocation, args, "--sched"),
       .deadline = date(invocation, args, "--due"),
       .created = Timestamp{.date = invocation.today,

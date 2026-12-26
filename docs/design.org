@@ -175,7 +175,8 @@ Decision Record (ADR) in
   to no status. =done= on a note is an error.
 - Listing: plain =jr ls= shows open TODOs and notes together (both are "live"),
   with a kind column; =--notes= shows notes only. TODOs come first, in the order
-  of =ready=, then the notes, the newest first.
+  of =ready=, then the notes, the newest first. Finished items (=--done=,
+  =--dropped=, =--all=) come last, the last closed first.
 
 ** =ready= hides future-scheduled items
 - Org's SCHEDULED means "start working on it from this date", so =ready= means:
@@ -743,9 +744,10 @@ harness integration.
   PowerShell is miserable; agents pipe text in.
 - Inside a repo the project defaults to that repo; outside, to global.
   =--global= is shorthand for =--proj none= (no project).
-- =ls= filters: =--open= shows open TODOs only (no notes); =--notes= notes
-  only; =--done=, =--dropped= and =--all= as named. =-p N= keeps only
-  priority N.
+- =ls= filters, one at a time: =--open= shows open TODOs only (no notes);
+  =--notes= notes only, without dropped ones; =--done=, =--dropped= and =--all=
+  as named. =-p N= goes with any of them and keeps only priority N; TODOs without
+  a priority count as 2, as in org.
 - Scope for =ls=, =ready=, =find=: by default the current repo + global items
   (outside a repo: global only). =--proj NAME= looks at another project (plus
   global); =--proj all= looks at everything — most useful for =find=, since you

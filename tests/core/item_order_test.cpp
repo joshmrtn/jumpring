@@ -84,6 +84,22 @@ TEST_CASE("notes go below all TODOs, the newest first") {
         "todo new old unknown");
 }
 
+TEST_CASE("finished items go below open ones, the last closed first") {
+  const auto finished = [](Item item, Status status,
+                           const std::string& closed) {
+    item.status = status;
+    item.closed = time(closed);
+    return item;
+  };
+  CHECK(sorted(
+            {finished(todo("unknown", 1), Status::done, ""),
+             finished(todo("old", 1), Status::done, "[2026-01-01 09:00]"),
+             finished(note("newer", ""), Status::dropped, "[2026-01-02 09:00]"),
+             finished(todo("newest", 3), Status::dropped, "[2026-01-02 10:00]"),
+             note("note", ""), todo("todo", 3)}) ==
+        "todo note newest newer old unknown");
+}
+
 TEST_CASE("the ID decides if all else is the same") {
   Item other = todo("second", 1);
   other.id = Id::parse("B0000000").value();
