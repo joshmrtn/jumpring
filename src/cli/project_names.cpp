@@ -1,5 +1,6 @@
 #include "cli/project_names.hpp"
 
+#include "cli/findings.hpp"
 #include "core/error.hpp"
 #include "core/file_path.hpp"
 #include "core/finding.hpp"
@@ -76,6 +77,9 @@ std::string name_problem(const std::string& name) {
   if (name == "none") {
     return start + "--proj none means no project";
   }
+  if (name == "global") {
+    return start + "that's what lists call items without a project";
+  }
   // NAME:path in :FILES: ends the name at the first colon, and there's no way
   // to write a quote in projects.org.
   if (name.find_first_of(":\"") != std::string::npos) {
@@ -150,6 +154,14 @@ std::vector<std::string> unknown_names(const ParsedRegistry& registry,
     }
   }
   return result;
+}
+
+void check_known(const ParsedRegistry& registry,
+                 const std::vector<std::string>& names) {
+  if (const std::vector<std::string> unknown = unknown_names(registry, names);
+      !unknown.empty()) {
+    refuse(unknown_project(registry, unknown.front()));
+  }
 }
 
 std::optional<CurrentRepo> current_repo(const Invocation& invocation,
@@ -258,9 +270,18 @@ CurrentProjects current_projects(const Invocation& invocation,
     remember_repo(store, {.path = *repo, .roots = *roots});
   }
   std::vector<std::string> names = projects_with(registry, *roots);
-  if (names.empty()) {
+  if (names.empty() && registry.findings.empty()) {
     return {.names = {},
             .hint = "this repo has no project yet; jr add registers it\n"};
+  }
+  if (names.empty()) {
+    // Don't suggest jr add: it could register the repo a second time.
+    std::string hint = "found no project for this repo, but projects.org has "
+                       "lines that can't be read\n";
+    for (const Finding& finding : registry.findings) {
+      hint += warning_line(finding);
+    }
+    return {.names = {}, .hint = std::move(hint)};
   }
   return {.names = std::move(names)};
 }

@@ -1,0 +1,56 @@
+#include "core/item_order.hpp"
+
+#include <optional>
+#include <utility>
+
+namespace jumpring {
+namespace {
+
+// Without a time, it's the start of the day.
+auto moment(const Timestamp& timestamp) {
+  return std::pair(timestamp.date, timestamp.time.value_or(TimeOfDay()));
+}
+
+// Whether `a` is earlier than `b`. No timestamp counts as neither.
+bool is_earlier(const std::optional<Timestamp>& a,
+                const std::optional<Timestamp>& b) {
+  return a && b && moment(*a) < moment(*b);
+}
+
+} // namespace
+
+bool goes_above(const Item& a, const Item& b) {
+  if (a.kind != b.kind) {
+    return a.kind == Kind::todo;
+  }
+  const bool notes = a.kind == Kind::note;
+  if (!notes) {
+    constexpr int default_priority = 2;
+    const int priority_a = a.priority.value_or(default_priority);
+    const int priority_b = b.priority.value_or(default_priority);
+    if (priority_a != priority_b) {
+      return priority_a < priority_b;
+    }
+    if (a.deadline.has_value() != b.deadline.has_value()) {
+      return a.deadline.has_value();
+    }
+    if (is_earlier(a.deadline, b.deadline)) {
+      return true;
+    }
+    if (is_earlier(b.deadline, a.deadline)) {
+      return false;
+    }
+  }
+  if (a.created.has_value() != b.created.has_value()) {
+    return a.created.has_value();
+  }
+  if (is_earlier(a.created, b.created)) {
+    return !notes;
+  }
+  if (is_earlier(b.created, a.created)) {
+    return notes;
+  }
+  return a.id < b.id;
+}
+
+} // namespace jumpring

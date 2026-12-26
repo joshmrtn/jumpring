@@ -132,6 +132,7 @@ Nothing in =core= includes anything from another layer.
   =replace_invalid_utf8()=, which the JSON writer needs too.
 
 Free functions:
+- =goes_above(a, b)= — the order of items in =ls=, for sorting.
 - =parse_item(text, file_id) → ParsedItem= — an =optional<Item>=, a
   =vector<Finding>=, and which lines hold the description and the comments (for
   =update_item()=). No item when the text has no top-level heading or no valid
@@ -282,6 +283,8 @@ Free functions:
 - =current_projects= — the same question for commands that only read: the
   projects of the repo jr was started in, by the root commits in the path cache.
   It runs git only if the cache doesn't have the repo.
+- =read_scope= — turns =--proj= and =--local= into a =Scope=, which says if an
+  item is in the list. Shared by the commands that print lists.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
@@ -477,7 +480,7 @@ the command takes the =WriteLock= just long enough to create it.
 #+begin_example
 src/core/       id  prefix_table  date  timestamp  org  item  finding
                 mentions  snapshot  graph  validate  registry  table  json
-                similarity  utf8
+                similarity  utf8  item_order
 src/store/      store  index  registry  path_cache  repo  seen  lock  fs
                 layout  items
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)

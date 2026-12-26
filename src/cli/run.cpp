@@ -50,7 +50,7 @@ Output failure(const Context& context, const std::exception& error,
 } // namespace
 
 Output run(const Invocation& invocation) {
-  const std::array commands = {add_command(), show_command()};
+  const std::array commands = {add_command(), ls_command(), show_command()};
   return run(invocation, commands);
 }
 
