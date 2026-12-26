@@ -1,0 +1,37 @@
+#+title: 0005. Lists are plain tables that look like TOON
+#+date: 2026-12-25
+
+* Status
+
+Accepted
+
+* Context
+
+Lists were going to be valid TOON, pinned to version 4.4 of its spec. That means
+quotes around text that has a colon, a bracket or a quote in it, and around an
+ID like 482, which a TOON decoder would read as a number.
+
+Lists are read by people and agents, who know that 482 is an ID. Nothing decodes
+them.
+
+* Decision
+
+Lists keep TOON's look: a header with the number of rows and the fields, then
+one line per row, with tabs between the cells. Nothing is quoted or escaped. A
+cell without a value is =-=. Control characters, tabs included, become spaces.
+
+* Alternatives
+
+- Valid TOON — quotes that no reader needs, and more code to decide where they
+  go.
+- No quotes around IDs, but otherwise valid — an exception to explain, and still
+  quotes in titles.
+
+* Consequences
+
+- The output is easier to read, and needs little code.
+- It isn't meant to be parsed. A title can lose a tab, or be =-= itself. If a
+  program ever needs lists, they get a =--toon= or =--json= flag with strict
+  output, and the default stays as it is.
+- "Output: tables for lists, org for single items; JSON only for hooks" in
+  design.org describes the new format.

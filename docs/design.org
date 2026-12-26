@@ -470,11 +470,19 @@ Decision Record (ADR) in
   to an old version because…") matters while working in any repo.
 - =--local= hides globals. Revisit if they get noisy.
 
-** Output: TOON for lists, org for single items; JSON only for hooks
-- =ls=, =ready=, =find= always print TOON (Token-Oriented Object Notation,
-  [[https://github.com/toon-format/spec][spec]]; tabular form: one header line, then
-  rows). Readable for a human, cheap for an agent. Lists show title + summary,
-  never the description.
+** Output: tables for lists, org for single items; JSON only for hooks
+- =ls=, =ready=, =find= print a table: a header with the number of rows and the
+  fields, then one line per row, with tabs between the cells. Readable for a
+  human, cheap for an agent. Lists show title + summary, never the description.
+  #+begin_example
+  items[2]{id	title	summary}:
+    A48	Fix the login page	Session cookie expires too early
+    B7Q	Parser: handle tabs	-
+  #+end_example
+- It looks like TOON (Token-Oriented Object Notation,
+  [[https://github.com/toon-format/spec][spec]]), but isn't meant to be parsed: nothing is quoted or escaped, a cell
+  without a value is =-=, and control characters become spaces. See
+  [[file:adr/0005-plain-tables-for-lists.org][ADR 0005]].
 - =show= prints the org file itself, with computed fields on top (blocked by /
   blocks / mentioned in — each neighbor one line: ID, status, summary or title).
   Those lines start with =# =, so the output is still valid org. Blocked by and
@@ -482,15 +490,9 @@ Decision Record (ADR) in
   A damaged file is printed too, with warnings on stderr: seeing it is the first
   step to repairing it.
 - =about= prints plain lines, one per item (handle, kind, summary or title),
-  not TOON: its output is injected into an agent's context, and usually
+  not a table: its output is injected into an agent's context, and usually
   there's nothing to print. Bare =jr= prints a line of counts, then the top
-  of =ready= as TOON.
-- TOON is only ever produced, never parsed, so a hand-written encoder (~50
-  lines) suffices. The spec is a working draft; pin the version we implement
-  (v4.4 at time of writing) and note it in the README.
-- Summaries are full of commas, so comma-delimited rows would be quote-heavy.
-  jr uses TOON's tab-delimited tabular form (declared by a tab inside the
-  array header's brackets).
+  of =ready= as a table.
 - *JSON only at the harness boundary.* =jumpring hook= is the one place jr
   reads and writes JSON, because that's the protocol Claude Code's hooks
   speak (see [[*Integrations]]). No user-facing command has a JSON mode in
@@ -507,8 +509,8 @@ Decision Record (ADR) in
     written as U+FFFD, so the output is always valid JSON.
   - Rejected: wrapper scripts using =jq= — a dependency on every user's
     machine, plus a bash and a PowerShell copy of each script.
-- =--json= on list commands is deferred, not rejected: nothing consumes it
-  yet, and it would add a second output contract to keep stable. With the
+- =--json= (or =--toon=) on list commands is deferred, not rejected: nothing
+  consumes it yet, and it would add a second output contract to keep stable. With the
   writer already in place it's cheap to add when a real consumer appears.
 
 ** Language: C++20, no dependencies
@@ -516,7 +518,7 @@ Decision Record (ADR) in
   (Python: 30–80 ms). The deciding factor is reviewability: every line is
   read and understood by a human before it's committed, and the author reads
   C++ fluently.
-- Hand-written: org parser, TOON encoder, a minimal JSON reader/writer for
+- Hand-written: org parser, table writer, a minimal JSON reader/writer for
   hooks, argument handling (few verbs).
 - Build: a plain Makefile. Toolchains and compiler floor: see
   [[file:architecture.org::*Build][architecture.org]].
@@ -974,4 +976,4 @@ survey, each confirmed when its translator is built:
   cached embeddings. v1 stays with IDF word overlap for speed.
 - Integrations beyond v1: see [[*Later]] under Integrations.
 - =--json= output for list commands, when something needs it (see
-  [[*Output: TOON for lists, org for single items; JSON only for hooks]]).
+  [[*Output: tables for lists, org for single items; JSON only for hooks]]).
