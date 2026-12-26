@@ -11,4 +11,8 @@ Command ls_command();
 Command ready_command();
 Command show_command();
 
+// What jumpring prints without a command: how many open items there are, and
+// the first ones to work on.
+Output overview(Context& context);
+
 } // namespace jumpring

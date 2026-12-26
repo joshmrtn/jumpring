@@ -24,14 +24,6 @@ constexpr std::array ready_flags = {
     FlagSpec{.name = "-n", .kind = FlagKind::value},
 };
 
-// Whether the item can be worked on today. As in org, SCHEDULED is the day to
-// start; its time of day doesn't matter.
-bool is_ready(const Item& item, const Graph& graph, const Date& today) {
-  return item.kind == Kind::todo && item.status == Status::todo &&
-         !(item.scheduled && item.scheduled->date > today) &&
-         graph.blocked_by(item.id).empty();
-}
-
 // Whether the item is scheduled or due today or earlier.
 bool has_come_due(const Item& item, const Date& today) {
   const auto has_come = [&](const std::optional<Timestamp>& time) {

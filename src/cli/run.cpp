@@ -23,11 +23,10 @@ std::string known_commands(std::span<const Command> commands) {
   return text + ")";
 }
 
-Output dispatch(Context& context, std::span<const Command> commands) {
+Output call(Context& context, std::span<const Command> commands) {
   const std::span<const std::string> args = context.invocation.args;
   if (args.empty()) {
-    throw JrError("no command given" + known_commands(commands),
-                  ExitCode::invalid);
+    return overview(context);
   }
   const auto command =
       std::ranges::find(commands, args.front(), &Command::name);
@@ -35,8 +34,11 @@ Output dispatch(Context& context, std::span<const Command> commands) {
     throw JrError("unknown command " + args.front() + known_commands(commands),
                   ExitCode::invalid);
   }
-  Output output =
-      command->handler(context, parse_args(args.subspan(1), command->flags));
+  return command->handler(context, parse_args(args.subspan(1), command->flags));
+}
+
+Output dispatch(Context& context, std::span<const Command> commands) {
+  Output output = call(context, commands);
   output.err.insert(0, context.notices);
   return output;
 }
