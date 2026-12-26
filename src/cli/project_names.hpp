@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-// Helpers for commands that take --proj to say which projects an item is in.
+// Helpers for commands that take --proj, or go by the repo jr was started in.
 namespace jumpring {
 
 // The names that --proj gives, each one once. Empty for --proj none or
@@ -64,6 +64,25 @@ bool has_unknown_roots(const ParsedRegistry& registry, const CurrentRepo& repo);
 std::string changed_root_line(const Invocation& invocation,
                               const CurrentRepo& repo,
                               const std::string& project);
+
+// The projects of the repo that jr was started in, for commands that only read.
+struct CurrentProjects {
+  // Empty outside a repo. Several if they share a root commit, as forks do:
+  // reading doesn't need to choose one.
+  std::vector<std::string> names;
+  // A line for stderr if jr is in a repo but found no project for it. Else
+  // empty.
+  std::string hint = {};
+};
+
+// Goes by the root commits in the path cache. Only runs git if the cache
+// doesn't have the repo, and then remembers it. Never changes projects.org, and
+// doesn't notice if the root commits have changed since: `add` does.
+//
+// Throws JrError if git is needed but fails.
+CurrentProjects current_projects(const Invocation& invocation,
+                                 const StoreLayout& store,
+                                 const ParsedRegistry& registry);
 
 // The project to register, so that an item can be in all of `names`: the
 // current repo, under the name that isn't known yet. Null if all are known.

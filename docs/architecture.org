@@ -279,6 +279,9 @@ Free functions:
   commits that git gives, the path cache says which ones the repo had before:
   =has_unknown_roots= is then true, and the command adds the new ones to that
   project. Shared by the commands that set an item's projects.
+- =current_projects= — the same question for commands that only read: the
+  projects of the repo jr was started in, by the root commits in the path cache.
+  It runs git only if the cache doesn't have the repo.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
@@ -602,8 +605,8 @@ Test-first; each step ends in something that can be tried by hand.
 3. CLI: =add=, =show=, =ls=, =ready=, =edit= (flags), =done=/=drop=/=reopen=,
    =dep=, =check=, =help=, bare =jr=. =add= already recognizes and registers
    ordinary repos, by running git each time, and uses the path cache to notice
-   changed root commits. Finding the project without git, for reading, comes with
-   =ls=; the odd cases come in step 5.
+   changed root commits. =ls= and =ready= find the project in the path cache; the
+   odd cases come in step 5.
 4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
    =check --leaks=, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,
