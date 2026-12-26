@@ -7,6 +7,7 @@
 namespace jumpring {
 
 Command add_command();
+Command ls_command();
 Command show_command();
 
 } // namespace jumpring

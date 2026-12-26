@@ -24,6 +24,11 @@ std::optional<std::vector<std::string>> project_names(const Args& args);
 std::vector<std::string> unknown_names(const ParsedRegistry& registry,
                                        const std::vector<std::string>& names);
 
+// Throws JrError if no project has one of `names`. The message lists the
+// projects there are.
+void check_known(const ParsedRegistry& registry,
+                 const std::vector<std::string>& names);
+
 // The repo that jr was started in.
 struct CurrentRepo {
   std::filesystem::path path; // from find_repo()
@@ -70,7 +75,7 @@ struct CurrentProjects {
   // Empty outside a repo. Several if they share a root commit, as forks do:
   // reading doesn't need to choose one.
   std::vector<std::string> names;
-  // A line for stderr if jr is in a repo but found no project for it. Else
+  // Lines for stderr if jr is in a repo but found no project for it. Else
   // empty.
   std::string hint = {};
 };

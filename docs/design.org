@@ -174,7 +174,8 @@ Decision Record (ADR) in
   is the delete" holds for every item. =jr reopen= on a dropped note restores it
   to no status. =done= on a note is an error.
 - Listing: plain =jr ls= shows open TODOs and notes together (both are "live"),
-  with a kind column; =--notes= shows notes only.
+  with a kind column; =--notes= shows notes only. TODOs come first, in the order
+  of =ready=, then the notes, the newest first.
 
 ** =ready= hides future-scheduled items
 - Org's SCHEDULED means "start working on it from this date", so =ready= means:
@@ -438,9 +439,9 @@ Decision Record (ADR) in
   - =.git= is a file: a worktree's folder is often named after a branch, and a
     submodule's after its place in the other repo. This only matters for a new
     repo: in a known one, a worktree finds its project by the root commits;
-  - the name can't be used: =all= and =none= mean something else to =--proj=, a
-    colon ends the name in =NAME:path=, and a double quote can't be written in
-    =projects.org=.
+  - the name can't be used: =all= and =none= mean something else to =--proj=,
+    =global= is what lists call items without a project, a colon ends the name
+    in =NAME:path=, and a double quote can't be written in =projects.org=.
   If several projects have the repo's root commit (forks), jr asks which one.
   Read commands don't ask, and show the items of all of them.
 - An item's =:PROJECT:= holds zero or more names: zero = global (outside any
@@ -472,7 +473,7 @@ Decision Record (ADR) in
 - Inside a repo, =ls= and =ready= show that repo's items *plus* global ones,
   with global ones marked. Rationale: a machine-wide item (e.g. "gh is pinned
   to an old version because…") matters while working in any repo.
-- =--local= hides globals. Revisit if they get noisy.
+- =--local= hides globals, also with =--proj=. Revisit if they get noisy.
 
 ** Output: tables for lists, org for single items; JSON only for hooks
 - =ls=, =ready=, =find= print a table: a header with the number of rows and the
@@ -497,6 +498,10 @@ Decision Record (ADR) in
   not a table: its output is injected into an agent's context, and usually
   there's nothing to print. Bare =jr= prints a line of counts, then the top
   of =ready= as a table.
+- The fields of =ls= are id, kind (=todo= or =note=), status, priority, due (the
+  date of the deadline), project, title and summary. An item without a project
+  has =global= there, so no project can have that name. Files that can't be read,
+  or have damaged properties, are named on stderr.
 - *JSON only at the harness boundary.* =jumpring hook= is the one place jr
   reads and writes JSON, because that's the protocol Claude Code's hooks
   speak (see [[*Integrations]]). No user-facing command has a JSON mode in
@@ -714,12 +719,12 @@ jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
 jr edit ID [same flags]             no flags + terminal → $EDITOR, visudo-style
 jr done ID | jr drop ID | jr reopen ID
 jr dep ID needs ID | jr dep ID rm ID
-jr ls [--local|--proj NAME|--proj all] [--open|--notes|--done|--dropped|--all]
+jr ls [--local] [--proj NAME|all]... [--open|--notes|--done|--dropped|--all]
       [-p N] [-n N]                 default: open TODOs + notes
-jr ready [--local|--proj NAME|--proj all] [--due] [-n N]
+jr ready [--local] [--proj NAME|all]... [--due] [-n N]
                                     open, unblocked, not scheduled after today;
                                     sorted by priority, deadline, created
-jr find TEXT [--local|--proj NAME|--proj all] [-n N]
+jr find TEXT [--local] [--proj NAME|all]... [-n N]
                                     full text: title, summary, description,
                                     comments
 jr show ID                          org file + blocked-by / blocks / mentioned-in
@@ -773,8 +778,8 @@ harness integration.
 - *Bare =jr= as session start:* one command for "where are we in this repo".
   For agents it ends with the privacy reminder (see
   [[*Privacy: items never appear in public content]]).
-- *Default list limits* (=-n=, e.g. 20) so a big backlog can't flood a context
-  window.
+- *Default list limits* (=-n=, 20 by default) so a big backlog can't flood a
+  context window. A line on stderr says how many there are in all.
 - Errors name the fix ("cycle A48 → B7Q → A48; jr dep B7Q rm A48") and use stable
   exit codes, with "ID not found" and "ID ambiguous" kept apart so an agent
   knows whether to re-check the ID or pick from the listed matches.
