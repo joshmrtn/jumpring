@@ -2,6 +2,9 @@
 
 #include "cli/run.hpp"
 
+#include <span>
+#include <string>
+
 // jumpring's own commands. Each has its own file, named after it, and goes in
 // the table in run.cpp.
 namespace jumpring {
@@ -14,5 +17,11 @@ Command show_command();
 // What jumpring prints without a command: how many open items there are, and
 // the first ones to work on.
 Output overview(Context& context);
+
+// What jr help prints: the usage of each command, and what they share.
+std::string help_text(std::span<const Command> commands);
+
+// What jr help NAME prints: the usage and details of one command.
+std::string help_text(const Command& command);
 
 } // namespace jumpring

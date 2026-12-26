@@ -204,10 +204,43 @@ Output add(Context& context, const Args& args) {
   return {.out = ids.handle(id) + "\n", .err = warnings};
 }
 
+constexpr std::string_view add_usage =
+    R"(jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
+             [--needs ID]... [--proj NAME]... [--global] [--note]
+    Save a TODO, or a note with --note, and print its ID.
+)";
+
+constexpr std::string_view add_details =
+    R"(Flags:
+    -s SUMMARY    one line on what it's about; lists show it next to the title
+    -d TEXT       the description, of any length; -d - reads it from stdin
+    -p 1-3        priority: 1 is the most urgent, and none counts as 2
+    --sched DATE  the day to start: jr ready leaves it out until then
+    --due DATE    the deadline
+    --needs ID    blocked until that item is done or dropped; not for notes.
+                  Repeat it for several.
+    --proj NAME   put it in this project, not the current repo's. Repeat it for
+                  several. A new name registers the current repo under it.
+    --global      put it in no project
+    --note        save a note: something to know, not to do
+
+DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
+The first item in a repo registers it as a project, named after its folder.
+
+Examples:
+    jr add "Fix the login page" -p 1 -s "Session cookie expires too early"
+    jr add "Write release notes" --needs A48 --due +2w
+    git log -5 | jr add "Recent changes" --note -d -
+)";
+
 } // namespace
 
 Command add_command() {
-  return {.name = "add", .flags = add_flags, .handler = add};
+  return {.name = "add",
+          .flags = add_flags,
+          .handler = add,
+          .usage = add_usage,
+          .details = add_details};
 }
 
 } // namespace jumpring

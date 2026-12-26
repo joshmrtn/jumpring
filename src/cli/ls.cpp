@@ -103,10 +103,43 @@ Output ls(Context& context, const Args& args) {
   return write_list(source, std::move(items), max_rows, ListColumns::all);
 }
 
+constexpr std::string_view ls_usage =
+    R"(jr ls [--local] [--proj NAME|all]... [--open|--notes|--done|--dropped|--all]
+      [-p 1-3] [-n ROWS]
+    List items: open TODOs and notes, unless a flag says otherwise.
+)";
+
+constexpr std::string_view ls_details =
+    R"(Flags:
+    --local      leave out the global items (those without a project)
+    --proj NAME  this project and the global items, not the current repo's.
+                 Repeat it for several; "all" is every project, and "none" only
+                 the global items.
+    --open       only TODOs that aren't done or dropped
+    --notes      only notes, without dropped ones
+    --done       only what's done
+    --dropped    only what's dropped
+    --all        everything
+    -p 1-3       only this priority; a TODO without one counts as 2
+    -n ROWS      how many to show at most; 20 if not given
+
+Only one of --open, --notes, --done, --dropped and --all can be used at a time.
+TODOs are sorted by priority, then deadline, then age. Notes follow, the newest
+first.
+
+Examples:
+    jr ls --open -p 1
+    jr ls --proj all --done -n 50
+)";
+
 } // namespace
 
 Command ls_command() {
-  return {.name = "ls", .flags = ls_flags, .handler = ls};
+  return {.name = "ls",
+          .flags = ls_flags,
+          .handler = ls,
+          .usage = ls_usage,
+          .details = ls_details};
 }
 
 } // namespace jumpring
