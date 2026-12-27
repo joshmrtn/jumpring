@@ -3,7 +3,6 @@
 #include "core/graph.hpp"
 
 #include <algorithm>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -15,16 +14,6 @@ std::string text(const Id& id) { return std::string(id.text()); }
 // The command that removes a dependency.
 std::string remove_command(const Id& item, const Id& need) {
   return "jr dep " + text(item) + " rm " + text(need);
-}
-
-// Whether org moves this date, instead of leaving the item done. As in org, a
-// date in [...] or with a repeater of 0 doesn't repeat.
-bool repeats(const std::optional<Timestamp>& time) {
-  return time && time->active && time->repeater && time->repeater->every.n != 0;
-}
-
-bool repeats(const Item& item) {
-  return repeats(item.scheduled) || repeats(item.deadline);
 }
 
 // Checks one item, and adds what's wrong with it to `findings`.

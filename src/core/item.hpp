@@ -67,4 +67,14 @@ inline bool is_open(const Item& item) {
   return item.status == Status::todo || item.status == Status::none;
 }
 
+// Whether org moves the item's date when it's done, and leaves it a TODO. As in
+// org, a date in [...] or with a repeater of 0 doesn't repeat.
+inline bool repeats(const Item& item) {
+  const auto moves = [](const std::optional<Timestamp>& time) {
+    return time && time->active && time->repeater &&
+           time->repeater->every.n != 0;
+  };
+  return moves(item.scheduled) || moves(item.deadline);
+}
+
 } // namespace jumpring

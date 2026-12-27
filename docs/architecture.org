@@ -178,6 +178,8 @@ Free functions:
   don't end in =.org= or start with a dot (editors' backup and lock files).
   Uses up to 8 threads: on Windows, Microsoft Defender can take several
   milliseconds to scan a file when it's opened, above all a new one.
+- =read_item(layout, id) → Item= — one whole item, for a command that changes it:
+  =save_item()= needs all of it as =old=.
 - =save_new_item(layout, item, lock)=, =save_item(layout, old, item, lock)= —
   write one item file, but only if the new text reads back as =item= and has no
   more findings of any code than before. (Not by key, as in [[*Validation
@@ -269,9 +271,11 @@ Free functions:
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=
   in the home directory) and creates it if needed. Commands that use the store
   call it themselves, so =jr help= doesn't create one.
-- =find_id= and =item_line= — turn an ID argument into an =Id= (or a "not
-  found" or "ambiguous" error), and an item into one line of output. Shared by
-  the commands that take an ID.
+- =id_argument=, =find_id= and =item_line= — get the ID argument, turn it into an
+  =Id= (or a "not found" or "ambiguous" error), and an item into one line of
+  output. Shared by the commands that take an ID.
+- =check_change= — step 6 of [[*Every write command]]. A warning about another
+  item than the one being changed starts with that item's ID.
 - =project_names=, =current_repo=, =default_projects= and =new_project= — read
   =--proj= and =--global=, run git for the repo jr was started in, find its
   project if neither flag was given, and decide whether to register that repo or
@@ -287,8 +291,9 @@ Free functions:
   item is in the list. Shared by the commands that print lists.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
-- Command table — in =run.cpp=, one file per command. Verb name → =Output handler(Context&, const Args&)=. A table
-  of functions, not a class per command.
+- Command table — in =run.cpp=, one file per command (=done=, =drop= and =reopen=
+  share =status.cpp=). Verb name → =Output handler(Context&, const Args&)=. A
+  table of functions, not a class per command.
 - =Args= — small parser driven by a per-command flag spec.
 - Hook adapter (=jumpring hook HARNESS=) — parses the event JSON from stdin
   and hands it to that harness's translator, which turns it into a
@@ -616,7 +621,7 @@ Test-first; each step ends in something that can be tried by hand.
    history rewrites), =jr project rename=, =--local= and marking of global
    items.
 6. =:FILES:= (all three path forms), =about=, =--once=.
-7. Repeaters and =--due=.
+7. Repeaters and =--due=. Until then, =jr done= refuses an item that repeats.
 8. visudo-style =edit=.
 9. Claude Code integration. First the =Json= module, test-first. Then
    =jumpring hook=, its translator table with =claude= and =jr=, and the v1

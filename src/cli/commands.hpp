@@ -6,12 +6,15 @@
 #include <string>
 
 // jumpring's own commands. Each has its own file, named after it, and goes in
-// the table in run.cpp.
+// the table in run.cpp. Only done, drop and reopen share one: status.cpp.
 namespace jumpring {
 
 Command add_command();
+Command done_command();
+Command drop_command();
 Command ls_command();
 Command ready_command();
+Command reopen_command();
 Command show_command();
 
 // What jumpring prints without a command: how many open items there are, and

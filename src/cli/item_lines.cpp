@@ -1,5 +1,6 @@
 #include "cli/item_lines.hpp"
 
+#include "cli/args.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
@@ -29,6 +30,19 @@ std::string_view status_word(Status status) {
 }
 
 } // namespace
+
+std::string id_argument(const Args& args, const std::string& command) {
+  if (args.positionals.size() > 1) {
+    throw JrError(command + " takes one ID", ExitCode::invalid);
+  }
+  if (args.positionals.empty() || args.positionals.front().empty()) {
+    throw JrError(command + " needs an ID: jr " + command +
+                      " A48 (did your shell eat a #? Leave it out, or put "
+                      "quotes around the ID)",
+                  ExitCode::invalid);
+  }
+  return args.positionals.front();
+}
 
 Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
            std::string_view text) {

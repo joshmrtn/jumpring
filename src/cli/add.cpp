@@ -177,7 +177,7 @@ Output add(Context& context, const Args& args) {
   item.needs = needs(snapshot, ids, args);
   item.projects = std::move(*projects);
 
-  const std::string warnings = check_change(snapshot, snapshot.with(item));
+  const std::string warnings = check_change(snapshot, snapshot.with(item), id);
   if (project || (repo && new_roots)) {
     // The project goes first, so that no item is ever in an unknown one. If the
     // item can't be saved, the project shouldn't be either.

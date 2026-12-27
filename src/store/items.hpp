@@ -49,6 +49,11 @@ LoadedItems load_metadata(const StoreLayout& store,
 // be read.
 std::string read_item_text(const StoreLayout& store, const Id& id);
 
+// The whole item, read from its file: what save_item() needs as `old`. Throws
+// JrError with ExitCode::failed if the file can't be read as an item, and
+// std::system_error if it can't be read at all.
+Item read_item(const StoreLayout& store, const Id& id);
+
 // The functions below check the new text before writing it: it must read back
 // as `item`, and have no problems the file didn't have before, not even
 // warnings. If it doesn't pass, they throw JrError with ExitCode::invalid and
