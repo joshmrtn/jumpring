@@ -2,6 +2,7 @@
 
 #include "core/finding.hpp"
 #include "core/id.hpp"
+#include "core/prefix_table.hpp"
 #include "core/snapshot.hpp"
 
 #include <string>
@@ -22,5 +23,12 @@ std::string warning_line(const Finding& finding);
 // block every change, even its own repair.
 std::string check_change(const Snapshot& before, const Snapshot& after,
                          const Id& changed);
+
+// Throws JrError if `item` can't need `need` because that already needs `item`,
+// directly or through others. check_change() would refuse it too, but can't
+// tell which dependencies of the cycle are in the store: only removing one of
+// those helps. So call this first, for each dependency that's new.
+void check_cycle(const Snapshot& snapshot, const PrefixTable& ids,
+                 const Id& item, const Id& need);
 
 } // namespace jumpring

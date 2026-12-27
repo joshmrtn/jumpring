@@ -4,6 +4,7 @@
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
 #include "cli/long_text.hpp"
+#include "cli/one_line.hpp"
 #include "cli/open_store.hpp"
 #include "cli/priority_value.hpp"
 #include "cli/project_names.hpp"
@@ -23,7 +24,6 @@
 #include "store/path_cache.hpp"
 #include "store/registry.hpp"
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <random>
@@ -50,19 +50,6 @@ constexpr std::array add_flags = {
 
 [[noreturn]] void refuse(const std::string& message) {
   throw JrError(message, ExitCode::invalid);
-}
-
-// `text` without blanks around it. Refuses what can't go on one line of the
-// item's file. `what` names it in the message.
-std::string one_line(std::string_view text, const std::string& what) {
-  text = trim(text);
-  if (text.empty()) {
-    refuse(what + " is empty");
-  }
-  if (text.find_first_of("\r\n") != std::string_view::npos) {
-    refuse(what + " must be one line");
-  }
-  return std::string(text);
 }
 
 std::string title(const Args& args) {
@@ -94,19 +81,6 @@ std::optional<Timestamp> date(const Invocation& invocation, const Args& args,
     return std::nullopt;
   }
   return Timestamp{.date = date_value(*text, invocation.today, flag)};
-}
-
-// The items that --needs names, each one once.
-std::vector<Id> needs(const Snapshot& snapshot, const PrefixTable& ids,
-                      const Args& args) {
-  std::vector<Id> result;
-  for (const std::string& text : args.values("--needs")) {
-    const Id id = find_id(snapshot, ids, text);
-    if (std::ranges::find(result, id) == result.end()) {
-      result.push_back(id);
-    }
-  }
-  return result;
 }
 
 // Who runs jr, if JR_AUTHOR says so.
@@ -174,7 +148,7 @@ Output add(Context& context, const Args& args) {
   std::mt19937_64 rng(invocation.seed);
   const Id id = Id::generate(rng, ids.ids());
   Item item = new_item(id, invocation, args, std::move(text));
-  item.needs = needs(snapshot, ids, args);
+  item.needs = find_ids(snapshot, ids, args.values("--needs"));
   item.projects = std::move(*projects);
 
   const std::string warnings = check_change(snapshot, snapshot.with(item), id);

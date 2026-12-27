@@ -1,11 +1,16 @@
 #include "cli/findings.hpp"
 
 #include "core/error.hpp"
+#include "core/graph.hpp"
 #include "core/id.hpp"
+#include "core/prefix_table.hpp"
+#include "core/snapshot.hpp"
 #include "core/validate.hpp"
 
+#include <cstddef>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace jumpring {
 
@@ -50,6 +55,29 @@ std::string check_change(const Snapshot& before, const Snapshot& after,
     lines += warning;
   }
   return lines;
+}
+
+void check_cycle(const Snapshot& snapshot, const PrefixTable& ids,
+                 const Id& item, const Id& need) {
+  if (item == need) {
+    return; // not a cycle to validate(), which has a clearer message
+  }
+  const std::vector<Id> cycle = Graph(snapshot.items()).would_cycle(item, need);
+  if (cycle.empty()) {
+    return;
+  }
+  std::string path = ids.handle(cycle.front());
+  std::string commands;
+  for (std::size_t i = 1; i < cycle.size(); ++i) {
+    path += " -> " + ids.handle(cycle[i]);
+    if (i > 1) { // the first dependency is the new one
+      commands += (commands.empty() ? "" : ", ") + std::string("jr dep ") +
+                  ids.handle(cycle[i - 1]) + " rm " + ids.handle(cycle[i]);
+    }
+  }
+  throw JrError("this would be a cycle: " + path + "; first run" +
+                    (cycle.size() > 3 ? " one of: " : ": ") + commands,
+                ExitCode::invalid);
 }
 
 } // namespace jumpring

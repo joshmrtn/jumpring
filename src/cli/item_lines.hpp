@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Helpers for commands that take an ID, or name other items in their output.
 namespace jumpring {
@@ -24,6 +25,11 @@ std::string id_argument(const Args& args, const std::string& command);
 // message that lists the matches.
 Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
            std::string_view text);
+
+// The IDs that `texts` stand for, as with find_id(). Each one once, in the
+// order given.
+std::vector<Id> find_ids(const Snapshot& snapshot, const PrefixTable& ids,
+                         const std::vector<std::string>& texts);
 
 // The item in one line, without a newline: "A48 TODO Fix the login page". Has
 // the summary if there is one, else the title. A note has "note" for a status.
