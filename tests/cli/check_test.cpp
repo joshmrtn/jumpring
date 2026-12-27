@@ -1,0 +1,190 @@
+#include "core/error.hpp"
+#include "doctest/doctest.h"
+#include "platform/platform.hpp"
+#include "store/layout.hpp"
+#include "test_cli.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using jumpring::ExitCode;
+using jumpring::Output;
+using jumpring::StoreLayout;
+
+namespace {
+
+std::string items_dir(const TestCli& cli) {
+  return StoreLayout(cli.store()).items.string();
+}
+
+// The last line, below the findings.
+std::string totals(const TestCli& cli, const std::string& counts) {
+  return counts + "; the item files are in " + items_dir(cli) + "\n";
+}
+
+} // namespace
+
+TEST_CASE("check says so when nothing is wrong") {
+  TestCli cli;
+  Output output = cli.run({"check"});
+  CHECK(output.out == "no problems in 0 items\n");
+  CHECK(output.exit_code == ExitCode::success);
+
+  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "B7QM2D9X", "TODO Set up mail");
+  output = cli.run({"check"});
+  CHECK(output.out == "no problems in 2 items\n");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+}
+
+TEST_CASE("check reports errors before warnings, each with its fix") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it",
+      ":SUMMARY:  One\n:SUMMARY:  Two\n:NEEDS:    B7QM2D9X\n");
+  put(cli, "C2MZZZZZ", "TODO [#Z] Pick a name");
+  const Output output = cli.run({"check"});
+  CHECK(output.out ==
+        "error: A48K7QZ2: needs B7QM2D9X, which doesn't exist\n"
+        "    run: jr dep A48K7QZ2 rm B7QM2D9X\n"
+        "error: C2MZZZZZ: line 2: can't read priority [#Z]\n"
+        "    use [#A], [#B] or [#C]\n"
+        "warning: A48K7QZ2: line 6: ignoring repeated SUMMARY Two\n"
+        "    keep only one SUMMARY\n" +
+            totals(cli, "2 errors, 1 warning"));
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check succeeds if there are only warnings") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "B7QM2D9X", "DROPPED Set up mail");
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "warning: A48K7QZ2: needs B7QM2D9X, which is dropped\n"
+                      "    run: jr dep A48K7QZ2 rm B7QM2D9X\n" +
+                          totals(cli, "1 warning"));
+  CHECK(output.exit_code == ExitCode::success);
+}
+
+TEST_CASE("check shows a cycle once, but the same problem of two items twice") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "B7QM2D9X", "TODO Set up mail", ":NEEDS:    A48K7QZ2\n");
+  put(cli, "C2MZZZZZ", "TODO [#Z] Pick a name");
+  put(cli, "D3NZZZZZ", "TODO [#Z] Pick a color");
+  CHECK(cli.run({"check"}).out ==
+        "error: C2MZZZZZ: line 2: can't read priority [#Z]\n"
+        "    use [#A], [#B] or [#C]\n"
+        "error: D3NZZZZZ: line 2: can't read priority [#Z]\n"
+        "    use [#A], [#B] or [#C]\n"
+        "error: cycle: A48K7QZ2 -> B7QM2D9X -> A48K7QZ2\n"
+        "    run one of: jr dep A48K7QZ2 rm B7QM2D9X, "
+        "jr dep B7QM2D9X rm A48K7QZ2\n" +
+            totals(cli, "3 errors"));
+}
+
+TEST_CASE("check reports files that can't be read as items") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  const std::filesystem::path items = StoreLayout(cli.store()).items;
+  jumpring::write_file(items / "B7QM2D9X.org", "no heading here\n");
+  jumpring::write_file(items / "c2mzzzzz.org", "");
+  jumpring::write_file(items / "copy of A48.org", "");
+  const Output output = cli.run({"check"});
+  // Not that A48 needs a missing item: B7Q is there, whatever is in it.
+  CHECK(output.out ==
+        "error: B7QM2D9X: line 1: no top-level heading\n"
+        "    start the item with a line like: * TODO Title\n"
+        "error: C2MZZZZZ: the file name c2mzzzzz.org isn't an ID in upper "
+        "case\n"
+        "    rename it to C2MZZZZZ.org\n"
+        "error: the file name copy of A48.org isn't an ID in upper case\n"
+        "    rename it to the JR_ID in the file, or delete it if it's a "
+        "copy\n" +
+            totals(cli, "3 errors"));
+  CHECK(std::filesystem::exists(items / "copy of A48.org"));
+}
+
+TEST_CASE("check reads files that the index says haven't changed") {
+  TestCli cli;
+  const std::string text = put(cli, "A48K7QZ2", "TODO [#A] Ship it");
+  const std::filesystem::path file =
+      StoreLayout(cli.store()).items / "A48K7QZ2.org";
+  const auto time =
+      std::filesystem::last_write_time(file) - std::chrono::hours(1);
+  std::filesystem::last_write_time(file, time);
+  cli.invocation.now = std::chrono::system_clock::now();
+  cli.run({"ls"}); // puts it in the index
+
+  std::string damaged = text;
+  damaged.replace(damaged.find("[#A]"), 4, "[#Z]");
+  jumpring::write_file(file, damaged);
+  std::filesystem::last_write_time(file, time);
+  REQUIRE(cli.run({"ls"}).err.empty());
+  CHECK(cli.run({"check"}).exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check changes no item file") {
+  TestCli cli;
+  const std::string text =
+      put(cli, "A48K7QZ2", "TODO [#Z] Ship it", ":NEEDS:    A48K7QZ2 x\n");
+  cli.run({"check"});
+  CHECK(jumpring::read_file(StoreLayout(cli.store()).items / "A48K7QZ2.org") ==
+        text);
+}
+
+TEST_CASE("the commands that check names repair the item") {
+  // What's wrong, and the command from the fix that repairs it.
+  struct Case {
+    std::string heading;
+    std::string properties;
+    std::vector<std::string> repair;
+  };
+  const std::vector<Case> cases = {
+      {.heading = "TODO ",
+       .properties = "",
+       .repair = {"edit", "A48K7QZ2", "-t", "TITLE"}},
+      {.heading = "TODO Ship it",
+       .properties = ":KIND:     note\n",
+       .repair = {"edit", "A48K7QZ2", "--note"}},
+      {.heading = "TODO Ship it",
+       .properties = ":KIND:     note\n",
+       .repair = {"edit", "A48K7QZ2", "--todo"}},
+      {.heading = "DONE Ship it",
+       .properties = ":KIND:     note\n",
+       .repair = {"edit", "A48K7QZ2", "--note"}},
+      {.heading = "DONE Ship it",
+       .properties = ":KIND:     note\n",
+       .repair = {"edit", "A48K7QZ2", "--todo"}},
+      {.heading = "Ship it",
+       .properties = ":KIND:     note\n:NEEDS:    A48K7QZ2\n",
+       .repair = {"dep", "A48K7QZ2", "rm", "A48K7QZ2"}},
+  };
+  for (const Case& test : cases) {
+    CAPTURE(test.heading);
+    CAPTURE(test.properties);
+    TestCli cli;
+    put(cli, "A48K7QZ2", test.heading, test.properties);
+    const Output before = cli.run({"check"});
+    CHECK(before.exit_code == ExitCode::invalid);
+    std::string command = "jr";
+    for (const std::string& word : test.repair) {
+      command += " " + word;
+    }
+    CAPTURE(command);
+    CHECK(before.out.find(command) != std::string::npos);
+    CHECK(cli.run(test.repair).exit_code == ExitCode::success);
+    CHECK(cli.run({"check"}).out == "no problems in 1 item\n");
+  }
+}
+
+TEST_CASE("check takes no arguments") {
+  TestCli cli;
+  const Output output = cli.run({"check", "A48"});
+  CHECK(output.exit_code == ExitCode::invalid);
+  CHECK(output.err == "error: check takes no arguments: it always looks at "
+                      "the whole store; for one item, use jr show\n");
+}

@@ -25,16 +25,19 @@ struct Check {
   void run() {
     if (item.title.empty()) {
       add(Severity::error, "no-title", "", "no title",
-          "write one in the heading");
+          "run: jr edit " + text(item.id) + " -t TITLE");
     }
     if (item.kind == Kind::note &&
         (item.status == Status::todo || item.status == Status::done)) {
       add(Severity::error, "note-status", "", "a note can't be TODO or DONE",
-          "remove the keyword from the heading, or :KIND: note to make it a "
-          "TODO");
+          "run: jr edit " + text(item.id) + " --note, or: jr edit " +
+              text(item.id) + " --todo");
     }
-    for (const Id& need : item.needs) {
-      check_need(need);
+    for (auto need = item.needs.begin(); need != item.needs.end(); ++need) {
+      // A hand edit can list one twice, but that's no second problem.
+      if (std::find(item.needs.begin(), need, *need) == need) {
+        check_need(*need);
+      }
     }
     check_paths();
   }
@@ -160,7 +163,7 @@ void add_cycles(const std::vector<Id>& group, const Graph& graph,
     findings.push_back(
         {.severity = Severity::error,
          .key = "cycle " + text(link.item) + ' ' + text(link.need),
-         .item = link.item,
+         .item = {}, // it's about all of them
          .message = message,
          .fix = fix});
   }

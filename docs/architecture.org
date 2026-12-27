@@ -97,7 +97,8 @@ Nothing in =core= includes anything from another layer.
   validation, =jr check= and parse warnings. =key= = code + what it's about
   (one finding per broken dependency, with the same code whatever is wrong with
   it; one per dependency on a cycle, see [[file:adr/0003-one-key-per-dependency-on-a-cycle.org][ADR 0003]]); before/after comparison uses
-  keys only, never messages. Findings with the same message and fix are printed
+  keys only, never messages. The findings of a cycle have no item ID, since
+  they're about all of its items, and the same message and fix: they're printed
   once.
 - =PrefixTable= — sorted IDs. =resolve(prefix)= → every ID with that prefix:
   none is not found, one is the match, more is ambiguous.

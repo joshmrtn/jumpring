@@ -136,6 +136,9 @@ TEST_CASE("validate: a dependency must be on another TODO") {
     CHECK(errors(check({with_status(todo(id("A"), {id("B")}),
                                     Status::dropped)})) == expected);
   }
+  SUBCASE("one error, even if it's listed twice") {
+    CHECK(errors(check({todo(id("A"), {id("B"), id("B")})})) == expected);
+  }
   SUBCASE("one error for each") {
     CHECK(errors(check({todo(id("A"), {id("B"), id("A")})})) ==
           Keys{"bad-dependency A0000000 B0000000",
@@ -222,7 +225,7 @@ TEST_CASE("validate reports each dependency on a cycle, with one message") {
   REQUIRE(errors(findings) == Keys{"cycle A0000000 B0000000",
                                    "cycle B0000000 C0000000",
                                    "cycle C0000000 A0000000"});
-  CHECK(findings[1].item == id("B"));
+  CHECK_FALSE(findings[1].item); // it's about all of them
   for (const Finding& finding : findings) {
     CHECK(finding.message ==
           "cycle: A0000000 -> B0000000 -> C0000000 -> A0000000");
