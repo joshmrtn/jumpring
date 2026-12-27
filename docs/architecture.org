@@ -271,13 +271,14 @@ Free functions:
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=
   in the home directory) and creates it if needed. Commands that use the store
   call it themselves, so =jr help= doesn't create one.
-- =id_argument=, =find_id= and =item_line= — get the ID argument, turn it into an
-  =Id= (or a "not found" or "ambiguous" error), and an item into one line of
-  output. Shared by the commands that take an ID.
+- =id_argument=, =find_id=, =find_ids= and =item_line= — get the ID argument, turn
+  one or several into an =Id= (or a "not found" or "ambiguous" error), and an item
+  into one line of output. Shared by the commands that take an ID.
 - =check_change= — step 6 of [[*Every write command]]. A warning about another
   item than the one being changed starts with that item's ID.
-  =jr dep= checks for a cycle before this, with =Graph::would_cycle()=, to name
-  the dependencies that are already in the store: removing the new one is no fix.
+- =check_cycle= — looks for a cycle that a new dependency would make, with
+  =Graph::would_cycle()=. Called before =check_change=, to name the dependencies
+  that are already in the store: removing the new one is no fix.
 - =project_names=, =current_repo=, =default_projects= and =new_project= — read
   =--proj= and =--global=, run git for the repo jr was started in, find its
   project if neither flag was given, and decide whether to register that repo or
@@ -291,6 +292,8 @@ Free functions:
   It runs git only if the cache doesn't have the repo.
 - =read_scope= — turns =--proj= and =--local= into a =Scope=, which says if an
   item is in the list. Shared by the commands that print lists.
+- =one_line= — trims a title or summary, and refuses one that's empty or has
+  several lines.
 - =long_text= — turns a description from the command line or stdin into org
   text. Shared by the commands that take one.
 - Command table — in =run.cpp=, one file per command (=done=, =drop= and =reopen=

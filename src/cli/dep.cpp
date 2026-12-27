@@ -5,7 +5,6 @@
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
-#include "core/graph.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/prefix_table.hpp"
@@ -15,7 +14,6 @@
 #include "store/lock.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,33 +55,6 @@ PrefixTable with_needs(const PrefixTable& ids, const Item& item) {
   std::vector<Id> all(ids.ids().begin(), ids.ids().end());
   all.insert(all.end(), item.needs.begin(), item.needs.end());
   return PrefixTable(std::move(all));
-}
-
-// Throws JrError if `item` can't need `need` because that already needs `item`,
-// directly or through others. check_change() would refuse it too, but can't
-// tell which dependencies of the cycle are in the store: only removing one of
-// those helps.
-void check_cycle(const Snapshot& snapshot, const PrefixTable& ids,
-                 const Id& item, const Id& need) {
-  if (item == need) {
-    return; // not a cycle to validate(), which has a clearer message
-  }
-  const std::vector<Id> cycle = Graph(snapshot.items()).would_cycle(item, need);
-  if (cycle.empty()) {
-    return;
-  }
-  std::string path = ids.handle(cycle.front());
-  std::string commands;
-  for (std::size_t i = 1; i < cycle.size(); ++i) {
-    path += " -> " + ids.handle(cycle[i]);
-    if (i > 1) { // the first dependency is the new one
-      commands += (commands.empty() ? "" : ", ") + std::string("jr dep ") +
-                  ids.handle(cycle[i - 1]) + " rm " + ids.handle(cycle[i]);
-    }
-  }
-  throw JrError("this would be a cycle: " + path + "; first run" +
-                    (cycle.size() > 3 ? " one of: " : ": ") + commands,
-                ExitCode::invalid);
 }
 
 // The item, and below it everything it needs, finished or not.

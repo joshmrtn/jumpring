@@ -7,9 +7,11 @@
 #include "core/prefix_table.hpp"
 #include "core/snapshot.hpp"
 
+#include <algorithm>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace jumpring {
 
@@ -63,6 +65,18 @@ Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
     throw JrError(message, ExitCode::ambiguous_id);
   }
   return matches.front();
+}
+
+std::vector<Id> find_ids(const Snapshot& snapshot, const PrefixTable& ids,
+                         const std::vector<std::string>& texts) {
+  std::vector<Id> result;
+  for (const std::string& text : texts) {
+    const Id id = find_id(snapshot, ids, text);
+    if (std::ranges::find(result, id) == result.end()) {
+      result.push_back(id);
+    }
+  }
+  return result;
 }
 
 std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,
