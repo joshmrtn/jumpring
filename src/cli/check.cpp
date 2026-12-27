@@ -29,7 +29,7 @@ std::string_view severity_name(Severity severity) {
   case Severity::warning:
     return "warning";
   case Severity::note:
-    return "note";
+    return "cosmetic note"; // a note is also a kind of item
   }
   return "";
 }
@@ -51,6 +51,7 @@ bool looks_same(const Finding& a, const Finding& b) {
 std::vector<Finding> find_problems(LoadedItems loaded) {
   std::vector<Finding> findings = std::move(loaded.findings);
   std::ranges::move(validate(loaded.snapshot), std::back_inserter(findings));
+  std::ranges::move(loaded.notes, std::back_inserter(findings));
   // Stable, so that one item's problems stay in the order of its lines, and the
   // ones that look the same stay together.
   std::ranges::stable_sort(findings, {}, [](const Finding& finding) {
@@ -123,10 +124,14 @@ constexpr std::string_view check_details =
 git merge or an edit by hand can leave behind: a date that can't be read, an
 item that needs a missing one, or items that wait for each other in a circle.
 
-Errors come first. Below each problem is the fix: a jr command, or what to
-change in the file. The last line says where the files are.
+Errors come first, then warnings. Below each problem is the fix: a jr command,
+or what to change in the file. The last line says where the files are.
 
-Exits with 1 if there are errors, and with 0 if there are only warnings.
+Cosmetic notes come last. They're about lines that jr reads fine, but would have
+written differently, such as tags that Emacs lined up on the right. There's one
+for the first such line in a file. Nothing goes wrong if you leave them.
+
+Exits with 1 if there are errors, and with 0 if not.
 )";
 
 } // namespace

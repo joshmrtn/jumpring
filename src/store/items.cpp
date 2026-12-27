@@ -5,6 +5,7 @@
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/org.hpp"
+#include "core/org_layout.hpp"
 #include "core/org_lines.hpp"
 #include "platform/platform.hpp"
 #include "store/fs.hpp"
@@ -163,10 +164,14 @@ struct LoadedFile {
   std::optional<Item> item = {};
   std::optional<Id> unreadable = {};
   std::vector<Finding> findings = {};
+  std::vector<Finding> notes = {};
 };
 
-LoadedFile load_file(const std::filesystem::path& dir,
-                     const std::string& name) {
+// Whether to compare each file with how jr would write it.
+enum class Layout { ignore, check };
+
+LoadedFile load_file(const std::filesystem::path& dir, const std::string& name,
+                     Layout layout) {
   std::string_view stem = name;
   if (stem.starts_with('.') || !stem.ends_with(extension)) {
     return {};
@@ -189,10 +194,15 @@ LoadedFile load_file(const std::filesystem::path& dir,
   }
 
   ParsedItem parsed = parse_item(text, *id);
+  std::vector<Finding> notes;
+  if (layout == Layout::check) {
+    notes = layout_notes(text, parsed);
+  }
   const std::optional<Id> unreadable = parsed.item ? std::nullopt : id;
   return {.item = std::move(parsed.item),
           .unreadable = unreadable,
-          .findings = std::move(parsed.findings)};
+          .findings = std::move(parsed.findings),
+          .notes = std::move(notes)};
 }
 
 std::vector<DirEntry> list_by_name(const std::filesystem::path& dir) {
@@ -203,7 +213,8 @@ std::vector<DirEntry> list_by_name(const std::filesystem::path& dir) {
 
 // What's in each of these files of `dir`, in the same order.
 std::vector<LoadedFile> load_files(const std::filesystem::path& dir,
-                                   const std::vector<DirEntry>& entries) {
+                                   const std::vector<DirEntry>& entries,
+                                   Layout layout) {
   // Each thread takes the next file that nobody has taken yet, until there are
   // none left. A file's result goes in its own place in `files`, so the threads
   // never write to the same one, and the order doesn't depend on their timing.
@@ -211,7 +222,7 @@ std::vector<LoadedFile> load_files(const std::filesystem::path& dir,
   std::atomic<std::size_t> next = 0;
   const auto work = [&] {
     for (std::size_t i = next++; i < entries.size(); i = next++) {
-      files[i] = load_file(dir, entries[i].name);
+      files[i] = load_file(dir, entries[i].name, layout);
     }
   };
   // Threads help even with few cores: most of the time goes to waiting for the
@@ -241,6 +252,7 @@ LoadedItems combine(std::vector<LoadedFile> files) {
   std::vector<Item> items;
   std::vector<Id> unreadable;
   std::vector<Finding> findings;
+  std::vector<Finding> notes;
   for (LoadedFile& file : files) {
     if (file.item) {
       items.push_back(std::move(*file.item));
@@ -249,9 +261,11 @@ LoadedItems combine(std::vector<LoadedFile> files) {
       unreadable.push_back(*file.unreadable);
     }
     std::ranges::move(file.findings, std::back_inserter(findings));
+    std::ranges::move(file.notes, std::back_inserter(notes));
   }
   return {.snapshot = Snapshot(std::move(items), std::move(unreadable)),
-          .findings = std::move(findings)};
+          .findings = std::move(findings),
+          .notes = std::move(notes)};
 }
 
 const Id& entry_id(const IndexEntry& entry) { return entry.item.id; }
@@ -282,7 +296,7 @@ void keep_metadata(Item& item) {
 } // namespace
 
 LoadedItems load_items(const std::filesystem::path& dir) {
-  return combine(load_files(dir, list_by_name(dir)));
+  return combine(load_files(dir, list_by_name(dir), Layout::check));
 }
 
 LoadedItems load_metadata(const StoreLayout& store,
@@ -308,7 +322,8 @@ LoadedItems load_metadata(const StoreLayout& store,
 
   // An entry gets the time and size from before its file was read. If the file
   // changes in between, they won't match next time, and it's read again.
-  std::vector<LoadedFile> files = load_files(store.items, to_read);
+  std::vector<LoadedFile> files =
+      load_files(store.items, to_read, Layout::ignore);
   for (std::size_t i = 0; i < files.size(); ++i) {
     std::optional<Item>& item = files[i].item;
     if (!item) {

@@ -718,9 +718,15 @@ Warnings:
   given, and the fix is to delete the wrong one); a broken drawer.
 
 Cosmetic notes:
-- deviation from the canonical shape;
+- a line that jr would write differently, such as tags that Emacs lined up on the
+  right, or a date with the wrong weekday. Only the first one in each file. The
+  order of the properties and of the dates doesn't count, since jr itself adds
+  new ones at the end, and neither do line endings;
 - a note without =:KIND: note=;
 - a =Comments= subtree that isn't the item's last child.
+
+=jr check= only has these for files without other problems, because a damaged
+file never has the right shape. No other command shows them.
 
 Every finding has a *key*: its code plus what it's about, such as the IDs of an
 item and one it needs. A broken dependency has the same code whether the needed

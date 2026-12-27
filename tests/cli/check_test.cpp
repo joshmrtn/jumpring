@@ -144,6 +144,9 @@ TEST_CASE("the commands that check names repair the item") {
     std::vector<std::string> repair;
   };
   const std::vector<Case> cases = {
+      {.heading = "TODO",
+       .properties = "",
+       .repair = {"edit", "A48K7QZ2", "-t", "TITLE"}},
       {.heading = "TODO ",
        .properties = "",
        .repair = {"edit", "A48K7QZ2", "-t", "TITLE"}},
@@ -179,6 +182,55 @@ TEST_CASE("the commands that check names repair the item") {
     CHECK(cli.run(test.repair).exit_code == ExitCode::success);
     CHECK(cli.run({"check"}).out == "no problems in 1 item\n");
   }
+}
+
+TEST_CASE("check has cosmetic notes, below the errors and warnings") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "A note");
+  put(cli, "B7QM2D9X", "TODO [#A]  Set up mail", ":NEEDS:    C2MZZZZZ\n");
+  put(cli, "C2MZZZZZ", "DROPPED Pick a name");
+  const Output output = cli.run({"check"});
+  CHECK(output.out ==
+        "warning: B7QM2D9X: needs C2MZZZZZ, which is dropped\n"
+        "    run: jr dep B7QM2D9X rm C2MZZZZZ\n"
+        "cosmetic note: A48K7QZ2: has no :KIND: note\n"
+        "    add it to the properties, so that this stays a note if it's "
+        "dropped in an editor\n"
+        "cosmetic note: B7QM2D9X: line 2: not in jr's layout\n"
+        "    harmless; jr writes it like this: * TODO [#A] Set up mail\n" +
+            totals(cli, "1 warning, 2 cosmetic notes"));
+  CHECK(output.exit_code == ExitCode::success);
+  // They're for check only.
+  CHECK(cli.run({"ls"}).err.empty());
+}
+
+TEST_CASE("check has no notes on files that only jr has changed") {
+  TestCli cli;
+  const std::string a = cli.run({"add", "First", "--global"}).out.substr(0, 3);
+  cli.invocation.seed = 2;
+  const std::string b =
+      cli.run({"add", "Second", "--note", "--global"}).out.substr(0, 3);
+  for (const std::vector<std::string>& args :
+       std::vector<std::vector<std::string>>{
+           {"edit", a, "--due", "+3d"},
+           {"edit", a, "--sched", "+1d"},
+           {"edit", a, "-s", "Summary", "-d", "Text\n\n** More"},
+           {"edit", b, "--todo", "-s", "Summary"},
+           {"dep", a, "needs", b},
+           {"done", b},
+           {"done", a},
+           {"reopen", a},
+           {"drop", a},
+           {"reopen", b},
+           {"edit", b, "-p", "1"}}) {
+    CAPTURE(args[0]);
+    CHECK(cli.run(args).exit_code == ExitCode::success);
+    CHECK(cli.run({"check"}).out.find("cosmetic") == std::string::npos);
+  }
+  // This puts :KIND: below the summary.
+  CHECK(cli.run({"dep", a, "rm", b}).exit_code == ExitCode::success);
+  CHECK(cli.run({"edit", b, "--note"}).exit_code == ExitCode::success);
+  CHECK(cli.run({"check"}).out == "no problems in 2 items\n");
 }
 
 TEST_CASE("check takes no arguments") {
