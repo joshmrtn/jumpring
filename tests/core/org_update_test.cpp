@@ -225,6 +225,31 @@ TEST_CASE("The parts of a heading change on their own") {
         "* TODO [#C] Title");
 }
 
+TEST_CASE("A changed heading without tags has no blanks at the end") {
+  const Change change = [](Item& item) { item.title = "New"; };
+  for (const std::string newline : {"\n", "\r\n"}) {
+    const std::string drawer = newline + ":PROPERTIES:" + newline +
+                               ":JR_ID:    A48K7QZ2" + newline +
+                               ":END:" + newline;
+    CHECK(update("* TODO " + drawer, change) == "* TODO New" + drawer);
+    CHECK(update("* TODO Old \t" + drawer, change) == "* TODO New" + drawer);
+    CHECK(update("* TODO Old   :a:" + drawer, change) ==
+          "* TODO New   :a:" + drawer);
+  }
+}
+
+TEST_CASE("A heading that loses its only word is still a heading") {
+  const Change make_note = [](Item& item) {
+    item.kind = Kind::note;
+    item.status = Status::none;
+  };
+  // A star without a blank after it is just text.
+  for (const char* const heading : {"* TODO", "* TODO  "}) {
+    CHECK(update(file(heading, "", ":KIND:     note\n"), make_note) ==
+          file("* ", "", ":KIND:     note\n"));
+  }
+}
+
 TEST_CASE("New lines follow the file's line endings and indentation") {
   const Change change = [](Item& item) {
     item.scheduled = Timestamp::parse("<2026-12-24 Thu>");
