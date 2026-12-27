@@ -276,6 +276,8 @@ Free functions:
   output. Shared by the commands that take an ID.
 - =check_change= — step 6 of [[*Every write command]]. A warning about another
   item than the one being changed starts with that item's ID.
+  =jr dep= checks for a cycle before this, with =Graph::would_cycle()=, to name
+  the dependencies that are already in the store: removing the new one is no fix.
 - =project_names=, =current_repo=, =default_projects= and =new_project= — read
   =--proj= and =--global=, run git for the repo jr was started in, find its
   project if neither flag was given, and decide whether to register that repo or

@@ -10,6 +10,7 @@
 namespace jumpring {
 
 Command add_command();
+Command dep_command();
 Command done_command();
 Command drop_command();
 Command ls_command();
