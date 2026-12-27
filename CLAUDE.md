@@ -35,6 +35,10 @@ dependencies and attached to files. Binary `jumpring`, short link `jr`.
 - **Red-green-refactor** for `core` and CLI behavior: write the failing test,
   show it fail, make it pass, tidy. The platform layer is checked by CI and by
   trying it live.
+- **Never lose information.** Only an explicit request, such as `none` for a
+  field, may remove what's in an item's file. Every other command keeps it, even
+  if jr can't read it: with a warning if the rest can still be used, else with
+  an error and the file left as it was. Nothing is ever removed silently.
 - **LF line endings everywhere.** Fixtures are compared byte-for-byte; a CRLF
   fixture exists only on purpose and is marked `-text` in `.gitattributes`.
 - **Naming:** `snake_case` for functions, variables and files; `PascalCase` for
