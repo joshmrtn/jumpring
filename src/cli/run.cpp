@@ -85,9 +85,9 @@ Output failure(const Context& context, const std::exception& error,
 } // namespace
 
 Output run(const Invocation& invocation) {
-  const std::array commands = {add_command(),   ls_command(),   ready_command(),
-                               show_command(),  done_command(), drop_command(),
-                               reopen_command()};
+  const std::array commands = {
+      add_command(),  ls_command(),   ready_command(),  show_command(),
+      done_command(), drop_command(), reopen_command(), dep_command()};
   return run(invocation, commands);
 }
 

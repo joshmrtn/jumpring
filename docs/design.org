@@ -767,6 +767,9 @@ harness integration.
 - On =edit=, list-valued flags (=--needs=, =--file=, =--proj=) replace the whole
   list; =none= clears it, as with dates. Adding or removing a single dependency
   is =jr dep=.
+- =jr dep= prints the item and everything it needs. =jr dep ID rm ID= also finds
+  a needed item that doesn't exist (after a merge or a hand edit), so that it can
+  be removed. If its handle fits an item that does exist too, that's ambiguous.
 - DATE is ISO =YYYY-MM-DD= or relative =+N= with a unit =d=, =w=, =m=, =y=
   (=+3d=, =+2w=), resolved against today at write time and stored as an org
   timestamp. =none= clears a date on =edit=.
