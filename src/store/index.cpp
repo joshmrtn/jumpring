@@ -22,7 +22,7 @@ namespace {
 // Raise the number with every change to the format, and with every change to
 // parse_item() that makes it read a file differently: the entries of files that
 // haven't changed would keep the old values.
-constexpr std::string_view header = "jumpring index 1\n";
+constexpr std::string_view header = "jumpring index 2\n";
 
 // In the order of the enums.
 constexpr std::array<std::string_view, 4> status_names{"none", "todo", "done",

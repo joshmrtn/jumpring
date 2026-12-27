@@ -71,4 +71,16 @@ struct Timestamp {
   friend bool operator==(const Timestamp&, const Timestamp&) = default;
 };
 
+// The words where a timestamp has its weekday, apart from an English one, which
+// is what jr writes. They're lost when the timestamp is written again.
+struct WeekdayWords {
+  // Maybe a weekday in another language (mar. or Th 3), maybe not.
+  std::string_view unknown = {};
+  // Can't belong to a weekday: "ask Bob" in <2026-12-22 ask Bob>.
+  std::string_view extra = {};
+};
+
+// `text` is a timestamp that Timestamp::parse() can read.
+WeekdayWords weekday_words(std::string_view text);
+
 } // namespace jumpring

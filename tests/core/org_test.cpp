@@ -557,6 +557,21 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
     CHECK(keys(parsed) ==
           std::vector<std::string>{"extra-text A48K7QZ2 call Bob"});
   }
+  SUBCASE("text in a date") {
+    for (const std::string words : {"ask Bob", "Tue ask", "Tue 3"}) {
+      CAPTURE(words);
+      const ParsedItem parsed = parse("SCHEDULED: <2026-12-22 " + words + ">");
+      REQUIRE(parsed.item.has_value());
+      CHECK(parsed.item->scheduled == scheduled);
+      const std::string extra =
+          words.starts_with("Tue ") ? words.substr(4) : words;
+      CHECK(keys(parsed) ==
+            std::vector<std::string>{"extra-text A48K7QZ2 " + extra});
+    }
+    // These can be weekdays in another language.
+    CHECK(keys(parse("SCHEDULED: <2026-12-22 mar.>")).empty());
+    CHECK(keys(parse("SCHEDULED: <2026-12-22 Th 3>")).empty());
+  }
   SUBCASE("a date range: the start counts") {
     const ParsedItem parsed =
         parse("SCHEDULED: <2026-12-22 Tue>--<2026-12-23 Wed>");

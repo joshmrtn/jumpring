@@ -18,6 +18,14 @@ std::string warning_line(const Finding& finding) {
   return "warning: " + finding.message + " (" + finding.fix + ")\n";
 }
 
+std::string removed_lines(const std::vector<std::string>& removed) {
+  std::string lines;
+  for (const std::string& value : removed) {
+    lines += "removed " + value + ", which jr couldn't read\n";
+  }
+  return lines;
+}
+
 std::string check_change(const Snapshot& before, const Snapshot& after,
                          const Id& changed) {
   std::set<std::string> old_keys;

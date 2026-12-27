@@ -148,16 +148,22 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
     if (value.empty()) {
       continue; // counts as absent
     }
-    for (const std::string_view ignored : {range_end, extra}) {
+    const auto ignore = [&](std::string_view ignored,
+                            const std::string& where) {
       if (!ignored.empty()) {
         parse.add(Severity::warning, "extra-text", index,
-                  "ignoring text after a date:", ignored,
+                  "ignoring text " + where + " a date:", ignored,
                   "move it to the description");
       }
-    }
+    };
     const auto field = std::ranges::find(fields, name, &Field::name);
     const std::string fix(field->active ? active_fix : inactive_fix);
     const std::optional<Timestamp> time = Timestamp::parse(value);
+    if (time) {
+      ignore(weekday_words(value).extra, "in");
+    }
+    ignore(range_end, "after");
+    ignore(extra, "after");
     if (!time) {
       parse.bad_value(index, name, value,
                       field->flag.empty()

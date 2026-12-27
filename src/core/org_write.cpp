@@ -293,6 +293,29 @@ void update_planning(const Item& old, const Item& item, const Clear& clear,
     lines.push_back({.index = update.head.heading});
   }
 
+  // Before a field's date is replaced or removed: notes what goes with it
+  // although jr can't read it, and returns the text to keep.
+  const auto drop_date = [&](const Field& field) {
+    const auto note = [&](const std::string& text) {
+      if (!text.empty()) {
+        notes.removed.push_back(std::string(field.name) + ' ' + text);
+      }
+    };
+    std::string_view words; // in the date, but not part of it
+    if (Timestamp::parse(field.value)) {
+      const WeekdayWords weekday = weekday_words(field.value);
+      note(std::string(weekday.unknown));
+      note(std::string(field.range_end));
+      words = weekday.extra;
+    } else {
+      words = field.value;
+      const std::string_view date =
+          has_brackets(words) ? std::exchange(words, "") : take_word(words);
+      note(std::string(date) + std::string(field.range_end));
+    }
+    return std::string(
+        trim(std::string(trim(words)) + ' ' + std::string(field.extra)));
+  };
   const auto set = [&](std::string_view name, const Timestamp& time) {
     Line* found_line = nullptr;
     Field* found = nullptr;
@@ -313,8 +336,14 @@ void update_planning(const Item& old, const Item& item, const Clear& clear,
       found_line = &lines.front();
       found = &found_line->fields.emplace_back(Field{.name = name});
     }
-    found->text = std::string(name) + ": " + time.text() + ' ' +
-                  std::string(found->extra);
+    const std::string kept = drop_date(*found);
+    found->text = std::string(name) + ": " + time.text() + ' ';
+    if (has_brackets(found->value)) {
+      found->text += kept;
+    } else if (!kept.empty()) {
+      found_line->extra += ' ' + kept;
+      found_line->extra_stays = false; // it would be a new problem
+    }
     found_line->changed = true;
   };
   // From every line, or the next one would count instead.
@@ -324,25 +353,15 @@ void update_planning(const Item& old, const Item& item, const Clear& clear,
         if (field.name != name || field.value.empty()) {
           return false;
         }
-        if (!Timestamp::parse(field.value)) {
-          if (!even_unreadable) {
-            return false;
-          }
-          std::string_view date = field.value;
-          if (!has_brackets(date)) {
-            std::string_view rest = field.value;
-            date = take_word(rest);
-            rest = trim(rest);
-            if (!rest.empty()) {
-              line.extra += ' ' + std::string(rest);
-              // After a date that's left, it would be a new problem.
-              line.extra_stays = false;
-            }
-          }
-          notes.removed.push_back(std::string(name) + ' ' + std::string(date) +
-                                  std::string(field.range_end));
+        if (!even_unreadable && !Timestamp::parse(field.value)) {
+          return false;
         }
-        line.extra += ' ' + std::string(field.extra);
+        const std::string kept = drop_date(field);
+        if (!kept.empty()) {
+          line.extra += ' ' + kept;
+          // Text of a date without brackets would be a new problem elsewhere.
+          line.extra_stays = line.extra_stays && has_brackets(field.value);
+        }
         line.changed = true;
         return true;
       });
