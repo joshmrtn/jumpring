@@ -599,8 +599,12 @@ TEST_CASE("The suggested fix for a date has the brackets org expects") {
       parse_item("* TODO Title\nSCHEDULED: x DEADLINE: x CLOSED: x\n"
                  ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:CREATED: x\n:END:\n");
   REQUIRE(parsed.findings.size() == 4);
-  CHECK(parsed.findings[0].fix == "write it like <2026-12-22 Tue>");
-  CHECK(parsed.findings[1].fix == "write it like <2026-12-22 Tue>");
+  CHECK(parsed.findings[0].fix == "write it like <2026-12-22 Tue>, or remove "
+                                  "every SCHEDULED: jr edit A48K7QZ2 --sched "
+                                  "none");
+  CHECK(parsed.findings[1].fix == "write it like <2026-12-22 Tue>, or remove "
+                                  "every DEADLINE: jr edit A48K7QZ2 --due "
+                                  "none");
   CHECK(parsed.findings[2].fix == "write it like [2026-12-22 Tue 09:00]");
   CHECK(parsed.findings[3].fix == "write it like [2026-12-22 Tue 09:00]");
 }

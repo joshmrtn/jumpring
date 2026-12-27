@@ -178,26 +178,118 @@ TEST_CASE("edit keeps the repeater and delay of a date, as org does") {
   }
 }
 
-TEST_CASE("edit with none says which values it can't read, so they stay") {
+TEST_CASE("edit with none removes what it can't read, and says so") {
   TestCli cli;
   put(cli, "B7QM2D9X", "TODO Set up mail");
+  put_text(cli, item_text("TODO Ship it",
+                          "SCHEDULED: <2026-02-30 Mon> DEADLINE: <soon>\n",
+                          ":NEEDS:    oops B7QM2D9X b7\n"));
+  const Output due = cli.run({"edit", "A48", "--due", "none"});
+  CHECK(due.out == "A48 TODO Ship it\n");
+  CHECK(due.err.starts_with(
+      "removed DEADLINE <soon>, which jr couldn't read\n"
+      "warning: line 3: can't read SCHEDULED <2026-02-30 Mon> ("));
+  CHECK(file_text(cli, "A48K7QZ2") ==
+        item_text("TODO Ship it", "SCHEDULED: <2026-02-30 Mon>\n",
+                  ":NEEDS:    oops B7QM2D9X b7\n"));
+  const Output rest =
+      cli.run({"edit", "A48", "--sched", "none", "--needs", "none"});
+  CHECK(rest.err == "removed SCHEDULED <2026-02-30 Mon>, which jr couldn't "
+                    "read\n"
+                    "removed NEEDS oops, which jr couldn't read\n"
+                    "removed NEEDS b7, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it", "", ""));
+}
+
+TEST_CASE("edit with none keeps text after a date it can't read") {
+  TestCli cli;
+  put_text(cli, item_text("TODO Ship it", "DEADLINE: <soon> ask Bob first\n",
+                          "", "Text.\n"));
+  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+        "removed DEADLINE <soon>, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") ==
+        item_text("TODO Ship it", "", "", "ask Bob first\nText.\n"));
+}
+
+TEST_CASE("edit with none keeps text after a date without brackets") {
+  TestCli cli;
+  // Where such a date ends isn't known, so only its first word goes.
+  put_text(cli, item_text("TODO Ship it", "DEADLINE: 2026-12-22 ask Bob\n", "",
+                          "Text.\n"));
+  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+        "removed DEADLINE 2026-12-22, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") ==
+        item_text("TODO Ship it", "", "", "ask Bob\nText.\n"));
+  // Next to a good date, where it would be a new problem in the file.
+  put_text(cli, item_text("TODO Ship it",
+                          "SCHEDULED: <2026-12-22 Tue> DEADLINE: <2026-12-23 "
+                          "ask Bob\n",
+                          ""));
+  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+        "removed DEADLINE <2026-12-23, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+                                                "SCHEDULED: <2026-12-22 Tue>\n",
+                                                "", "ask Bob\n"));
+}
+
+TEST_CASE("edit with none keeps text apart from a date without brackets") {
+  // At the end of the line, it would be read as part of that date.
+  for (const std::string date : {"tomorrow", "<2026-12-23"}) {
+    CAPTURE(date);
+    TestCli cli;
+    put_text(cli,
+             item_text("TODO Ship it",
+                       "DEADLINE: <soon> ask Bob SCHEDULED: " + date + "\n",
+                       ""));
+    cli.run({"edit", "A48", "--due", "none"});
+    CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+                                                  "SCHEDULED: " + date + "\n",
+                                                  "", "ask Bob\n"));
+  }
+}
+
+TEST_CASE("edit with none keeps text that would be more than text") {
+  const std::string log_note =
+      "- Note taken on [2026-12-21 Mon 09:00] \\\\\n  Called.\n";
+  for (const std::string text :
+       {"- Note taken on [2026-12-22 Tue 09:00]", ":LOGBOOK:", ":foo: bar",
+        ":END:", "* one", "** Comments"}) {
+    for (const std::string end : {":END:\n", ""}) {
+      // Without :END:, the log note would be description.
+      const std::string body = end.empty() ? "Text.\n" : log_note + "Text.\n";
+      CAPTURE(text);
+      CAPTURE(end);
+      TestCli cli;
+      const std::string heading = "* TODO Ship it\n";
+      const std::string drawer = ":PROPERTIES:\n:JR_ID:    A48K7QZ2\n" + end;
+      put_text(cli,
+               heading + "DEADLINE: <soon> " + text + "\n" + drawer + body);
+      const Output output = cli.run({"edit", "A48", "--due", "none"});
+      CHECK(output.err == "removed DEADLINE <soon>, which jr couldn't read\n");
+      CHECK(file_text(cli, "A48K7QZ2") ==
+            heading + drawer + (end.empty() ? "" : log_note) +
+                "After the date: " + text + "\nText.\n");
+    }
+  }
+}
+
+TEST_CASE("edit with none says which other values it can't read, and stay") {
+  TestCli cli;
   const std::string text =
-      item_text("TODO [#D] Ship it", "DEADLINE: <soon>\n", ":NEEDS:    oops\n");
+      item_text("TODO [#D] Ship it", "", ":NEEDS+:   B7QM2D9X\n");
   put_text(cli, text);
-  const std::vector<std::string> none = {"edit",    "A48",  "-p",    "none",
-                                         "--needs", "none", "--due", "none"};
-  const Output same = cli.run(none);
+  const Output same = cli.run({"edit", "A48", "-p", "none", "--needs", "none"});
   CHECK(same.exit_code == ExitCode::success);
   CHECK(file_text(cli, "A48K7QZ2") == text);
   CHECK(same.err.starts_with("A48 is already like that\nwarning: line 2: "));
-  for (const std::string value : {"[#D]", "<soon>", "oops"}) {
+  for (const std::string value : {"[#D]", "NEEDS+ B7QM2D9X"}) {
     CAPTURE(value);
     CHECK(same.err.find(value) != std::string::npos);
   }
   // Also if something else did change.
   const Output changed =
-      cli.run({"edit", "A48", "--due", "none", "--sched", "2027-01-04"});
-  CHECK(changed.err.find("<soon>") != std::string::npos);
+      cli.run({"edit", "A48", "-p", "none", "--sched", "2027-01-04"});
+  CHECK(changed.err.find("[#D]") != std::string::npos);
   // Without none, that's left to jr check.
   CHECK(cli.run({"edit", "A48", "-s", "Short"}).err.empty());
 }

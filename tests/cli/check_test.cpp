@@ -139,7 +139,7 @@ TEST_CASE("check changes no item file") {
 TEST_CASE("the commands that check names repair the item") {
   // What's wrong, and the command from the fix that repairs it.
   struct Case {
-    std::string heading;
+    std::string heading; // and the planning line
     std::string properties;
     std::vector<std::string> repair;
   };
@@ -165,6 +165,15 @@ TEST_CASE("the commands that check names repair the item") {
       {.heading = "Ship it",
        .properties = ":KIND:     note\n:NEEDS:    A48K7QZ2\n",
        .repair = {"dep", "A48K7QZ2", "rm", "A48K7QZ2"}},
+      {.heading = "TODO Ship it\nDEADLINE: <soon>",
+       .properties = "",
+       .repair = {"edit", "A48K7QZ2", "--due", "none"}},
+      {.heading = "TODO Ship it\nSCHEDULED: <2026-12-22 Tue> SCHEDULED: soon",
+       .properties = "",
+       .repair = {"edit", "A48K7QZ2", "--sched", "none"}},
+      {.heading = "TODO Ship it",
+       .properties = ":NEEDS:    oops\n",
+       .repair = {"edit", "A48K7QZ2", "--needs", "none"}},
   };
   for (const Case& test : cases) {
     CAPTURE(test.heading);

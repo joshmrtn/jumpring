@@ -225,21 +225,51 @@ void update_heading(const Item& old, const Item& item, Update& update) {
   update.lines[update.head.heading] = line + std::string(tail);
 }
 
+// `text`, one line, as a line for the description. If it would be more than
+// text there, such as a heading, a log entry or the start of a drawer, it gets
+// words in front.
+std::string plain_line(const std::string& text, const Id& id) {
+  const std::string line = text + '\n';
+  const ParsedItem parsed = parse_item(
+      write_item({.id = id, .title = "Title", .description = line}), id);
+  // If the item's drawer has no :END:, a line like ":name: value" would be in
+  // it, which the new file above doesn't show.
+  const bool plain = !line.starts_with(':') && heading_level(line) == 0 &&
+                     parsed.item && parsed.item->description == line;
+  return (plain ? "" : "After the date: ") + line;
+}
+
+// Whether `value`, from a planning line, ends with a bracket. If not, it's all
+// the text up to the next field, so it can have words that aren't the date's.
+bool has_brackets(std::string_view value) {
+  return (value.starts_with('<') || value.starts_with('[')) &&
+         (value.ends_with('>') || value.ends_with(']'));
+}
+
+// Whether `text` can go at the end of a planning line without becoming part of
+// the last date, as it would if that has no closing bracket.
+bool stays_extra(const std::string& planning, const std::string& text) {
+  return split_planning(planning + ' ' + text).back().extra.ends_with(text);
+}
+
 // There can be several planning lines after a union merge, and a field can be
 // on them more than once. As in parse_item(), the first that can be read
-// counts. Returns text that was after dates, from the lines that have none
-// left: a line for each, for the description.
-std::string update_planning(const Item& old, const Item& item, Update& update) {
+// counts. Notes text that was after dates and can't stay on its line: a line
+// for each planning line, for the description.
+void update_planning(const Item& old, const Item& item, const Clear& clear,
+                     Update& update, UpdateNotes& notes) {
   struct Field {
     std::string_view name;
     std::string_view value = {};
+    std::string_view range_end = {};
     std::string_view extra = {};
     std::string text = {}; // the new text; the views are of the old one
   };
   struct Line {
     std::size_t index;
     std::vector<Field> fields = {};
-    std::string extra = {}; // the text after dates that were removed
+    std::string extra = {};  // the text after dates that were removed
+    bool extra_stays = true; // if a date is left
     bool changed = false;
   };
   std::vector<Line> lines;
@@ -252,6 +282,7 @@ std::string update_planning(const Item& old, const Item& item, Update& update) {
     for (const PlanningField& field : split_planning(update.old_lines[i])) {
       line.fields.push_back({.name = field.name,
                              .value = field.value,
+                             .range_end = field.range_end,
                              .extra = field.extra,
                              .text = std::string(field.text)});
     }
@@ -287,11 +318,29 @@ std::string update_planning(const Item& old, const Item& item, Update& update) {
     found_line->changed = true;
   };
   // From every line, or the next one would count instead.
-  const auto clear = [&](std::string_view name) {
+  const auto remove = [&](std::string_view name, bool even_unreadable) {
     for (Line& line : lines) {
       std::erase_if(line.fields, [&](const Field& field) {
-        if (field.name != name || !Timestamp::parse(field.value)) {
+        if (field.name != name || field.value.empty()) {
           return false;
+        }
+        if (!Timestamp::parse(field.value)) {
+          if (!even_unreadable) {
+            return false;
+          }
+          std::string_view date = field.value;
+          if (!has_brackets(date)) {
+            std::string_view rest = field.value;
+            date = take_word(rest);
+            rest = trim(rest);
+            if (!rest.empty()) {
+              line.extra += ' ' + std::string(rest);
+              // After a date that's left, it would be a new problem.
+              line.extra_stays = false;
+            }
+          }
+          notes.removed.push_back(std::string(name) + ' ' + std::string(date) +
+                                  std::string(field.range_end));
         }
         line.extra += ' ' + std::string(field.extra);
         line.changed = true;
@@ -299,20 +348,19 @@ std::string update_planning(const Item& old, const Item& item, Update& update) {
       });
     }
   };
-  const auto change = [&](std::string_view name,
-                          const std::optional<Timestamp>& from,
-                          const std::optional<Timestamp>& to) {
-    if (to && to != from) {
-      set(name, *to);
-    } else if (!to && from) {
-      clear(name);
-    }
-  };
-  change("SCHEDULED", old.scheduled, item.scheduled);
-  change("DEADLINE", old.deadline, item.deadline);
-  change("CLOSED", old.closed, item.closed);
+  const auto change =
+      [&](std::string_view name, const std::optional<Timestamp>& from,
+          const std::optional<Timestamp>& to, bool even_unreadable) {
+        if (to && to != from) {
+          set(name, *to);
+        } else if (!to && (from || even_unreadable)) {
+          remove(name, even_unreadable);
+        }
+      };
+  change("SCHEDULED", old.scheduled, item.scheduled, clear.scheduled);
+  change("DEADLINE", old.deadline, item.deadline, clear.deadline);
+  change("CLOSED", old.closed, item.closed, false);
 
-  std::string moved;
   for (Line& line : lines) {
     if (!line.changed) {
       continue;
@@ -333,10 +381,12 @@ std::string update_planning(const Item& old, const Item& item, Update& update) {
       text += (joined ? "" : " ") + field.text;
     }
     text = trim(text);
-    if (!text.empty() && !extra.empty()) {
-      text += ' ' + extra;
-    } else if (!extra.empty()) {
-      moved += (heading_level(extra) > 0 ? " " : "") + extra + '\n';
+    if (!extra.empty()) {
+      if (!text.empty() && line.extra_stays && stays_extra(text, extra)) {
+        text += ' ' + extra;
+      } else {
+        notes.moved += plain_line(extra, item.id);
+      }
     }
     if (is_new) {
       update.insert_below(line.index, text);
@@ -348,7 +398,6 @@ std::string update_planning(const Item& old, const Item& item, Update& update) {
                                  std::string(trailing_blanks(old_line));
     }
   }
-  return moved;
 }
 
 // The line that new properties go below: the drawer's last property, or the
@@ -430,7 +479,30 @@ std::string update_list(std::string_view text,
   return join(result, std::identity());
 }
 
-void update_properties(const Item& old, const Item& item, Update& update) {
+void update_needs(const Item& old, const Item& item, const Clear& clear,
+                  Update& update, UpdateNotes& notes) {
+  const PropertyLine* property = update.find_property("NEEDS");
+  const std::string_view text = property == nullptr ? "" : property->value;
+  if (clear.needs && item.needs.empty()) {
+    std::string_view rest = text;
+    while (!trim(rest).empty()) {
+      const std::string_view word = take_word(rest);
+      if (!Id::parse(word)) {
+        notes.removed.push_back("NEEDS " + std::string(word));
+      }
+    }
+    if (!text.empty()) {
+      set_property("NEEDS", "", update);
+    }
+  } else if (item.needs != old.needs) {
+    set_property("NEEDS",
+                 update_list(text, item.needs, take_word, Id::parse, id_text),
+                 update);
+  }
+}
+
+void update_properties(const Item& old, const Item& item, const Clear& clear,
+                       Update& update, UpdateNotes& notes) {
   const auto old_value = [&](std::string_view name) {
     const PropertyLine* property = update.find_property(name);
     return property == nullptr ? std::string_view() : property->value;
@@ -457,12 +529,7 @@ void update_properties(const Item& old, const Item& item, Update& update) {
   if (item.summary != old.summary) {
     set_property("SUMMARY", item.summary.value_or(""), update);
   }
-  if (item.needs != old.needs) {
-    set_property("NEEDS",
-                 update_list(old_value("NEEDS"), item.needs, take_word,
-                             Id::parse, id_text),
-                 update);
-  }
+  update_needs(old, item, clear, update, notes);
   if (item.projects != old.projects) {
     set_property("PROJECT",
                  update_list(old_value("PROJECT"), item.projects, take_entry,
@@ -630,7 +697,7 @@ std::string write_item(const Item& item) {
 }
 
 std::optional<std::string> update_item(std::string_view text, const Item& item,
-                                       std::string* moved) {
+                                       const Clear& clear, UpdateNotes* notes) {
   const ParsedItem parsed = parse_item(text, item.id);
   const std::optional<Item>& old = parsed.item;
   const std::vector<std::string_view> old_lines = split_lines(text);
@@ -669,15 +736,16 @@ std::optional<std::string> update_item(std::string_view text, const Item& item,
                 .newline = heading.ends_with("\r\n") ? "\r\n" : "\n",
                 .indentation = std::string(leading_blanks(drawer))};
   update_heading(*old, item, update);
-  const std::string moved_text = update_planning(*old, item, update);
-  update_properties(*old, item, update);
+  UpdateNotes noted;
+  update_planning(*old, item, clear, update, noted);
+  update_properties(*old, item, clear, update, noted);
   if (!log_entries->empty()) {
     add_log_entries(parsed, *log_entries, update);
   }
   // After what goes below the same line but above the description.
-  update.insert_text_below(parsed.body - 1, moved_text);
-  if (moved != nullptr) {
-    *moved = moved_text;
+  update.insert_text_below(parsed.body - 1, noted.moved);
+  if (notes != nullptr) {
+    *notes = std::move(noted);
   }
   if (expand) {
     replace_lines(parsed.description_lines, item.description, update);
