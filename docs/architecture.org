@@ -143,6 +143,9 @@ Free functions:
   Structural damage (a second top-level heading, a broken property drawer) is
   reported and read as far as possible.
 - =write_item(const Item&) → text= — a new file, in canonical form
+- =layout_notes(text, parsed) → vector<Finding>= — the cosmetic notes: where the
+  file differs from what =write_item()= would write. Not part of =parse_item()=,
+  whose findings keep a file out of the index and stop a write that adds one.
 - =update_item(text, const Item&) → optional<text>= — the existing file with
   only the changed lines edited; nothing if it doesn't hold that item, or if
   the change could damage another item that a bad merge left in the file. It
@@ -174,7 +177,8 @@ Free functions:
   =.gitignore= the user deletes later stays deleted. A new store's own
   directory comes from =create_private_dir=, and so does =.cache/= in any
   store: the index has the titles of all items, private files included.
-- =load_items(dir) → {Snapshot, findings}= — reads and parses every item file.
+- =load_items(dir) → {Snapshot, findings, notes}= — reads and parses every item
+  file, for =jr check=. Only this one has the cosmetic notes.
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
   don't end in =.org= or start with a dot (editors' backup and lock files).

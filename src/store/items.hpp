@@ -19,6 +19,9 @@ struct LoadedItems {
   // What's wrong with the files, in order of their names. validate() has the
   // rest: what's wrong with the items.
   std::vector<Finding> findings = {};
+  // What layout_notes() says about the files, in the same order. Only from
+  // load_items(): the others have no use for it.
+  std::vector<Finding> notes = {};
 };
 
 // Reads every item file in `dir`. One bad file never stops the others from
