@@ -178,6 +178,35 @@ TEST_CASE("Reopening keeps the rest of the planning line, and the tags") {
                reopen) == file("* TODO Title", "", ""));
 }
 
+TEST_CASE("Text after a line's last date moves to the description") {
+  const auto unplan = [](const std::string& text) {
+    Item item = parse(text);
+    item.scheduled.reset();
+    item.deadline.reset();
+    return update_item(text, item);
+  };
+  CHECK(unplan(
+            file("* TODO Title", "DEADLINE: <2026-12-25 Fri> ask Bob\n", "")) ==
+        replace(file("* TODO Title", "", ""), "Text.\n", "ask Bob\nText.\n"));
+  // From two dates, and from a second line.
+  CHECK(unplan(file("* TODO Title",
+                    "SCHEDULED: <2026-12-22 Tue> one DEADLINE: "
+                    "<2026-12-25 Fri> two\nDEADLINE: <2026-12-26 Sat> three\n",
+                    "")) == replace(file("* TODO Title", "", ""), "Text.\n",
+                                    "one two\nthree\nText.\n"));
+  // A star would make it a heading.
+  CHECK(
+      unplan(file("* TODO Title", "DEADLINE: <2026-12-25 Fri> * Bob\n", "")) ==
+      replace(file("* TODO Title", "", ""), "Text.\n", " * Bob\nText.\n"));
+  // Below the log, with the file's line endings.
+  const std::string rest = ":PROPERTIES:\r\n:JR_ID: A48K7QZ2\r\n:END:\r\n"
+                           ":LOGBOOK:\r\n- Note taken on [2026-12-20 Sun "
+                           "09:12]\r\n:END:\r\n";
+  CHECK(unplan("* TODO Title\r\nDEADLINE: <2026-12-25 Fri> ask Bob\r\n" + rest +
+               "** Comments\r\n") ==
+        "* TODO Title\r\n" + rest + "ask Bob\r\n** Comments\r\n");
+}
+
 TEST_CASE("The parts of a heading change on their own") {
   const auto heading = [](const std::string& line, const Change& change) {
     const std::string text = update(file(line, "", ""), change);

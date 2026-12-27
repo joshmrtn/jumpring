@@ -149,7 +149,8 @@ Free functions:
   them (the description and comments), so a value changes where it was read
   from. A new description or comment gets the file's line endings. In an
   existing comment, only mentions can be expanded: any other change, or
-  removing one, is refused.
+  removing one, is refused. Text after a date that's removed can move to the
+  description; =save_item()= is told, so that it can check for it.
 - =parse_registry(text) → {projects, findings}= — reads =projects.org=. Lines
   with the same name become one =Project=. What can't be read is a warning.
 - =add_project(text, project)=, =add_roots(text, name, roots)= — the text of

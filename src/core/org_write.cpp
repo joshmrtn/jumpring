@@ -220,8 +220,9 @@ void update_heading(const Item& old, const Item& item, Update& update) {
 
 // There can be several planning lines after a union merge, and a field can be
 // on them more than once. As in parse_item(), the first that can be read
-// counts.
-void update_planning(const Item& old, const Item& item, Update& update) {
+// counts. Returns text that was after dates, from the lines that have none
+// left: a line for each, for the description.
+std::string update_planning(const Item& old, const Item& item, Update& update) {
   struct Field {
     std::string_view name;
     std::string_view value = {};
@@ -304,14 +305,16 @@ void update_planning(const Item& old, const Item& item, Update& update) {
   change("DEADLINE", old.deadline, item.deadline);
   change("CLOSED", old.closed, item.closed);
 
+  std::string moved;
   for (Line& line : lines) {
     if (!line.changed) {
       continue;
     }
     // Text after a removed date moves to the end: the line must start with a
-    // field, or it isn't a planning line. If no field is left, the text goes
-    // too. After an empty field, it would be read as that field's value.
-    if (!trim(line.extra).empty()) {
+    // field, or it isn't a planning line. After an empty field, it would be
+    // read as that field's value.
+    const std::string extra(trim(line.extra));
+    if (!extra.empty()) {
       std::erase_if(line.fields, [](const Field& field) {
         return trim(field.text).ends_with(':') && field.value.empty();
       });
@@ -323,8 +326,10 @@ void update_planning(const Item& old, const Item& item, Update& update) {
       text += (joined ? "" : " ") + field.text;
     }
     text = trim(text);
-    if (!text.empty() && !trim(line.extra).empty()) {
-      text += ' ' + std::string(trim(line.extra));
+    if (!text.empty() && !extra.empty()) {
+      text += ' ' + extra;
+    } else if (!extra.empty()) {
+      moved += (heading_level(extra) > 0 ? " " : "") + extra + '\n';
     }
     if (is_new) {
       update.insert_below(line.index, text);
@@ -336,6 +341,7 @@ void update_planning(const Item& old, const Item& item, Update& update) {
                                  std::string(trailing_blanks(old_line));
     }
   }
+  return moved;
 }
 
 // The line that new properties go below: the drawer's last property, or the
@@ -614,8 +620,8 @@ std::string write_item(const Item& item) {
   return text;
 }
 
-std::optional<std::string> update_item(std::string_view text,
-                                       const Item& item) {
+std::optional<std::string> update_item(std::string_view text, const Item& item,
+                                       std::string* moved) {
   const ParsedItem parsed = parse_item(text, item.id);
   const std::optional<Item>& old = parsed.item;
   const std::vector<std::string_view> old_lines = split_lines(text);
@@ -654,10 +660,15 @@ std::optional<std::string> update_item(std::string_view text,
                 .newline = heading.ends_with("\r\n") ? "\r\n" : "\n",
                 .indentation = std::string(leading_blanks(drawer))};
   update_heading(*old, item, update);
-  update_planning(*old, item, update);
+  const std::string moved_text = update_planning(*old, item, update);
   update_properties(*old, item, update);
   if (!log_entries->empty()) {
     add_log_entries(parsed, *log_entries, update);
+  }
+  // After what goes below the same line but above the description.
+  update.insert_text_below(parsed.body - 1, moved_text);
+  if (moved != nullptr) {
+    *moved = moved_text;
   }
   if (expand) {
     replace_lines(parsed.description_lines, item.description, update);
