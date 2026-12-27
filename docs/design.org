@@ -31,7 +31,7 @@ This is the /what and why/. The /how/ (layers, types, data flow, build) is in
 * Principles
 
 - *Fast, light, simple.* Every feature has to justify itself against these.
-- *Small command surface.* =jr help= fits on one screen (~25 lines) and is the
+- *Small command surface.* =jr help= fits on one screen (~30 lines) and is the
   whole primer an agent needs. =jr help COMMAND= has the details of one command:
   each flag, and examples. The v1 verb list is a ceiling: a new idea has to
   replace something or wait for v2. Plumbing that only a harness calls
@@ -683,7 +683,9 @@ Every problem is an error, a warning or a cosmetic note. jr refuses a write that
 /introduces/ an error. A write that introduces a warning succeeds and shows it
 (see [[file:adr/0002-only-new-errors-refuse-a-write.org][ADR 0002]]). Problems already in the store never block a write, so the
 fix can always be made (see [[file:architecture.org::*Validation compares before and after][architecture.org]]). =jr check= reports all of
-them with the fix spelled out.
+them with the fix spelled out: a =jr= command if there is one, else what to
+change in the file. It never changes an item itself, and exits with 1 only if
+there are errors.
 
 Errors:
 - The file can be read as an item: it has a top-level heading and a =JR_ID=.
