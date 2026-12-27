@@ -83,6 +83,32 @@ TEST_CASE("reopen restores the file as it was") {
   CHECK(file_text(cli, "B7QM2D9X") == note);
 }
 
+TEST_CASE("reopen keeps text that was written after the CLOSED date") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "DONE Title"); // makes the directory
+  const std::string closed = std::string("CLOSED: ") + now;
+  jumpring::write_file(
+      item_file(cli, "A48K7QZ2"),
+      text("A48K7QZ2", "DONE Title", closed + " thanks to Bob") + "Text.\n");
+  done_well(cli, {"reopen", "A48"});
+  CHECK(file_text(cli, "A48K7QZ2") ==
+        text("A48K7QZ2", "TODO Title") + "thanks to Bob\nText.\n");
+}
+
+TEST_CASE("reopen refuses to lose text it can't put anywhere") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "DONE Title");
+  // As a description, it would start a drawer that hides what follows.
+  const std::string before =
+      text("A48K7QZ2", "DONE Title",
+           std::string("CLOSED: ") + now + " :LOGBOOK:") +
+      "Text.\n:END:\n";
+  jumpring::write_file(item_file(cli, "A48K7QZ2"), before);
+  CHECK(failure(cli, {"reopen", "A48"}, ExitCode::invalid)
+            .starts_with("error: can't save A48K7QZ2: "));
+  CHECK(file_text(cli, "A48K7QZ2") == before);
+}
+
 TEST_CASE("a note without KIND gets it when it's dropped") {
   TestCli cli;
   put(cli, "A48K7QZ2", "Finding");

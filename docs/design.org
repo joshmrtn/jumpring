@@ -93,6 +93,10 @@ Decision Record (ADR) in
   (mentions expanded), an appended comment, or a logbook entry added on top.
   Every other byte stays as it was. Only a new file is written in canonical
   form.
+- *Removing a date never removes text after it.* It stays on the planning line. If
+  no date is left there, it moves to the start of the description. (Emacs leaves
+  it between the heading and the property drawer, where org no longer finds the
+  drawer.)
   Reformatting the whole file on every write would make noisy diffs of hand
   edits, and under union merge (see
   [[*Sync: the user's job, with a documented recipe]]) every reformatted line

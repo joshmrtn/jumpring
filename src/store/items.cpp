@@ -375,14 +375,17 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
   if (current.item != old) {
     throw changed_meanwhile(item.id);
   }
-  const std::optional<std::string> text = update_item(old_text, item);
+  std::string moved;
+  const std::optional<std::string> text = update_item(old_text, item, &moved);
   if (!text) {
     throw cant_save(item.id,
                     "that would change an existing comment or log entry, or "
                     "text below a second top-level heading");
   }
   // Even if the text is the same: update_item() ignores changes it can't write.
-  check_new_text(*text, item, current.findings);
+  Item expected = item;
+  expected.description.insert(0, moved);
+  check_new_text(*text, expected, current.findings);
   if (*text != old_text) {
     atomic_write(path, *text, store.cache, [&] {
       if (read_if_exists(path) != old_text) {

@@ -74,13 +74,19 @@ std::string write_item(const Item& item);
 // in a new drawer below the properties. They get the file's line endings, and
 // a newline at the end. Nothing is returned if the old log changed in any way.
 //
+// Text after a date stays on the planning line when the date is removed. If no
+// date is left there, it moves to the start of the description, a line for each
+// planning line, and `moved` is set to those lines, unless it's null.
+//
 // Before saving, check that the result:
-// - reads back as `item`, apart from those line endings and that indentation.
+// - reads back as `item`, with `moved` in front of its description, and apart
+//   from those line endings and that indentation.
 //   A description can be taken for something else: its first lines for
 //   properties if the drawer has no :END:, or for part of a log note above
 //   them if they're indented. An :END: line in a log entry ends the drawer.
 // - has no new findings. A description line like "* one" reads back fine, but
 //   is a second top-level heading. In a comment, it also ends the comment.
-std::optional<std::string> update_item(std::string_view text, const Item& item);
+std::optional<std::string> update_item(std::string_view text, const Item& item,
+                                       std::string* moved = nullptr);
 
 } // namespace jumpring
