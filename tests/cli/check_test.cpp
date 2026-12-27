@@ -15,13 +15,16 @@ using jumpring::StoreLayout;
 
 namespace {
 
-std::string items_dir(const TestCli& cli) {
-  return StoreLayout(cli.store()).items.string();
+// Writes projects.org by hand.
+void put_projects(const TestCli& cli, const std::string& text) {
+  std::filesystem::create_directories(cli.store());
+  jumpring::write_file(StoreLayout(cli.store()).projects, text);
 }
 
 // The last line, below the findings.
 std::string totals(const TestCli& cli, const std::string& counts) {
-  return counts + "; the item files are in " + items_dir(cli) + "\n";
+  return counts + "; projects.org and items/ are in " + cli.store().string() +
+         "\n";
 }
 
 } // namespace
@@ -240,6 +243,79 @@ TEST_CASE("check has no notes on files that only jr has changed") {
   CHECK(cli.run({"dep", a, "rm", b}).exit_code == ExitCode::success);
   CHECK(cli.run({"edit", b, "--note"}).exit_code == ExitCode::success);
   CHECK(cli.run({"check"}).out == "no problems in 2 items\n");
+}
+
+TEST_CASE("check reports what it can't read in projects.org") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO [#Z] Ship it");
+  const std::string projects = "- webapp : abc\n";
+  put_projects(cli, projects);
+  const Output output = cli.run({"check"});
+  CHECK(output.out ==
+        "error: A48K7QZ2: line 2: can't read priority [#Z]\n"
+        "    use [#A], [#B] or [#C]\n"
+        "warning: projects.org, line 1: can't read - webapp : abc\n"
+        "    write it like \"- NAME :: HASH\", with quotes around a name that "
+        "has spaces, or start it with # if it's a comment\n" +
+            totals(cli, "1 error, 1 warning"));
+  CHECK(jumpring::read_file(StoreLayout(cli.store()).projects) == projects);
+}
+
+TEST_CASE("check reports a project that projects.org doesn't have once") {
+  TestCli cli;
+  put_projects(cli, "- infra ::\n");
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  webapp infra\n");
+  put(cli, "B7QM2D9X", "TODO Set up mail", ":PROJECT:  webapp\n");
+  const Output output = cli.run({"check"});
+  CHECK(output.out ==
+        "warning: project webapp isn't in projects.org, but has items: "
+        "A48K7QZ2, B7QM2D9X\n"
+        "    if it was renamed in projects.org, change the name back, or move "
+        "each item with: jr edit ID --proj NAME (repeat --proj to keep it in "
+        "several); if its line is gone, add one like \"- webapp :: HASH\", "
+        "with the repo's root commit\n" +
+            totals(cli, "1 warning"));
+  CHECK(output.exit_code == ExitCode::success);
+}
+
+TEST_CASE("check still checks the items if it can't read projects.org") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO [#Z] Ship it", ":PROJECT:  webapp\n");
+  // There, but not a file that can be read.
+  std::filesystem::create_directory(StoreLayout(cli.store()).projects);
+  const Output output = cli.run({"check"});
+  CHECK(output.out.find("A48K7QZ2: line 2: can't read priority") !=
+        std::string::npos);
+  CHECK(output.out.find("projects.org's permissions") != std::string::npos);
+  // Whether webapp is in there isn't known.
+  CHECK(output.out.find("project webapp") == std::string::npos);
+  CHECK(output.out.find(totals(cli, "2 errors")) != std::string::npos);
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check has a note on a project without items") {
+  TestCli cli;
+  put_projects(cli, "- webapp ::\n- infra ::\n");
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  infra\n");
+  const Output output = cli.run({"check"});
+  CHECK(output.out ==
+        "cosmetic note: project webapp has no items\n"
+        "    harmless; if it was added by mistake, delete its line in "
+        "projects.org\n" +
+            totals(cli, "1 cosmetic note"));
+  CHECK(output.exit_code == ExitCode::success);
+}
+
+TEST_CASE("check has no note on a project if an item file has problems") {
+  // The project could be in the part that can't be read.
+  TestCli cli;
+  put_projects(cli, "- webapp ::\n- infra ::\n");
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  infra\n:PROJECT:  webapp\n");
+  CHECK(cli.run({"check"}).out.find("has no items") == std::string::npos);
+
+  jumpring::write_file(StoreLayout(cli.store()).items / "A48K7QZ2.org",
+                       "no heading here\n");
+  CHECK(cli.run({"check"}).out.find("has no items") == std::string::npos);
 }
 
 TEST_CASE("check takes no arguments") {

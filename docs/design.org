@@ -699,6 +699,7 @@ Errors:
 - =:NEEDS:= entries exist; no self-dependency; no cycles (report the cycle
   path, or every dependency involved if cycles overlap).
 - =:NEEDS:= never points from or to a note, and never to a repeating item.
+- =projects.org= can be read.
 - =:FILES:=: bare paths only on items with exactly one project; no absolute
   paths; a qualifying project name must be registered.
 - Mentions in text given to the CLI resolve to exactly one existing item.
@@ -707,7 +708,10 @@ Warnings:
 - an open item that needs a dropped item;
 - a DONE item B that still needs an open item A (fix: =jr dep B rm A=, or
   reopen B);
-- an unknown project name; an attached path that no longer exists;
+- a project that items are in but =projects.org= doesn't have: one warning for
+  each name, with the IDs of its items;
+- a line or value in =projects.org= that can't be read;
+- an attached path that no longer exists;
 - duplicate properties (e.g. after a union merge);
 - text after a date on the planning line, or in its brackets, which org ignores;
 - a date in brackets that org's agenda doesn't look for: SCHEDULED and
@@ -723,10 +727,15 @@ Cosmetic notes:
   order of the properties and of the dates doesn't count, since jr itself adds
   new ones at the end, and neither do line endings;
 - a note without =:KIND: note=;
-- a =Comments= subtree that isn't the item's last child.
+- a =Comments= subtree that isn't the item's last child;
+- a project that no item or attached file is in, which may have been added by
+  mistake. Several projects with the same root commit get no note, since forks
+  may share one.
 
-=jr check= only has these for files without other problems, because a damaged
-file never has the right shape. No other command shows them.
+=jr check= only has the ones about a file if it has no other problems, because a
+damaged file never has the right shape. And it only calls a project unused if
+all item files could be read without problems: its name could be in a part that
+couldn't. No other command shows these notes.
 
 Every finding has a *key*: its code plus what it's about, such as the IDs of an
 item and one it needs. A broken dependency has the same code whether the needed

@@ -12,10 +12,14 @@ using jumpring::Finding;
 using jumpring::Id;
 using jumpring::Item;
 using jumpring::Kind;
+using jumpring::ParsedRegistry;
+using jumpring::Project;
 using jumpring::Severity;
 using jumpring::Snapshot;
 using jumpring::Status;
 using jumpring::Timestamp;
+using jumpring::unknown_projects;
+using jumpring::unused_projects;
 using jumpring::validate;
 
 namespace {
@@ -46,6 +50,11 @@ Item with_status(Item item, Status status) {
 
 Item scheduled(Item item, std::string_view time) {
   item.scheduled = Timestamp::parse(time).value();
+  return item;
+}
+
+Item in_projects(Item item, std::vector<std::string> projects) {
+  item.projects = std::move(projects);
   return item;
 }
 
@@ -263,4 +272,57 @@ TEST_CASE("validate: an item that needs itself is not a cycle as well") {
             {todo(id("A"), {id("A"), id("B")}), todo(id("B"), {id("A")})})) ==
         Keys{"bad-dependency A0000000 A0000000", "cycle A0000000 B0000000",
              "cycle B0000000 A0000000"});
+}
+
+TEST_CASE("unknown_projects has one finding for each name") {
+  const Snapshot snapshot({in_projects(todo(id("A")), {"webapp", "My Docs"}),
+                           in_projects(todo(id("B")), {"webapp", "webapp"}),
+                           in_projects(todo(id("C")), {"infra"}),
+                           todo(id("D"))},
+                          {});
+  const std::vector<Finding> findings =
+      unknown_projects(snapshot, {.projects = {Project{.name = "infra"}}});
+  REQUIRE(keys(findings, Severity::warning) ==
+          Keys{"unknown-project My Docs", "unknown-project webapp"});
+  CHECK_FALSE(findings[0].item);
+  // Quoted, as it must be in projects.org.
+  CHECK(findings[0].fix.find("- \"My Docs\" :: HASH") != std::string::npos);
+  CHECK(findings[1].message == "project webapp isn't in projects.org, but has "
+                               "items: A0000000, B0000000");
+}
+
+TEST_CASE("unknown_projects tells upper from lower case") {
+  const Snapshot snapshot({in_projects(todo(id("A")), {"Webapp"})}, {});
+  const std::vector<Project> projects = {{.name = "webapp"}};
+  CHECK(keys(unknown_projects(snapshot, {.projects = projects}),
+             Severity::warning) == Keys{"unknown-project Webapp"});
+  CHECK(keys(unused_projects(snapshot, projects), Severity::note) ==
+        Keys{"unused-project webapp"});
+}
+
+TEST_CASE("unused_projects leaves out projects that any item is in") {
+  const Snapshot snapshot(
+      {in_projects(with_status(todo(id("A")), Status::done), {"b", "a"})}, {});
+  CHECK(keys(unused_projects(snapshot, {{.name = "c"}, {.name = "a"}}),
+             Severity::note) == Keys{"unused-project c"});
+}
+
+TEST_CASE("unknown_projects doesn't suggest a line that may be there") {
+  const Snapshot snapshot({in_projects(todo(id("A")), {"webapp"})}, {});
+  const ParsedRegistry registry =
+      jumpring::parse_registry("- webapp : :PRIVATE:\n");
+  const std::vector<Finding> findings = unknown_projects(snapshot, registry);
+  REQUIRE(keys(findings, Severity::warning) == Keys{"unknown-project webapp"});
+  // A second line for it would lack the :PRIVATE: of the first.
+  CHECK(findings[0].fix == "first fix the lines in projects.org that jr can't "
+                           "read: the project may be on one of them");
+}
+
+TEST_CASE("unused_projects leaves out projects that attached files are in") {
+  Item item = in_projects(todo(id("A")), {"webapp"});
+  item.files = {
+      {.kind = FilePath::Kind::project, .project = "infra", .path = "auth/"}};
+  CHECK(unused_projects(Snapshot({item}, {}),
+                        {{.name = "webapp"}, {.name = "infra"}})
+            .empty());
 }

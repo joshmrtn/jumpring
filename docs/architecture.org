@@ -165,6 +165,9 @@ Free functions:
   They only ever insert text.
 - =validate(const Snapshot&) → vector<Finding>= — the rules for items that
   could be read, alone and together. What =parse_item()= reports isn't repeated.
+- =unknown_projects(snapshot, registry)=, =unused_projects(snapshot, projects)=
+  — compare the items with =projects.org=, for =jr check=. Not part of
+  =validate()=, because commands that write refuse an unknown name themselves.
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
 ** store
