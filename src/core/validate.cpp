@@ -1,8 +1,11 @@
 #include "core/validate.hpp"
 
+#include "core/file_path.hpp"
 #include "core/graph.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -179,6 +182,72 @@ std::vector<Finding> validate(const Snapshot& snapshot) {
   const Graph graph(snapshot.items());
   for (const std::vector<Id>& group : graph.cycles()) {
     add_cycles(group, graph, findings);
+  }
+  return findings;
+}
+
+std::vector<Finding> unknown_projects(const Snapshot& snapshot,
+                                      const ParsedRegistry& registry) {
+  const std::vector<Project>& projects = registry.projects;
+  std::map<std::string, std::set<Id>> unknown; // the items in each
+  for (const Item& item : snapshot.items()) {
+    for (const std::string& name : item.projects) {
+      if (std::ranges::find(projects, name, &Project::name) == projects.end()) {
+        unknown[name].insert(item.id);
+      }
+    }
+  }
+
+  std::vector<Finding> findings;
+  for (const auto& [name, items] : unknown) {
+    std::string message =
+        "project " + name + " isn't in projects.org, but has items:";
+    const char* separator = " ";
+    for (const Id& id : items) {
+      message += separator;
+      message += id.text();
+      separator = ", ";
+    }
+    findings.push_back(
+        {.severity = Severity::warning,
+         .key = "unknown-project " + name,
+         .message = std::move(message),
+         .fix =
+             registry.findings.empty()
+                 ? "if it was renamed in projects.org, change the name back, "
+                   "or move each item with: jr edit ID --proj NAME (repeat "
+                   "--proj to keep it in several); if its line is gone, add "
+                   "one like \"- " +
+                       quote(name) + " :: HASH\", with the repo's root commit"
+                 // A second line could lack the :PRIVATE: of the damaged one.
+                 : "first fix the lines in projects.org that jr can't read: "
+                   "the project may be on one of them"});
+  }
+  return findings;
+}
+
+std::vector<Finding> unused_projects(const Snapshot& snapshot,
+                                     const std::vector<Project>& projects) {
+  std::set<std::string> used;
+  for (const Item& item : snapshot.items()) {
+    used.insert(item.projects.begin(), item.projects.end());
+    for (const FilePath& file : item.files) {
+      if (file.kind == FilePath::Kind::project) {
+        used.insert(file.project);
+      }
+    }
+  }
+
+  std::vector<Finding> findings;
+  for (const Project& project : projects) {
+    if (!used.contains(project.name)) {
+      findings.push_back(
+          {.severity = Severity::note,
+           .key = "unused-project " + project.name,
+           .message = "project " + project.name + " has no items",
+           .fix = "harmless; if it was added by mistake, delete "
+                  "its line in projects.org"});
+    }
   }
   return findings;
 }
