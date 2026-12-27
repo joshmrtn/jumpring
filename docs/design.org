@@ -709,7 +709,7 @@ Warnings:
   reopen B);
 - an unknown project name; an attached path that no longer exists;
 - duplicate properties (e.g. after a union merge);
-- text after a date on the planning line, which org ignores;
+- text after a date on the planning line, or in its brackets, which org ignores;
 - a date in brackets that org's agenda doesn't look for: SCHEDULED and
   DEADLINE need =<...>=, CLOSED needs =[...]=;
 - short mentions not yet expanded;
@@ -791,6 +791,10 @@ harness integration.
   it, so it would otherwise stay in the file, and only a hand edit could fix it.
   Text after the date is kept, if need be in the description. Where a date
   without brackets ends isn't known, so only its first word is removed.
+- A date is never replaced or removed in silence. Text after it is kept, and so
+  are words in its brackets that can't be a weekday (=<2026-12-22 ask Bob>=).
+  What does go with the date is shown if jr can't read it: the date itself, the
+  end of a range, or a word that may be a weekday in another language.
 - A new date on =edit= keeps the old one's repeater, but not its time of day, as
   in org. It keeps a delay like =-3d= too, unless org drops it: after a repeater
   like =.+1d/3d=, or =--3d= after any repeater.

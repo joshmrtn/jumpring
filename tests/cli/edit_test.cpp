@@ -201,6 +201,29 @@ TEST_CASE("edit with none removes what it can't read, and says so") {
   CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it", "", ""));
 }
 
+TEST_CASE("edit says what a new date replaces if it can't read that") {
+  TestCli cli;
+  put_text(cli, item_text("TODO Ship it", "DEADLINE: 2026-12-22 ask Bob\n", "",
+                          "Text.\n"));
+  CHECK(cli.run({"edit", "A48", "--due", "2027-01-04"}).err ==
+        "removed DEADLINE 2026-12-22, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+                                                "DEADLINE: <2027-01-04 Mon>\n",
+                                                "", "ask Bob\nText.\n"));
+}
+
+TEST_CASE("edit keeps text in the brackets of a date") {
+  TestCli cli;
+  const std::string text =
+      item_text("TODO Ship it", "DEADLINE: <2026-12-22 ask Bob>\n", "");
+  put_text(cli, text);
+  CHECK(edited(cli, {"--due", "2027-01-04"}) ==
+        item_text("TODO Ship it", "DEADLINE: <2027-01-04 Mon> ask Bob\n", ""));
+  put_text(cli, text);
+  CHECK(edited(cli, {"--due", "none"}) ==
+        item_text("TODO Ship it", "", "", "ask Bob\n"));
+}
+
 TEST_CASE("edit with none keeps text after a date it can't read") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "DEADLINE: <soon> ask Bob first\n",
@@ -297,7 +320,9 @@ TEST_CASE("edit with none says which other values it can't read, and stay") {
 TEST_CASE("edit replaces a date that can't be read") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "DEADLINE: <soon>\n", ""));
-  CHECK(edited(cli, {"--due", "2027-01-04"}) ==
+  CHECK(cli.run({"edit", "A48", "--due", "2027-01-04"}).err ==
+        "removed DEADLINE <soon>, which jr couldn't read\n");
+  CHECK(file_text(cli, "A48K7QZ2") ==
         item_text("TODO Ship it", "DEADLINE: <2027-01-04 Mon>\n", ""));
 }
 

@@ -6,12 +6,16 @@
 #include "core/snapshot.hpp"
 
 #include <string>
+#include <vector>
 
 // Helpers for commands that show findings, or could cause new ones.
 namespace jumpring {
 
 // "warning: ", what's wrong and how to fix it, ending in a newline.
 std::string warning_line(const Finding& finding);
+
+// A line for each of SavedItem::removed.
+std::string removed_lines(const std::vector<std::string>& removed);
 
 // Compares what validate() finds in the store as it is and as it would be after
 // a change to the item `changed`. Call this before saving the change.

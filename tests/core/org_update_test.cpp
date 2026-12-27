@@ -383,6 +383,10 @@ TEST_CASE("Text after a date outlives a change to the date") {
   const Change unschedule = [](Item& item) { item.scheduled.reset(); };
   CHECK(update(with("SCHEDULED: <2026-12-22 Tue> call Bob\n"), reschedule) ==
         with("SCHEDULED: <2026-12-24 Thu> call Bob\n"));
+  CHECK(update(with("SCHEDULED: <2026-12-22 ask Bob> or Eve "
+                    "DEADLINE: <2027-01-05 Tue>\n"),
+               reschedule) == with("SCHEDULED: <2026-12-24 Thu> ask Bob or Eve "
+                                   "DEADLINE: <2027-01-05 Tue>\n"));
   // The line must still start with a field, so the text moves to its end.
   CHECK(update(with("SCHEDULED: <2026-12-22 Tue> call Bob "
                     "DEADLINE: <2027-01-05 Tue>\n"),
@@ -395,12 +399,49 @@ TEST_CASE("Text after a date outlives a change to the date") {
   CHECK(update(with("DEADLINE: <2027-01-05 Tue> CLOSED: "
                     "SCHEDULED: <2026-12-22 Tue> call Bob\n"),
                unschedule) == with("DEADLINE: <2027-01-05 Tue> call Bob\n"));
+  // The words in the brackets are text too, unless they can be a weekday.
+  CHECK(update(with("SCHEDULED: <2026-12-22 ask Bob> or Eve\n"), reschedule) ==
+        with("SCHEDULED: <2026-12-24 Thu> ask Bob or Eve\n"));
+  CHECK(update(with("SCHEDULED: <2026-12-22 Tue Bob 9:00> "
+                    "DEADLINE: <2027-01-05 Tue>\n"),
+               unschedule) == with("DEADLINE: <2027-01-05 Tue> Bob\n"));
   // The end of a range is part of the date.
   CHECK(update(with("SCHEDULED: <2026-12-22 Tue>--<2026-12-23 Wed> call Bob\n"),
                reschedule) == with("SCHEDULED: <2026-12-24 Thu> call Bob\n"));
-  // So are all the words of a date that can't be read.
-  CHECK(update(with("SCHEDULED: next week\n"), reschedule) ==
-        with("SCHEDULED: <2026-12-24 Thu>\n"));
+}
+
+TEST_CASE("A new date never drops part of the old one without a note") {
+  using Texts = std::vector<std::string>;
+  using Result = std::pair<std::string, Texts>; // moved and removed
+  const auto rescheduled = [](const std::string& planning) {
+    const std::string text = file("* TODO Title", planning + "\n", "");
+    Item item = parse(text);
+    item.scheduled = Timestamp::parse("<2026-12-24 Thu>");
+    UpdateNotes notes;
+    const std::optional<std::string> result =
+        update_item(text, item, {}, &notes);
+    REQUIRE(result.has_value());
+    CHECK(*result ==
+          replace(file("* TODO Title", "SCHEDULED: <2026-12-24 Thu>\n", ""),
+                  "Text.\n", notes.moved + "Text.\n"));
+    return Result(notes.moved, notes.removed);
+  };
+  CHECK(rescheduled("SCHEDULED: <2026-12-22 Tue>") == Result("", Texts{}));
+  CHECK(rescheduled("SCHEDULED:") == Result("", Texts{}));
+  CHECK(rescheduled("SCHEDULED: <soon>") ==
+        Result("", Texts{"SCHEDULED <soon>"}));
+  CHECK(rescheduled("SCHEDULED: <a>--<b>") ==
+        Result("", Texts{"SCHEDULED <a>--<b>"}));
+  // Where a date without brackets ends isn't known.
+  CHECK(rescheduled("SCHEDULED: 2026-12-22 ask Bob") ==
+        Result("ask Bob\n", Texts{"SCHEDULED 2026-12-22"}));
+  CHECK(rescheduled("SCHEDULED: <2026-12-22 Tue>--<2026-12-23 Wed>") ==
+        Result("", Texts{"SCHEDULED --<2026-12-23 Wed>"}));
+  // Maybe a weekday in another language, maybe not.
+  CHECK(rescheduled("SCHEDULED: <2026-12-22 Bob>") ==
+        Result("", Texts{"SCHEDULED Bob"}));
+  CHECK(rescheduled("SCHEDULED: <2026-12-22 Th 3 9:00>") ==
+        Result("", Texts{"SCHEDULED Th 3"}));
 }
 
 TEST_CASE("Values that can't be read are removed only if told to") {

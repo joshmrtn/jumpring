@@ -96,8 +96,9 @@ Output set_status(Context& context, const Args& args,
   const Item item = with_status(old, status, invocation);
   const Snapshot after = before.with(item);
   const std::string warnings = check_change(before, after, id);
-  save_item(store, old, item, lock);
-  return {.out = item_line(after, ids, id) + "\n", .err = warnings};
+  const SavedItem saved = save_item(store, old, item, lock);
+  return {.out = item_line(after, ids, id) + "\n",
+          .err = warnings + removed_lines(saved.removed)};
 }
 
 Output done(Context& context, const Args& args) {

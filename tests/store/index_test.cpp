@@ -70,7 +70,7 @@ constexpr std::string_view full_line =
 constexpr std::string_view small_line =
     "B7QM2D9X\t7\t60\tnone\tnote\t\t\t\t\t\t\t\t\t\t\tA note\t\n";
 
-constexpr std::string_view header = "jumpring index 1\n";
+constexpr std::string_view header = "jumpring index 2\n";
 
 // An index with these lines.
 std::string index_with(const std::vector<std::string_view>& lines) {
@@ -176,8 +176,10 @@ TEST_CASE("write_index leaves out what an entry doesn't have") {
 
 TEST_CASE("parse_index rejects another version") {
   CHECK_FALSE(parse_index(""));
-  CHECK_FALSE(parse_index(replaced(index_with({small_line}), "1", "2")));
-  CHECK_FALSE(parse_index(replaced(index_with({small_line}), "1", "10")));
+  CHECK_FALSE(
+      parse_index(replaced(index_with({small_line}), "index 2", "index 1")));
+  CHECK_FALSE(
+      parse_index(replaced(index_with({small_line}), "index 2", "index 20")));
   CHECK_FALSE(parse_index(small_line));
 }
 

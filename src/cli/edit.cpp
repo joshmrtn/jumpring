@@ -260,9 +260,7 @@ Output edit(Context& context, const Args& args) {
   // Even if the item is the same: a value to clear may be one that jr can't
   // read, so that the item doesn't have it.
   const SavedItem saved = save_item(store, old, item, lock, cleared(args));
-  for (const std::string& value : saved.removed) {
-    messages += "removed " + value + ", which jr couldn't read\n";
-  }
+  messages += removed_lines(saved.removed);
   if (item == old && saved.removed.empty()) {
     messages += ids.handle(id) + " is already like that\n";
   }

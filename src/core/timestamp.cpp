@@ -1,6 +1,7 @@
 #include "core/timestamp.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <system_error>
@@ -217,6 +218,34 @@ std::optional<Timestamp> Timestamp::parse(std::string_view text) {
     }
   }
   return result;
+}
+
+WeekdayWords weekday_words(std::string_view text) {
+  const std::vector<std::string_view> all =
+      split_words(text.substr(1, text.size() - 2));
+  // Those that parse() skips, after the day.
+  std::vector<std::string_view> words;
+  for (std::size_t i = 1; i < all.size() && i < 3 && is_weekday(all[i]); ++i) {
+    words.push_back(all[i]);
+  }
+  if (words.empty()) {
+    return {};
+  }
+  constexpr std::array<std::string_view, 7> english{"Mon", "Tue", "Wed", "Thu",
+                                                    "Fri", "Sat", "Sun"};
+  if (std::ranges::find(english, words.front()) != english.end()) {
+    return {.extra = words.size() == 2 ? words.back() : ""};
+  }
+  // Both words, with what's between them.
+  const auto begin =
+      static_cast<std::size_t>(words.front().data() - text.data());
+  const auto end = static_cast<std::size_t>(words.back().data() - text.data()) +
+                   words.back().size();
+  const std::string_view both = text.substr(begin, end - begin);
+  if (words.size() == 1 || std::ranges::all_of(words.back(), is_digit)) {
+    return {.unknown = both};
+  }
+  return {.extra = both};
 }
 
 std::string Timestamp::text() const {
