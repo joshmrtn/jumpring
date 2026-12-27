@@ -32,13 +32,13 @@ std::string check_change(const Snapshot& before, const Snapshot& after,
     if (old_keys.contains(finding.key)) {
       continue;
     }
+    if (finding.item && *finding.item != changed) {
+      finding.message.insert(0, std::string(finding.item->text()) + ": ");
+    }
     if (finding.severity == Severity::error) {
       // Without the fix, which is for a problem that's already in the store.
       errors.insert("\n  " + finding.message);
     } else if (finding.severity == Severity::warning) {
-      if (finding.item && *finding.item != changed) {
-        finding.message.insert(0, std::string(finding.item->text()) + ": ");
-      }
       warnings.insert(warning_line(finding));
     }
   }

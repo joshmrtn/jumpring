@@ -86,8 +86,9 @@ Output failure(const Context& context, const std::exception& error,
 
 Output run(const Invocation& invocation) {
   const std::array commands = {
-      add_command(),  ls_command(),   ready_command(),  show_command(),
-      done_command(), drop_command(), reopen_command(), dep_command()};
+      add_command(),  ls_command(),     ready_command(),
+      show_command(), edit_command(),   done_command(),
+      drop_command(), reopen_command(), dep_command()};
   return run(invocation, commands);
 }
 
