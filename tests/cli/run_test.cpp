@@ -111,6 +111,6 @@ TEST_CASE("run knows jumpring's own commands") {
   TestCli cli;
   const Output output = cli.run({"ad", "Title"});
   CHECK(output.err == "error: unknown command ad (known: add, ls, ready, show, "
-                      "done, drop, reopen, dep, help)\n");
+                      "edit, done, drop, reopen, dep, help)\n");
   CHECK(output.exit_code == ExitCode::invalid);
 }

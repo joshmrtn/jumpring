@@ -42,6 +42,9 @@ This is the /what and why/. The /how/ (layers, types, data flow, build) is in
   disposable cache.
 - *Validation everywhere.* The CLI refuses to write invalid state, and =jr check=
   finds invalid state that arrived some other way (hand edits, git merges).
+- *Never lose what's in a file.* If a change can't be made without losing or
+  breaking something else in the item, the command refuses and leaves the file
+  as it was. Only a flag that replaces a value removes the old one.
 - *Zero runtime dependencies.* One vendored test header is the only third-party
   code (see [[*Testing]]).
 
@@ -154,12 +157,12 @@ Decision Record (ADR) in
   comments, mentions. You don't "do" a note, so it has no status.
 - =:KIND: note= *marks it.* A dropped note (=* DROPPED Title=) would otherwise
   look exactly like a dropped TODO, and =jr reopen= couldn't tell whether to
-  restore =TODO= or no keyword. jr writes =:KIND: note= on every note at
-  creation, not at drop time, so a note dropped in Emacs with =org-todo= still
-  carries it. Items with a keyword and no =:KIND:= are TODOs. A heading with
-  no keyword and no =:KIND:= (hand-written in Emacs) is still read as a note;
-  =jr check= gives a cosmetic note suggesting the property. =:KIND: note= on
-  a =TODO= or =DONE= heading is a =jr check= finding.
+  restore =TODO= or no keyword. jr writes =:KIND: note= when it creates a note or
+  makes one from a TODO, not at drop time, so a note dropped in Emacs with
+  =org-todo= still carries it. Items with a keyword and no =:KIND:= are TODOs. A
+  heading with no keyword and no =:KIND:= (hand-written in Emacs) is still read
+  as a note; =jr check= gives a cosmetic note suggesting the property.
+  =:KIND: note= on a =TODO= or =DONE= heading is a =jr check= finding.
 - =jr add --note= creates one. =ready= only considers =TODO=; notes never block
   or get blocked (=:NEEDS:= on or to a note is a validation error).
 - Typical use: record a finding, and mention it (=#A48=) from the item it
@@ -733,7 +736,8 @@ jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
              [--needs ID]... [--file PATH]... [--proj NAME]... [--global]
              [--note]
                                     PATH: repo-relative, NAME:path, or ~/path
-jr edit ID [same flags]             no flags + terminal → $EDITOR, visudo-style
+jr edit ID [-t TITLE] [same flags] [--todo]
+                                    no flags + terminal → $EDITOR, visudo-style
 jr done ID | jr drop ID | jr reopen ID
 jr dep ID needs ID | jr dep ID rm ID
 jr ls [--local] [--proj NAME|all]... [--open|--notes|--done|--dropped|--all]
@@ -769,14 +773,23 @@ harness integration.
   global); =--proj all= looks at everything — most useful for =find=, since you
   may have forgotten which project something belonged to. Reuses =add='s flag.
 - On =edit=, list-valued flags (=--needs=, =--file=, =--proj=) replace the whole
-  list; =none= clears it, as with dates. Adding or removing a single dependency
-  is =jr dep=.
+  list. Adding or removing a single dependency is =jr dep=. =--proj= only takes
+  projects that exist; =jr add= registers new ones. It refuses to move an item
+  whose paths have no project's name in front, since they'd point into the other
+  project.
+- On =edit=, =none= clears a value: a list, a date, the priority, the summary or
+  the description. Only the title can't be cleared.
+- A new date on =edit= keeps the old one's repeater, but not its time of day, as
+  in org. It keeps a delay like =-3d= too, unless org drops it: after a repeater
+  like =.+1d/3d=, or =--3d= after any repeater.
+- =jr edit --note= makes a TODO a note, and =--todo= does the reverse. An item
+  that's done must be reopened first, since a note can't be done.
 - =jr dep= prints the item and everything it needs. =jr dep ID rm ID= also finds
   a needed item that doesn't exist (after a merge or a hand edit), so that it can
   be removed. If its handle fits an item that does exist too, that's ambiguous.
 - DATE is ISO =YYYY-MM-DD= or relative =+N= with a unit =d=, =w=, =m=, =y=
   (=+3d=, =+2w=), resolved against today at write time and stored as an org
-  timestamp. =none= clears a date on =edit=.
+  timestamp.
 
 * Agent ergonomics
 

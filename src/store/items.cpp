@@ -153,7 +153,8 @@ void check_new_text(std::string_view text, const Item& item,
   if (!saved.item || !same_item(item, *saved.item)) {
     throw cant_save(item.id,
                     "it would read back differently, as when a title starts "
-                    "with TODO or a description with a log entry");
+                    "with TODO, or a description with a log entry or, below a "
+                    "log note, with a space or a star");
   }
 }
 
@@ -378,6 +379,17 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
   std::string moved;
   const std::optional<std::string> text = update_item(old_text, item, &moved);
   if (!text) {
+    const bool only_description =
+        item.logbook == old.logbook && item.comments == old.comments;
+    const auto heading =
+        std::ranges::find_if(current.findings, [](const Finding& finding) {
+          return finding.key.starts_with("second-heading ");
+        });
+    if (only_description && heading != current.findings.end()) {
+      throw cant_save(item.id, "a new description would delete what's at " +
+                                   heading->message + " (" + heading->fix +
+                                   ")");
+    }
     throw cant_save(item.id,
                     "that would change an existing comment or log entry, or "
                     "text below a second top-level heading");

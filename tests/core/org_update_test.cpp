@@ -307,6 +307,11 @@ TEST_CASE("A note keeps :KIND: when it gets a keyword") {
         file("* DROPPED Title", "", ":KIND:     note\n"));
   CHECK(update(file("* Title", "", ":KIND: note\n"), drop) ==
         file("* DROPPED Title", "", ":KIND: note\n"));
+  // Without it, one that Emacs drops later would look like a dropped TODO.
+  CHECK(update(file("* TODO Title", "", ""), [](Item& item) {
+          item.status = Status::none;
+          item.kind = Kind::note;
+        }) == file("* Title", "", ":KIND:     note\n"));
   CHECK(update(file("* Title", "", ":KIND: note\n"), [](Item& item) {
           item.status = Status::todo;
           item.kind = Kind::todo;

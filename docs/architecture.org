@@ -275,8 +275,8 @@ Free functions:
 - =id_argument=, =find_id=, =find_ids= and =item_line= — get the ID argument, turn
   one or several into an =Id= (or a "not found" or "ambiguous" error), and an item
   into one line of output. Shared by the commands that take an ID.
-- =check_change= — step 6 of [[*Every write command]]. A warning about another
-  item than the one being changed starts with that item's ID.
+- =check_change= — step 6 of [[*Every write command]]. An error or warning
+  about another item than the one being changed starts with that item's ID.
 - =check_cycle= — looks for a cycle that a new dependency would make, with
   =Graph::would_cycle()=. Called before =check_change=, to name the dependencies
   that are already in the store: removing the new one is no fix.

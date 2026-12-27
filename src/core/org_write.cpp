@@ -435,9 +435,11 @@ void update_properties(const Item& old, const Item& item, Update& update) {
   if (item.created != old.created) {
     set_property("CREATED", time_text(item.created), update);
   }
-  // A heading without a keyword is a note, with or without the property.
+  // A heading without a keyword is a note, with or without the property. If it
+  // was one before, it's left as it is.
   const bool marked = old_value("KIND") == "note";
-  if (item.kind == Kind::note && item.status != Status::none && !marked) {
+  if (item.kind == Kind::note && !marked &&
+      (item.status != Status::none || old.kind == Kind::todo)) {
     set_property("KIND", "note", update);
   } else if (item.kind == Kind::todo && marked) {
     set_property("KIND", "", update);
