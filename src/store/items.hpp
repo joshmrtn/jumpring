@@ -3,6 +3,7 @@
 #include "core/finding.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
+#include "core/org.hpp"
 #include "core/snapshot.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
@@ -71,6 +72,14 @@ void check_new_item(const Item& item);
 void save_new_item(const StoreLayout& store, const Item& item,
                    const WriteLock& lock);
 
+struct SavedItem {
+  // The values that couldn't be read and are now gone, such as
+  // "DEADLINE <soon>": tell the user.
+  std::vector<std::string> removed = {};
+  // What's wrong with the file as it is now.
+  std::vector<Finding> findings = {};
+};
+
 // Changes the item's file from `old`, the item as it was loaded, to `item`.
 // What can be changed is up to update_item(). Writes nothing if the text stays
 // the same.
@@ -80,7 +89,7 @@ void save_new_item(const StoreLayout& store, const Item& item,
 // So the file is compared once more right before it's replaced, and again after
 // every wait for a program that has it open. Only a change in the moment
 // between that and the rename is still undone.
-void save_item(const StoreLayout& store, const Item& old, const Item& item,
-               const WriteLock& lock);
+SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
+                    const WriteLock& lock, const Clear& clear = {});
 
 } // namespace jumpring

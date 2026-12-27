@@ -786,7 +786,11 @@ harness integration.
   whose paths have no project's name in front, since they'd point into the other
   project.
 - On =edit=, =none= clears a value: a list, a date, the priority, the summary or
-  the description. Only the title can't be cleared.
+  the description. Only the title can't be cleared. A date, or a word in
+  =:NEEDS:=, that jr can't read is removed too, and shown: the item doesn't have
+  it, so it would otherwise stay in the file, and only a hand edit could fix it.
+  Text after the date is kept, if need be in the description. Where a date
+  without brackets ends isn't known, so only its first word is removed.
 - A new date on =edit= keeps the old one's repeater, but not its time of day, as
   in org. It keeps a delay like =-3d= too, unless org drops it: after a repeater
   like =.+1d/3d=, or =--3d= after any repeater.

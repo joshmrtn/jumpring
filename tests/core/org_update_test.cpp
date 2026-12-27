@@ -11,8 +11,10 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+using jumpring::Clear;
 using jumpring::FilePath;
 using jumpring::Id;
 using jumpring::Item;
@@ -21,6 +23,7 @@ using jumpring::parse_item;
 using jumpring::Status;
 using jumpring::Timestamp;
 using jumpring::update_item;
+using jumpring::UpdateNotes;
 
 namespace {
 
@@ -194,10 +197,10 @@ TEST_CASE("Text after a line's last date moves to the description") {
                     "<2026-12-25 Fri> two\nDEADLINE: <2026-12-26 Sat> three\n",
                     "")) == replace(file("* TODO Title", "", ""), "Text.\n",
                                     "one two\nthree\nText.\n"));
-  // A star would make it a heading.
-  CHECK(
-      unplan(file("* TODO Title", "DEADLINE: <2026-12-25 Fri> * Bob\n", "")) ==
-      replace(file("* TODO Title", "", ""), "Text.\n", " * Bob\nText.\n"));
+  // The star alone would make it a heading.
+  CHECK(unplan(file("* TODO Title", "DEADLINE: <2026-12-25 Fri> * Bob\n",
+                    "")) == replace(file("* TODO Title", "", ""), "Text.\n",
+                                    "After the date: * Bob\nText.\n"));
   // Below the log, with the file's line endings.
   const std::string rest = ":PROPERTIES:\r\n:JR_ID: A48K7QZ2\r\n:END:\r\n"
                            ":LOGBOOK:\r\n- Note taken on [2026-12-20 Sun "
@@ -398,6 +401,56 @@ TEST_CASE("Text after a date outlives a change to the date") {
   // So are all the words of a date that can't be read.
   CHECK(update(with("SCHEDULED: next week\n"), reschedule) ==
         with("SCHEDULED: <2026-12-24 Thu>\n"));
+}
+
+TEST_CASE("Values that can't be read are removed only if told to") {
+  const Clear all{.scheduled = true, .deadline = true, .needs = true};
+  // `text` without its dates and dependencies, and what was unreadable.
+  const auto cleared = [&](const std::string& text) {
+    Item item = parse(text);
+    item.scheduled.reset();
+    item.deadline.reset();
+    item.needs.clear();
+    UpdateNotes notes;
+    const std::optional<std::string> result =
+        update_item(text, item, all, &notes);
+    REQUIRE(result.has_value());
+    return std::pair(*result, notes.removed);
+  };
+  using Texts = std::vector<std::string>;
+
+  const std::string damaged = file("* TODO Title", "DEADLINE: <soon>\n", "");
+  CHECK(update(damaged, [](Item&) {}) == damaged);
+  CHECK(cleared(damaged) ==
+        std::pair(file("* TODO Title", "", ""), Texts{"DEADLINE <soon>"}));
+  // Next to one that can be read, on any line, and with the end of a range.
+  CHECK(cleared(file("* TODO Title",
+                     "SCHEDULED: <2026-12-22 Tue> SCHEDULED: soon "
+                     "CLOSED: [later]\n"
+                     "DEADLINE: <a>--<b> SCHEDULED: <2026-12-23\n",
+                     "")) ==
+        std::pair(file("* TODO Title", "CLOSED: [later]\n", ""),
+                  Texts{"SCHEDULED soon", "SCHEDULED <2026-12-23",
+                        "DEADLINE <a>--<b>"}));
+  // Without the first :NEEDS:, the second would count.
+  CHECK(cleared(file("* TODO Title", "",
+                     ":NEEDS:    oops B7QM2D9X\n:NEEDS:    C2MZZZZZ\n")) ==
+        std::pair(file("* TODO Title", "", ":NEEDS:\n:NEEDS:    C2MZZZZZ\n"),
+                  Texts{"NEEDS oops"}));
+  // Empty ones aren't unreadable.
+  const std::string empty =
+      file("* TODO Title", "SCHEDULED: DEADLINE:\n", ":NEEDS:\n");
+  CHECK(cleared(empty) == std::pair(empty, Texts{}));
+}
+
+TEST_CASE("Clearing has no effect on a value that the item has") {
+  const std::string text =
+      file("* TODO Title", "DEADLINE: <2026-12-22 Tue> DEADLINE: <soon>\n",
+           ":NEEDS:    B7QM2D9X oops\n");
+  UpdateNotes notes;
+  CHECK(update_item(text, parse(text), {.deadline = true, .needs = true},
+                    &notes) == text);
+  CHECK(notes.removed.empty());
 }
 
 TEST_CASE("A stray line in the drawer doesn't get in the way") {

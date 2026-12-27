@@ -142,10 +142,10 @@ const Finding* added_finding(const std::vector<Finding>& before,
 }
 
 // Throws if `text`, the item's new file, doesn't read back as `item` or has
-// findings that weren't there `before`.
-void check_new_text(std::string_view text, const Item& item,
-                    const std::vector<Finding>& before) {
-  const ParsedItem saved = parse_item(text, item.id);
+// findings that weren't there `before`. Returns its findings.
+std::vector<Finding> check_new_text(std::string_view text, const Item& item,
+                                    const std::vector<Finding>& before) {
+  ParsedItem saved = parse_item(text, item.id);
   // First, since it says more about what's wrong.
   if (const Finding* finding = added_finding(before, saved.findings)) {
     throw cant_save(item.id, "the new file would have a problem at " +
@@ -157,6 +157,7 @@ void check_new_text(std::string_view text, const Item& item,
                     "with TODO, or a description with a log entry or, below a "
                     "log note, with a space or a star");
   }
+  return std::move(saved.findings);
 }
 
 // What load_items() gets from one file. All empty if the file is ignored.
@@ -383,16 +384,17 @@ void save_new_item(const StoreLayout& store, const Item& item,
   atomic_write(path, text, store.cache);
 }
 
-void save_item(const StoreLayout& store, const Item& old, const Item& item,
-               const WriteLock& /*lock*/) {
+SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
+                    const WriteLock& /*lock*/, const Clear& clear) {
   const std::filesystem::path path = item_path(store, item.id);
   const std::string old_text = read_if_exists(path);
   const ParsedItem current = parse_item(old_text, item.id);
   if (current.item != old) {
     throw changed_meanwhile(item.id);
   }
-  std::string moved;
-  const std::optional<std::string> text = update_item(old_text, item, &moved);
+  UpdateNotes notes;
+  const std::optional<std::string> text =
+      update_item(old_text, item, clear, &notes);
   if (!text) {
     const bool only_description =
         item.logbook == old.logbook && item.comments == old.comments;
@@ -411,8 +413,9 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
   }
   // Even if the text is the same: update_item() ignores changes it can't write.
   Item expected = item;
-  expected.description.insert(0, moved);
-  check_new_text(*text, expected, current.findings);
+  expected.description.insert(0, notes.moved);
+  std::vector<Finding> findings =
+      check_new_text(*text, expected, current.findings);
   if (*text != old_text) {
     atomic_write(path, *text, store.cache, [&] {
       if (read_if_exists(path) != old_text) {
@@ -420,6 +423,7 @@ void save_item(const StoreLayout& store, const Item& old, const Item& item,
       }
     });
   }
+  return {.removed = std::move(notes.removed), .findings = std::move(findings)};
 }
 
 } // namespace jumpring

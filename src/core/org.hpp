@@ -47,10 +47,28 @@ ParsedItem parse_item(std::string_view text, const Id& file_id);
 // saving a new file, check that parse_item() returns the same item.
 std::string write_item(const Item& item);
 
+// Values that update_item() removes from the file even if they can't be read.
+// The item doesn't have those, so comparing it with the old one doesn't show
+// that they should go. Has no effect on a value that the item does have.
+struct Clear {
+  bool scheduled = false;
+  bool deadline = false;
+  bool needs = false;
+};
+
+// What update_item() did to text that isn't a value of the item.
+struct UpdateNotes {
+  // Lines that are now at the start of the description.
+  std::string moved = {};
+  // The values that couldn't be read, now gone: "DEADLINE <soon>". Of a date
+  // without brackets, that's only the first word: the rest is in `moved`.
+  std::vector<std::string> removed = {};
+};
+
 // `text`, an existing item file, changed to hold the values of `item`. Only
 // the lines of values that differ are replaced, inserted or removed. A list
-// entry that can't be read stays when its list changes. Nothing if `text`
-// doesn't read as an item with the same ID.
+// entry that can't be read stays when its list changes, unless `clear` has the
+// list. Nothing if `text` doesn't read as an item with the same ID.
 //
 // Covers the heading, the planning line, jr's own properties, the logbook, the
 // description and the comments. Changes to the rest of the item (tags, other
@@ -75,18 +93,21 @@ std::string write_item(const Item& item);
 // a newline at the end. Nothing is returned if the old log changed in any way.
 //
 // Text after a date stays on the planning line when the date is removed. If no
-// date is left there, it moves to the start of the description, a line for each
-// planning line, and `moved` is set to those lines, unless it's null.
+// date is left there, or the text would become part of one, it moves to the
+// start of the description, a line for each planning line. A line that would be
+// more than text there, such as a log entry, starts with "After the date: ".
+// `notes` is set to those lines and to what `clear` removed, unless it's null.
 //
 // Before saving, check that the result:
-// - reads back as `item`, with `moved` in front of its description, and apart
-//   from those line endings and that indentation.
+// - reads back as `item`, with `notes->moved` in front of its description, and
+//   apart from those line endings and that indentation.
 //   A description can be taken for something else: its first lines for
 //   properties if the drawer has no :END:, or for part of a log note above
 //   them if they're indented. An :END: line in a log entry ends the drawer.
 // - has no new findings. A description line like "* one" reads back fine, but
 //   is a second top-level heading. In a comment, it also ends the comment.
 std::optional<std::string> update_item(std::string_view text, const Item& item,
-                                       std::string* moved = nullptr);
+                                       const Clear& clear = {},
+                                       UpdateNotes* notes = nullptr);
 
 } // namespace jumpring

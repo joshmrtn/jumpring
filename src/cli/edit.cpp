@@ -183,17 +183,25 @@ void check_new_projects(const StoreLayout& store, const Item& old,
   }
 }
 
-// If a flag is none, a warning for each value in the item's file that can't be
-// read: to jr the item doesn't have those, so they aren't cleared.
-std::string values_left(const StoreLayout& store, const Id& id,
+// The values to clear even if they can't be read.
+Clear cleared(const Args& args) {
+  return {.scheduled = args.value("--sched") == none,
+          .deadline = args.value("--due") == none,
+          .needs = args.values("--needs") == std::vector{std::string(none)}};
+}
+
+// If a flag is none, a warning for each value that's still in the item's file
+// and can't be read: to jr the item doesn't have those. cleared() has the flags
+// that do remove them. `findings` are those of the file as it was saved: if
+// this read it again and that failed, the user wouldn't see what was removed.
+std::string values_left(const std::vector<Finding>& findings,
                         const Args& args) {
   const bool clears = std::ranges::any_of(args.flags, [](const auto& flag) {
     return std::ranges::find(flag.second, none) != flag.second.end();
   });
   std::string lines;
   if (clears) {
-    const ParsedItem parsed = parse_item(read_item_text(store, id), id);
-    for (const Finding& finding : parsed.findings) {
+    for (const Finding& finding : findings) {
       if (finding.key.starts_with("bad-value ")) {
         lines += warning_line(finding);
       }
@@ -246,17 +254,20 @@ Output edit(Context& context, const Args& args) {
     check_new_projects(store, old, *projects);
     item.projects = *projects;
   }
-  if (item == old) {
-    return {.out = item_line(before, ids, id) + "\n",
-            .err = ids.handle(id) + " is already like that\n" +
-                   values_left(store, id, args)};
-  }
 
   const Snapshot after = before.with(item);
-  const std::string warnings = check_change(before, after, id);
-  save_item(store, old, item, lock);
+  std::string messages = check_change(before, after, id);
+  // Even if the item is the same: a value to clear may be one that jr can't
+  // read, so that the item doesn't have it.
+  const SavedItem saved = save_item(store, old, item, lock, cleared(args));
+  for (const std::string& value : saved.removed) {
+    messages += "removed " + value + ", which jr couldn't read\n";
+  }
+  if (item == old && saved.removed.empty()) {
+    messages += ids.handle(id) + " is already like that\n";
+  }
   return {.out = item_line(after, ids, id) + "\n",
-          .err = warnings + values_left(store, id, args)};
+          .err = messages + values_left(saved.findings, args)};
 }
 
 constexpr std::string_view edit_usage =
@@ -284,6 +295,9 @@ constexpr std::string_view edit_details =
 
 DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
 If the old date repeats, the new one does too.
+
+If a date or an ID in the file can't be read, none removes that too, and says
+what it was. Text after a date is kept.
 
 Examples:
     jr edit A48 -p 1 --due +1w

@@ -154,7 +154,10 @@ Free functions:
   from. A new description or comment gets the file's line endings. In an
   existing comment, only mentions can be expanded: any other change, or
   removing one, is refused. Text after a date that's removed can move to the
-  description; =save_item()= is told, so that it can check for it.
+  description, with words in front if it would be more than text there;
+  =save_item()= is told, so that it can check for it. To remove a
+  value that can't be read, it must be told which one (=Clear=), since the item
+  doesn't have it.
 - =parse_registry(text) → {projects, findings}= — reads =projects.org=. Lines
   with the same name become one =Project=. What can't be read is a warning.
 - =add_project(text, project)=, =add_roots(text, name, roots)= — the text of
@@ -186,7 +189,8 @@ Free functions:
   milliseconds to scan a file when it's opened, above all a new one.
 - =read_item(layout, id) → Item= — one whole item, for a command that changes it:
   =save_item()= needs all of it as =old=.
-- =save_new_item(layout, item, lock)=, =save_item(layout, old, item, lock)= —
+- =save_new_item(layout, item, lock)=,
+  =save_item(layout, old, item, lock, clear) → {removed, findings}= —
   write one item file, but only if the new text reads back as =item= and has no
   more findings of any code than before. (Not by key, as in [[*Validation
   compares before and after]]: here, a key can contain the text of the changed

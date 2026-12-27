@@ -35,6 +35,7 @@ using jumpring::read_file;
 using jumpring::save_index;
 using jumpring::save_item;
 using jumpring::save_new_item;
+using jumpring::SavedItem;
 using jumpring::Status;
 using jumpring::StoreLayout;
 using jumpring::write_file;
@@ -412,6 +413,17 @@ TEST_CASE("save_item writes nothing if nothing changed") {
     return layout;
   }();
   CHECK_NOTHROW(save_item(no_cache, old, old, store.lock));
+}
+
+TEST_CASE("save_item returns what it removed and what's still wrong") {
+  const TestStore store;
+  const Item old = store.put("* TODO [#D] Title\nDEADLINE: <soon>\n"
+                             ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+  const SavedItem saved =
+      save_item(store.layout, old, old, store.lock, {.deadline = true});
+  CHECK(saved.removed == std::vector<std::string>{"DEADLINE <soon>"});
+  REQUIRE(saved.findings.size() == 1);
+  CHECK(saved.findings[0].key == "bad-value A48K7QZ2 priority [#D]");
 }
 
 TEST_CASE("save_item doesn't undo a change made after loading") {

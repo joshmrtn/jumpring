@@ -83,6 +83,13 @@ constexpr std::string_view active_fix = "write it like <2026-12-22 Tue>";
 constexpr std::string_view inactive_fix =
     "write it like [2026-12-22 Tue 09:00]";
 
+// The end of a fix: the command that clears the value. `flag` is one of edit's.
+std::string or_remove(const Item& item, const std::string& what,
+                      const std::string& flag) {
+  return ", or remove " + what + ": jr edit " + std::string(item.id.text()) +
+         ' ' + flag + " none";
+}
+
 // * TODO [#B] Title :tag:tag:
 void parse_heading(std::string_view line, std::size_t index, Parse& parse) {
   Item& item = parse.item;
@@ -120,12 +127,21 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
   struct Field {
     std::string_view name;
     std::optional<Timestamp>& value;
-    bool active; // whether org expects <...>
+    bool active;      // whether org expects <...>
+    std::string flag; // the one of jr edit, if it has one
   };
-  const std::array fields{
-      Field{.name = "SCHEDULED", .value = parse.item.scheduled, .active = true},
-      Field{.name = "DEADLINE", .value = parse.item.deadline, .active = true},
-      Field{.name = "CLOSED", .value = parse.item.closed, .active = false}};
+  const std::array fields{Field{.name = "SCHEDULED",
+                                .value = parse.item.scheduled,
+                                .active = true,
+                                .flag = "--sched"},
+                          Field{.name = "DEADLINE",
+                                .value = parse.item.deadline,
+                                .active = true,
+                                .flag = "--due"},
+                          Field{.name = "CLOSED",
+                                .value = parse.item.closed,
+                                .active = false,
+                                .flag = ""}};
 
   for (const PlanningField& part : split_planning(line)) {
     const auto& [name, value, range_end, extra, text] = part;
@@ -143,7 +159,12 @@ void parse_planning(std::string_view line, std::size_t index, Parse& parse) {
     const std::string fix(field->active ? active_fix : inactive_fix);
     const std::optional<Timestamp> time = Timestamp::parse(value);
     if (!time) {
-      parse.bad_value(index, name, value, fix);
+      parse.bad_value(index, name, value,
+                      field->flag.empty()
+                          ? fix
+                          : fix + or_remove(parse.item,
+                                            "every " + std::string(name),
+                                            field->flag));
     } else if (field->value) {
       parse.repeated_value(index, name, value);
     } else {
@@ -262,7 +283,8 @@ void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
         item.needs.push_back(*id);
       } else {
         parse.bad_value(needs->line, "NEEDS", word,
-                        "write full 8-character IDs, separated by spaces");
+                        "write full 8-character IDs, separated by spaces" +
+                            or_remove(item, "them all", "--needs"));
       }
     }
   }
