@@ -196,7 +196,9 @@ std::string_view leading_blanks(std::string_view line) {
   return line.substr(0, line.size() - trim_left(line).size());
 }
 
-// Keeps what follows the title as it is: tags, and the blanks around them.
+// Keeps the tags as they are, and the blanks around them. Without tags, only
+// the newline stays: after "* TODO ", a new title would leave a blank at the
+// end.
 void update_heading(const Item& old, const Item& item, Update& update) {
   if (item.status == old.status && item.priority == old.priority &&
       item.title == old.title) {
@@ -215,7 +217,12 @@ void update_heading(const Item& old, const Item& item, Update& update) {
       line += ' ' + std::string(word);
     }
   }
-  update.lines[update.head.heading] = line + std::string(heading.tail);
+  std::string_view tail = heading.tail;
+  if (heading.tags.empty()) {
+    tail.remove_prefix(std::min(tail.find_first_of("\r\n"), tail.size()));
+    line += line == "*" ? " " : ""; // without it, this isn't a heading
+  }
+  update.lines[update.head.heading] = line + std::string(tail);
 }
 
 // There can be several planning lines after a union merge, and a field can be
