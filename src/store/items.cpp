@@ -339,6 +339,17 @@ std::string read_item_text(const StoreLayout& store, const Id& id) {
   return read_file(item_path(store, id));
 }
 
+Item read_item(const StoreLayout& store, const Id& id) {
+  ParsedItem parsed = parse_item(read_item_text(store, id), id);
+  if (!parsed.item) {
+    const Finding& finding = parsed.findings.front();
+    throw JrError("can't read " + std::string(id.text()) + " as an item: " +
+                      finding.message + " (" + finding.fix + ")",
+                  ExitCode::failed);
+  }
+  return *std::move(parsed.item);
+}
+
 void check_new_item(const Item& item) {
   check_new_text(write_item(item), item, {});
 }

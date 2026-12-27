@@ -138,6 +138,8 @@ Decision Record (ADR) in
   on the planning line (standard org, what =org-log-done= writes); =jr reopen=
   removes it, as Emacs does. jr accepts files with or without =CLOSED=, since
   not every org config writes it. Makes "what did I finish this week" answerable.
+  Going from =DONE= to =DROPPED= or back keeps the old =CLOSED=, also as in
+  Emacs.
 - No priority sorts as =[#B]=, org's default.
 - *Dropped is the delete.* No hard delete: it would break =:NEEDS:= references
   and =#A48= mentions in prose.
@@ -196,6 +198,9 @@ Decision Record (ADR) in
   instead; jr reads both, and writes only the drawer. As in org, the newest
   entry goes on top, in the first drawer. A drawer further down, inside the
   description, is part of the description: jr adds its own above it.
+- =jr drop= stops a repeating item: it becomes =DROPPED= and keeps its date and
+  repeater, so =jr reopen= starts it again. Emacs would only move the date, as
+  for =DONE=, but in jr dropped is the delete.
 - Nothing may =:NEEDS:= a repeating item: it never resolves (same reasoning as
   notes). A repeating item may itself need a one-off item.
 - Month arithmetic follows Emacs, which doesn't clamp: Jan 31 + 1m is "Feb 31",

@@ -23,18 +23,6 @@ namespace jumpring {
 
 namespace {
 
-const std::string& id_argument(const Args& args) {
-  if (args.positionals.size() > 1) {
-    throw JrError("show takes one ID", ExitCode::invalid);
-  }
-  if (args.positionals.empty() || args.positionals.front().empty()) {
-    throw JrError("show needs an ID: jr show A48 (did your shell eat a #? "
-                  "Leave it out, or put quotes around the ID)",
-                  ExitCode::invalid);
-  }
-  return args.positionals.front();
-}
-
 // Done or dropped. An item that's missing or can't be read isn't, as far as
 // anyone knows.
 bool is_finished(const Snapshot& snapshot, const Id& id) {
@@ -75,7 +63,7 @@ std::string warnings(const std::vector<Finding>& findings, const Id& id) {
 }
 
 Output show(Context& context, const Args& args) {
-  const std::string& text = id_argument(args);
+  const std::string text = id_argument(args, "show");
   const Invocation& invocation = context.invocation;
   const StoreLayout store = open_store(invocation);
   const LoadedItems loaded = load_metadata(store, invocation.now);

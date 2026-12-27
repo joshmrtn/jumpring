@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cli/args.hpp"
 #include "core/id.hpp"
 #include "core/prefix_table.hpp"
 #include "core/snapshot.hpp"
@@ -9,6 +10,11 @@
 
 // Helpers for commands that take an ID, or name other items in their output.
 namespace jumpring {
+
+// The only argument of a command that takes one ID, as it was typed: pass it to
+// find_id(). Throws JrError if there is none, or more than one. `command` is
+// the command's name, for the message.
+std::string id_argument(const Args& args, const std::string& command);
 
 // The ID that `text` stands for: a handle or a full ID, in either case, with or
 // without a # in front. `ids` is the snapshot's prefix_table(). The ID can be
