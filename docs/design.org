@@ -263,8 +263,12 @@ Decision Record (ADR) in
   (Rejected: a "mentions only point backwards" rule bounded by creation time.
   Descriptions are editable and carry no edit time, so a note edited to point
   at a newer item could never resolve.)
-- =#= inside org code (inline code and verbatim spans, src/example blocks) is
-  never a mention, so =#FFF= in a CSS snippet is left alone.
+- =#= inside org code (inline code and verbatim spans, src/example/export
+  blocks, lines that start with =: =) is never a mention, so =#FFF= in a CSS
+  snippet is left alone. Neither is one in a link's target or a web address,
+  one right after a letter, digit, =_=, =/=, =&= or =#=, nor a number like
+  =#142=. Rare kinds of org code (=src_c{...}=, =@@html:...@@=, =#+HTML:=) aren't
+  recognized: jr has no full org parser.
 
 ** File association: =:FILES:= and =jr about=
 - Problem: a note nothing links to is only findable by full-text search, and you

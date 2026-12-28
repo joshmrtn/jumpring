@@ -103,8 +103,8 @@ Nothing in =core= includes anything from another layer.
 - =PrefixTable= — sorted IDs. =resolve(prefix)= → every ID with that prefix:
   none is not found, one is the match, more is ambiguous.
   =handle(id)= → shortest unique prefix, minimum 3.
-- Mentions: =find_mentions(text)= skips org code (inline code and verbatim
-  spans, src/example blocks); =expand_mentions(text, table)= rewrites
+- Mentions: =find_mentions(text)= skips org code and whatever else can't be a
+  mention (see design.org, "Soft links"); =expand_mentions(text, table)= rewrites
   prefixes to full IDs or returns findings; =shorten_mentions(text, table)=
   for display.
   =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
