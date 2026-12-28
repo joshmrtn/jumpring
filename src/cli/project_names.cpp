@@ -207,10 +207,14 @@ std::optional<CurrentRepo> current_repo(const Invocation& invocation,
   if (!repo) {
     return std::nullopt;
   }
+  // Not in the braces below: if it throws there, g++ 11 leaks the members that
+  // were already initialized.
+  std::optional<std::vector<std::string>> roots =
+      invocation.root_commits(*repo);
+  const bool is_linked = !std::filesystem::is_directory(*repo / ".git");
   return CurrentRepo{.path = *repo,
-                     .is_linked =
-                         !std::filesystem::is_directory(*repo / ".git"),
-                     .roots = invocation.root_commits(*repo),
+                     .is_linked = is_linked,
+                     .roots = std::move(roots),
                      .last_roots = known_roots(load_path_cache(store), *repo)
                                        .value_or(std::vector<std::string>())};
 }
