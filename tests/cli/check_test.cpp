@@ -2,11 +2,14 @@
 #include "doctest/doctest.h"
 #include "platform/platform.hpp"
 #include "store/layout.hpp"
+#include "store/path_cache.hpp"
 #include "test_cli.hpp"
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using jumpring::ExitCode;
@@ -25,6 +28,27 @@ void put_projects(const TestCli& cli, const std::string& text) {
 std::string totals(const TestCli& cli, const std::string& counts) {
   return counts + "; projects.org and items/ are in " + cli.store().string() +
          "\n";
+}
+
+std::string hash(char digit) { return std::string().append(40, digit); }
+
+// Starts in the repo ~/repo, where git gives `roots`. jr remembers that they
+// were `last_roots` before, unless that's empty.
+void enter_repo(TestCli& cli,
+                const std::optional<std::vector<std::string>>& roots,
+                const std::vector<std::string>& last_roots = {}) {
+  cli.invocation.home = cli.invocation.cwd;
+  cli.invocation.cwd /= "repo";
+  std::filesystem::create_directories(cli.invocation.cwd / ".git");
+  cli.invocation.root_commits = [roots](const std::filesystem::path&) {
+    return roots;
+  };
+  if (!last_roots.empty()) {
+    const StoreLayout store(cli.store());
+    std::filesystem::create_directories(store.paths.parent_path());
+    jumpring::remember_repo(store,
+                            {.path = cli.invocation.cwd, .roots = last_roots});
+  }
 }
 
 } // namespace
@@ -316,6 +340,143 @@ TEST_CASE("check has no note on a project if an item file has problems") {
   jumpring::write_file(StoreLayout(cli.store()).items / "A48K7QZ2.org",
                        "no heading here\n");
   CHECK(cli.run({"check"}).out.find("has no items") == std::string::npos);
+}
+
+TEST_CASE("check has nothing to say about a repo that has a project") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  webapp fork\n");
+  // Forks may share a root.
+  put_projects(cli,
+               "- webapp :: " + hash('a') + "\n- fork :: " + hash('a') + "\n");
+  SUBCASE("never seen before") { enter_repo(cli, {{hash('a')}}); }
+  SUBCASE("with a second root") {
+    enter_repo(cli, {{hash('a'), hash('b')}}, {hash('a')});
+  }
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "no problems in 1 item\n");
+  CHECK(output.err.empty());
+}
+
+TEST_CASE("check warns that the current repo's root changed") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  webapp\n");
+  const std::string projects = "- webapp :: " + hash('a') + "\n";
+  put_projects(cli, projects);
+  enter_repo(cli, {{hash('b'), hash('c')}}, {hash('a')});
+  const std::string expected =
+      "warning: root changed at ~/repo, which was in project webapp\n"
+      "    add this to webapp's line in projects.org: " +
+      hash('b') + " " + hash('c') +
+      " (jr add does that here, without --proj or --global); or if it's "
+      "another repo now, add its first item with: jr add TITLE --proj "
+      "NEWNAME\n" +
+      totals(cli, "1 warning");
+  const Output output = cli.run({"check"});
+  CHECK(output.out == expected);
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+
+  // It changed nothing, not even what jr remembers: only that shows that the
+  // root changed.
+  CHECK(jumpring::read_file(StoreLayout(cli.store()).projects) == projects);
+  CHECK(cli.run({"check"}).out == expected);
+
+  // The fix works.
+  CHECK(cli.run({"add", "Title"}).exit_code == ExitCode::success);
+  CHECK(cli.run({"check"}).out == "no problems in 2 items\n");
+}
+
+TEST_CASE("check names every project that a repo with a new root was in") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  webapp fork\n");
+  put_projects(cli,
+               "- webapp :: " + hash('a') + "\n- fork :: " + hash('a') + "\n");
+  enter_repo(cli, {{hash('b')}}, {hash('a')});
+  // jr add would ask which one, so it's no fix.
+  CHECK(cli.run({"check"}).out ==
+        "warning: root changed at ~/repo, which was in projects webapp, fork\n"
+        "    add this to the line of the one it belongs to in projects.org: " +
+            hash('b') +
+            "; or if it's another repo now, add its first item with: jr add "
+            "TITLE --proj NEWNAME\n" +
+            totals(cli, "1 warning"));
+}
+
+TEST_CASE("check says on stderr that the current repo has no project") {
+  TestCli cli;
+  enter_repo(cli, {{hash('b')}});
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "no problems in 0 items\n");
+  CHECK(output.err == "this repo has no project yet; jr add registers it\n");
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(jumpring::load_path_cache(StoreLayout(cli.store())).empty());
+}
+
+TEST_CASE("check suggests no project if projects.org has unreadable lines") {
+  // The repo may be on one of them, with its new root too.
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  webapp\n");
+  put_projects(cli, "- webapp :: " + hash('a') + "\n- shop : abc\n");
+  SUBCASE("no project") { enter_repo(cli, {{hash('b')}}); }
+  SUBCASE("a new root") { enter_repo(cli, {{hash('b')}}, {hash('a')}); }
+  const Output output = cli.run({"check"});
+  CHECK(output.out.starts_with("warning: projects.org, line 2: can't read"));
+  CHECK(output.out.ends_with("\n" + totals(cli, "1 warning")));
+  CHECK(output.err == "found no project for this repo, but projects.org has "
+                      "lines that can't be read\n");
+}
+
+TEST_CASE("check still checks the rest if it can't recognize the repo") {
+  TestCli cli;
+  put(cli, "A48K7QZ2", "TODO [#Z] Ship it");
+  std::string expected;
+  SUBCASE("no commits") {
+    enter_repo(cli, std::vector<std::string>());
+    expected = "jr can't recognize this repo yet: it has no commits\n";
+  }
+  SUBCASE("a shallow clone") {
+    enter_repo(cli, std::nullopt, {hash('a')});
+    expected = "jr can't recognize this repo yet: it's a shallow clone, "
+               "without its first commits\n";
+  }
+  SUBCASE("git can't read it") {
+    enter_repo(cli, std::vector<std::string>());
+    cli.invocation.root_commits = [](const std::filesystem::path&)
+        -> std::optional<std::vector<std::string>> {
+      throw jumpring::JrError("git can't read it", ExitCode::failed);
+    };
+    expected = "warning: can't check the current repo: git can't read it\n";
+  }
+  SUBCASE("git can't be started") {
+    enter_repo(cli, std::vector<std::string>());
+    const std::system_error error(
+        std::make_error_code(std::errc::permission_denied), "git");
+    cli.invocation.root_commits = [error](const std::filesystem::path&)
+        -> std::optional<std::vector<std::string>> { throw error; };
+    expected = std::string("warning: can't check the current repo: ") +
+               error.what() + "\n";
+  }
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "error: A48K7QZ2: line 2: can't read priority [#Z]\n"
+                      "    use [#A], [#B] or [#C]\n" +
+                          totals(cli, "1 error"));
+  CHECK(output.err == expected);
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check doesn't run git if it can't read projects.org") {
+  TestCli cli;
+  std::filesystem::create_directories(StoreLayout(cli.store()).projects);
+  enter_repo(cli, {{hash('b')}});
+  int git_runs = 0;
+  cli.invocation.root_commits = [&git_runs](const std::filesystem::path&) {
+    ++git_runs;
+    return std::vector{hash('b')};
+  };
+  const Output output = cli.run({"check"});
+  CHECK(output.exit_code == ExitCode::invalid);
+  CHECK(output.err.empty());
+  CHECK(git_runs == 0);
 }
 
 TEST_CASE("check takes no arguments") {

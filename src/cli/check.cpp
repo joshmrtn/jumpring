@@ -1,6 +1,7 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
 #include "cli/open_store.hpp"
+#include "cli/project_names.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/finding.hpp"
@@ -49,19 +50,27 @@ bool looks_same(const Finding& a, const Finding& b) {
   return a.item == b.item && a.message == b.message && a.fix == b.fix;
 }
 
-// What's wrong in projects.org, and where it doesn't match the items.
-std::vector<Finding> find_project_problems(const LoadedItems& loaded,
-                                           const StoreLayout& store) {
+struct Problems {
+  std::vector<Finding> findings;
+  std::string hint = {}; // about the current repo, for stderr
+};
+
+// What's wrong in projects.org, and where it doesn't match the items or the
+// current repo.
+Problems find_project_problems(const Invocation& invocation,
+                               const LoadedItems& loaded,
+                               const StoreLayout& store) {
   ParsedRegistry registry;
   try {
     registry = load_registry(store);
   } catch (const std::system_error& error) {
     // The problems of the items must still be shown.
-    return {{.severity = Severity::error,
-             .key = "cant-read-projects",
-             .message = error.what(),
-             .fix = "check projects.org's permissions, and that no other "
-                    "program has it locked"}};
+    return {.findings = {
+                {.severity = Severity::error,
+                 .key = "cant-read-projects",
+                 .message = error.what(),
+                 .fix = "check projects.org's permissions, and that no other "
+                        "program has it locked"}}};
   }
   std::vector<Finding> findings = unknown_projects(loaded.snapshot, registry);
   // A project's name can be in a part of a file that can't be read.
@@ -71,20 +80,24 @@ std::vector<Finding> find_project_problems(const LoadedItems& loaded,
   }
   findings.insert(findings.begin(), registry.findings.begin(),
                   registry.findings.end());
-  return findings;
+  RepoProblems repo = find_repo_problems(invocation, store, registry);
+  if (repo.changed_root) {
+    findings.push_back(std::move(*repo.changed_root));
+  }
+  return {.findings = std::move(findings), .hint = std::move(repo.hint)};
 }
 
 // Everything that's wrong in the store, each problem once: errors first, and
 // then in order of item ID. Those that aren't about one item come last.
-std::vector<Finding> find_problems(LoadedItems loaded,
-                                   const StoreLayout& store) {
+Problems find_problems(const Invocation& invocation, LoadedItems loaded,
+                       const StoreLayout& store) {
   // After the items were loaded: jr add saves a new project before its first
   // item, so projects.org has the projects of all of them by now.
-  std::vector<Finding> project_problems = find_project_problems(loaded, store);
+  Problems project_problems = find_project_problems(invocation, loaded, store);
   std::vector<Finding> findings = std::move(loaded.findings);
   std::ranges::move(validate(loaded.snapshot), std::back_inserter(findings));
   std::ranges::move(loaded.notes, std::back_inserter(findings));
-  std::ranges::move(project_problems, std::back_inserter(findings));
+  std::ranges::move(project_problems.findings, std::back_inserter(findings));
   // Stable, so that one item's problems stay in the order of its lines, and the
   // ones that look the same stay together.
   std::ranges::stable_sort(findings, {}, [](const Finding& finding) {
@@ -92,7 +105,8 @@ std::vector<Finding> find_problems(LoadedItems loaded,
   });
   const auto repeated = std::ranges::unique(findings, looks_same);
   findings.erase(repeated.begin(), repeated.end());
-  return findings;
+  return {.findings = std::move(findings),
+          .hint = std::move(project_problems.hint)};
 }
 
 std::string finding_lines(const Finding& finding) {
@@ -132,12 +146,14 @@ Output check(Context& context, const Args& args) {
   // Not load_metadata(): the index can miss a change to a file.
   LoadedItems loaded = load_items(store.items);
   const std::size_t items = loaded.snapshot.items().size();
-  const std::vector<Finding> findings = find_problems(std::move(loaded), store);
+  const auto [findings, hint] =
+      find_problems(context.invocation, std::move(loaded), store);
+  Output output = {.err = hint};
   if (findings.empty()) {
-    return {.out = "no problems in " + count_text(items, "item") + "\n"};
+    output.out = "no problems in " + count_text(items, "item") + "\n";
+    return output;
   }
 
-  Output output;
   for (const Finding& finding : findings) {
     output.out += finding_lines(finding);
   }
@@ -157,6 +173,9 @@ constexpr std::string_view check_details =
 them. Finds what a git merge or an edit by hand can leave behind: a date that
 can't be read, an item that needs a missing one, items that wait for each other
 in a circle, or a project that projects.org doesn't have.
+
+Inside a repo, it also runs git to see if the repo's root commit has changed, as
+it does when the history is rewritten: jr wouldn't find its project any more.
 
 Errors come first, then warnings. Below each problem is the fix: a jr command,
 or what to change in the file. The last line says where the files are.

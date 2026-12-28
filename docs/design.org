@@ -711,6 +711,10 @@ Warnings:
 - a project that items are in but =projects.org= doesn't have: one warning for
   each name, with the IDs of its items;
 - a line or value in =projects.org= that can't be read;
+- the current repo's root changed, so its project no longer has it. The fix gives
+  the full hash to add to the project's line, and says that a plain =jr add= there
+  does it too. =check= itself adds nothing, and leaves the path cache alone: the
+  old root in there is the only sign of the change;
 - an attached path that no longer exists;
 - duplicate properties (e.g. after a union merge);
 - text after a date on the planning line, or in its brackets, which org ignores;
@@ -736,6 +740,12 @@ Cosmetic notes:
 damaged file never has the right shape. And it only calls a project unused if
 all item files could be read without problems: its name could be in a part that
 couldn't. No other command shows these notes.
+
+Some things about the current repo are no problem in the store, so they're only a
+line on stderr: that it has no project, or that jr can't tell, because git failed
+or the repo is a shallow clone or has no commits. The rest is checked all the
+same. If =projects.org= has lines that can't be read, =check= doesn't say that the
+root changed, since the new one may be on such a line.
 
 Every finding has a *key*: its code plus what it's about, such as the IDs of an
 item and one it needs. A broken dependency has the same code whether the needed
