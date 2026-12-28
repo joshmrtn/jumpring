@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -115,6 +116,42 @@ const char*
 no_roots_reason(const std::optional<std::vector<std::string>>& roots) {
   return roots ? "it has no commits"
                : "it's a shallow clone, without its first commits";
+}
+
+// Says that no project has the repo.
+const char* no_project_hint(const ParsedRegistry& registry) {
+  if (registry.findings.empty()) {
+    return "this repo has no project yet; jr add registers it\n";
+  }
+  // Don't suggest jr add: it could register the repo a second time.
+  return "found no project for this repo, but projects.org has lines that "
+         "can't be read\n";
+}
+
+// The repo at `path` has `new_roots`, and `known` are the projects that have
+// the ones from before.
+Finding changed_root(const Invocation& invocation,
+                     const std::filesystem::path& path,
+                     const std::vector<std::string>& new_roots,
+                     const std::vector<std::string>& known) {
+  std::string roots;
+  for (const std::string& root : new_roots) {
+    roots += " " + root;
+  }
+  // With several projects, jr add asks which one to use.
+  const std::string fix =
+      known.size() == 1
+          ? "add this to " + known.front() +
+                "'s line in projects.org:" + roots +
+                " (jr add does that here, without --proj or --global)"
+          : "add this to the line of the one it belongs to in projects.org:" +
+                roots;
+  return {.severity = Severity::warning,
+          .key = "changed-root",
+          .message = "root changed at " + shown_path(path, invocation.home) +
+                     ", which was in " + listed(known),
+          .fix = fix + "; or if it's another repo now, add its first item "
+                       "with: jr add TITLE --proj NEWNAME"};
 }
 
 } // namespace
@@ -270,20 +307,44 @@ CurrentProjects current_projects(const Invocation& invocation,
     remember_repo(store, {.path = *repo, .roots = *roots});
   }
   std::vector<std::string> names = projects_with(registry, *roots);
-  if (names.empty() && registry.findings.empty()) {
-    return {.names = {},
-            .hint = "this repo has no project yet; jr add registers it\n"};
-  }
   if (names.empty()) {
-    // Don't suggest jr add: it could register the repo a second time.
-    std::string hint = "found no project for this repo, but projects.org has "
-                       "lines that can't be read\n";
+    std::string hint = no_project_hint(registry);
     for (const Finding& finding : registry.findings) {
       hint += warning_line(finding);
     }
     return {.names = {}, .hint = std::move(hint)};
   }
   return {.names = std::move(names)};
+}
+
+RepoProblems find_repo_problems(const Invocation& invocation,
+                                const StoreLayout& store,
+                                const ParsedRegistry& registry) {
+  std::optional<CurrentRepo> repo;
+  try {
+    repo = current_repo(invocation, store);
+  } catch (const std::runtime_error& error) { // JrError or std::system_error
+    return {.hint = "warning: can't check the current repo: " +
+                    std::string(error.what()) + "\n"};
+  }
+  if (!repo) {
+    return {};
+  }
+  if (!repo->roots || repo->roots->empty()) {
+    return {.hint = "jr can't recognize this repo yet: " +
+                    std::string(no_roots_reason(repo->roots)) + "\n"};
+  }
+  if (!has_unknown_roots(registry, *repo)) {
+    return {};
+  }
+  const std::vector<std::string> known =
+      projects_with(registry, repo->last_roots);
+  // The new root can be on a line that can't be read.
+  if (known.empty() || !registry.findings.empty()) {
+    return {.hint = no_project_hint(registry)};
+  }
+  return {.changed_root =
+              changed_root(invocation, repo->path, *repo->roots, known)};
 }
 
 std::optional<Project> new_project(const ParsedRegistry& registry,

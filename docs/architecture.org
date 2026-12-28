@@ -303,6 +303,10 @@ Free functions:
 - =current_projects= — the same question for commands that only read: the
   projects of the repo jr was started in, by the root commits in the path cache.
   It runs git only if the cache doesn't have the repo.
+- =find_repo_problems= — the same question for =jr check=, which always runs git:
+  a warning if the repo's root commits changed, or a line for stderr if it has no
+  project or can't be recognized. Changes neither =projects.org= nor the path
+  cache, and doesn't throw if git fails.
 - =read_scope= — turns =--proj= and =--local= into a =Scope=, which says if an
   item is in the list. Shared by the commands that print lists.
 - =one_line= — trims a title or summary, and refuses one that's empty or has

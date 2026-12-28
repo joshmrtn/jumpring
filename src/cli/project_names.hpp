@@ -2,6 +2,7 @@
 
 #include "cli/args.hpp"
 #include "cli/run.hpp"
+#include "core/finding.hpp"
 #include "core/registry.hpp"
 #include "store/layout.hpp"
 
@@ -88,6 +89,23 @@ struct CurrentProjects {
 CurrentProjects current_projects(const Invocation& invocation,
                                  const StoreLayout& store,
                                  const ParsedRegistry& registry);
+
+// What jr check has to say about the repo that jr was started in.
+struct RepoProblems {
+  // If its root commits have changed, so that it isn't in its project any more.
+  std::optional<Finding> changed_root = {};
+  // A line for stderr if the repo has no project, or if that can't be told.
+  // Else empty.
+  std::string hint = {};
+};
+
+// Always runs git inside a repo, but changes nothing: neither projects.org nor
+// the path cache, where the old root commits are the only sign of the change.
+//
+// Doesn't throw if git fails: the hint says so.
+RepoProblems find_repo_problems(const Invocation& invocation,
+                                const StoreLayout& store,
+                                const ParsedRegistry& registry);
 
 // The project to register, so that an item can be in all of `names`: the
 // current repo, under the name that isn't known yet. Null if all are known.
