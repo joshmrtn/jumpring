@@ -21,7 +21,7 @@ bool is_word_character(char c) {
 // Whether an ID can start with `text`.
 bool is_handle(std::string_view text) {
   if (text.size() < Id::min_handle_length || text.size() > Id::length ||
-      std::ranges::all_of(text.substr(0, Id::min_handle_length), is_digit)) {
+      starts_like_color(text)) {
     return false;
   }
   const std::string rest(Id::length - text.size(), '0');

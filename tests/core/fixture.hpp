@@ -22,7 +22,7 @@ inline std::string read_fixture(const std::string& name) {
 }
 
 // Parses `text` as if its file had the right name: the first JR_ID in it, or
-// A48K7QZ2 if that can't be read.
+// A4K7QZ2M if that can't be read.
 inline jumpring::ParsedItem parse_item(std::string_view text) {
   constexpr std::string_view name = ":JR_ID:";
   std::optional<jumpring::Id> id;
@@ -34,7 +34,7 @@ inline jumpring::ParsedItem parse_item(std::string_view text) {
     }
   }
   if (!id) {
-    id = jumpring::Id::parse("A48K7QZ2");
+    id = jumpring::Id::parse("A4K7QZ2M");
   }
   return jumpring::parse_item(text, *id);
 }

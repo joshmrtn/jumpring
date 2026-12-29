@@ -36,7 +36,7 @@ namespace {
 
 using Entries = std::vector<IndexEntry>;
 
-Id a() { return Id::parse("A48K7QZ2").value(); }
+Id a() { return Id::parse("A4K7QZ2M").value(); }
 Id b() { return Id::parse("B7QM2D9X").value(); }
 
 // An item with every value that the index keeps.
@@ -60,7 +60,7 @@ Item full_item() {
 }
 
 constexpr std::string_view full_line =
-    "A48K7QZ2\t-5\t321\ttodo\ttodo\t1\t[2026-12-20 Sun 09:12]\t"
+    "A4K7QZ2M\t-5\t321\ttodo\ttodo\t1\t[2026-12-20 Sun 09:12]\t"
     "<2026-12-22 Tue 09:00-10:30 +1w -3d>\t<2026-12-24 Thu>\t"
     "[2026-12-23 Wed 10:00]\t[2026-12-21 Mon 08:00]\tclaude\t"
     "B7QM2D9X C0000000\tjumpring \"my notes\"\t"
@@ -200,7 +200,7 @@ TEST_CASE("parse_index rejects damaged lines") {
     std::string_view to;
   };
   for (const Change& change : std::vector<Change>{
-           {.from = "A48K7QZ2", .to = "A48"},
+           {.from = "A4K7QZ2M", .to = "A4K"},
            {.from = "-5", .to = ""},
            {.from = "-5", .to = "5x"},
            {.from = "321", .to = "-1"},

@@ -50,7 +50,7 @@ dependencies and attached to files. Binary `jumpring`, short link `jr`.
 - **Layering:** `core` does no I/O and never reads the clock or RNG; everything
   external comes in through `Invocation`.
 - **No private references in repo content.** Code, comments, commit messages
-  and tracked docs never mention jr item IDs (`#A48`), untracked plan files or
+  and tracked docs never mention jr item IDs (`#A4K`), untracked plan files or
   their sections ("Phase 1a from the plan"). Say what and why in place; if
   context is needed, put it in the repo or a public issue. (Example IDs in
   the design docs are made up; if one ever collides with a real item, the

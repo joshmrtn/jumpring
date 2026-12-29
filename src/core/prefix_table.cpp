@@ -27,7 +27,7 @@ std::span<const Id> PrefixTable::resolve(std::string_view prefix) const {
   if (prefix.empty() || prefix.size() > Id::length) {
     return {};
   }
-  // A48 covers the IDs from A4800000 to A48ZZZZZ. Id::parse() checks the
+  // A4K covers the IDs from A4K00000 to A4KZZZZZ. Id::parse() checks the
   // characters and handles lower case.
   const std::size_t missing = Id::length - prefix.size();
   const std::optional<Id> lowest =

@@ -34,7 +34,7 @@ const char* const top = "#+TODO: TODO | DONE DROPPED\n";
 // An item with these lines below its heading and above its :END:.
 std::string item(const std::string& heading, const std::string& properties,
                  const std::string& body = "") {
-  return top + heading + "\n:PROPERTIES:\n:JR_ID:    A48K7QZ2\n" + properties +
+  return top + heading + "\n:PROPERTIES:\n:JR_ID:    A4K7QZ2M\n" + properties +
          ":END:\n" + body;
 }
 
@@ -72,7 +72,7 @@ TEST_CASE("layout_notes points at the first line that jr writes differently") {
   CHECK(messages(read_fixture("emacs_repeat.org")) == line(9));
   CHECK(messages(read_fixture("emacs_note.org")) == line(9));
 
-  CHECK(messages("* TODO Title\n:PROPERTIES:\n:JR_ID:    A48K7QZ2\n:END:\n") ==
+  CHECK(messages("* TODO Title\n:PROPERTIES:\n:JR_ID:    A4K7QZ2M\n:END:\n") ==
         line(1));
   CHECK(messages("#+TITLE: x\n" + item("* TODO Title", "")) == line(1));
   CHECK(messages(top + std::string("\n") +
@@ -127,7 +127,7 @@ TEST_CASE("layout_notes leaves a heading without a title to validate()") {
 TEST_CASE("layout_notes reports a note without :KIND: note") {
   const std::vector<Finding> findings = notes(item("* Title", ""));
   REQUIRE(findings.size() == 1);
-  CHECK(findings[0].key == "no-kind A48K7QZ2");
+  CHECK(findings[0].key == "no-kind A4K7QZ2M");
   CHECK(findings[0].severity == Severity::note);
   CHECK(notes(item("* Title", ":KIND:     note\n")).empty());
   CHECK(notes(item("* Title", ":KIND:\n")).size() == 2); // also the empty line
@@ -138,7 +138,7 @@ TEST_CASE("layout_notes reports text below the comments") {
   const std::vector<Finding> findings =
       notes(item("* TODO Title", "", "Text\n" + comment + "** Plan\nMore\n"));
   REQUIRE(findings.size() == 1);
-  CHECK(findings[0].key == "below-comments A48K7QZ2");
+  CHECK(findings[0].key == "below-comments A4K7QZ2M");
   CHECK(findings[0].message == "line 10: below the comments: ** Plan");
   CHECK(notes(item("* TODO Title", "", "** Plan\nMore\n" + comment)).empty());
 }

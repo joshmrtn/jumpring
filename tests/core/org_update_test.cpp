@@ -77,7 +77,7 @@ std::vector<std::string> fixture_names() {
 // A file with these lines between the heading's line and the description.
 std::string file(const std::string& heading, const std::string& planning,
                  const std::string& properties) {
-  return heading + '\n' + planning + ":PROPERTIES:\n:JR_ID:    A48K7QZ2\n" +
+  return heading + '\n' + planning + ":PROPERTIES:\n:JR_ID:    A4K7QZ2M\n" +
          properties + ":END:\nText.\n";
 }
 
@@ -127,7 +127,7 @@ TEST_CASE("One changed field changes one line, in any fixture") {
       [&](Item& item) { item.last_repeat = time; },
       [](Item& item) { item.author = "bob"; },
       [](Item& item) { item.summary = "New summary"; },
-      [](Item& item) { item.needs.push_back(id("D4E5F6G7")); },
+      [](Item& item) { item.needs.push_back(id("D4N5F6G7")); },
       [](Item& item) { item.projects.emplace_back("my proj"); },
       [](Item& item) { item.files.push_back({.path = "docs/"}); }};
   const auto count_lines = [](const std::string& text) {
@@ -202,7 +202,7 @@ TEST_CASE("Text after a line's last date moves to the description") {
                     "")) == replace(file("* TODO Title", "", ""), "Text.\n",
                                     "After the date: * Bob\nText.\n"));
   // Below the log, with the file's line endings.
-  const std::string rest = ":PROPERTIES:\r\n:JR_ID: A48K7QZ2\r\n:END:\r\n"
+  const std::string rest = ":PROPERTIES:\r\n:JR_ID: A4K7QZ2M\r\n:END:\r\n"
                            ":LOGBOOK:\r\n- Note taken on [2026-12-20 Sun "
                            "09:12]\r\n:END:\r\n";
   CHECK(unplan("* TODO Title\r\nDEADLINE: <2026-12-25 Fri> ask Bob\r\n" + rest +
@@ -232,7 +232,7 @@ TEST_CASE("A changed heading without tags has no blanks at the end") {
   const Change change = [](Item& item) { item.title = "New"; };
   for (const std::string newline : {"\n", "\r\n"}) {
     const std::string drawer = newline + ":PROPERTIES:" + newline +
-                               ":JR_ID:    A48K7QZ2" + newline +
+                               ":JR_ID:    A4K7QZ2M" + newline +
                                ":END:" + newline;
     CHECK(update("* TODO " + drawer, change) == "* TODO New" + drawer);
     CHECK(update("* TODO Old \t" + drawer, change) == "* TODO New" + drawer);
@@ -259,15 +259,15 @@ TEST_CASE("New lines follow the file's line endings and indentation") {
     item.summary = "New";
   };
   const std::string crlf = "* TODO Title\r\n:PROPERTIES:\r\n"
-                           ":JR_ID:    A48K7QZ2\r\n:END:\r\n";
+                           ":JR_ID:    A4K7QZ2M\r\n:END:\r\n";
   CHECK(update(crlf, change) ==
         "* TODO Title\r\nSCHEDULED: <2026-12-24 Thu>\r\n:PROPERTIES:\r\n"
-        ":JR_ID:    A48K7QZ2\r\n:SUMMARY:  New\r\n:END:\r\n");
+        ":JR_ID:    A4K7QZ2M\r\n:SUMMARY:  New\r\n:END:\r\n");
   const std::string indented = "* TODO Title\n  :PROPERTIES:\n"
-                               "  :JR_ID:    A48K7QZ2\n  :END:\n";
+                               "  :JR_ID:    A4K7QZ2M\n  :END:\n";
   CHECK(update(indented, change) ==
         "* TODO Title\n  SCHEDULED: <2026-12-24 Thu>\n  :PROPERTIES:\n"
-        "  :JR_ID:    A48K7QZ2\n  :SUMMARY:  New\n  :END:\n");
+        "  :JR_ID:    A4K7QZ2M\n  :SUMMARY:  New\n  :END:\n");
 }
 
 TEST_CASE("A property without a value is removed") {
@@ -275,7 +275,7 @@ TEST_CASE("A property without a value is removed") {
   CHECK(update(text, [](Item& item) { item.author.reset(); }) ==
         replace(text, ":AUTHOR:   alice\n", ""));
   CHECK(update(text, [](Item& item) { item.needs.clear(); }) ==
-        replace(text, ":NEEDS:    B7QM2D9X C2D4PP1A\n", ""));
+        replace(text, ":NEEDS:    B7QM2D9X C2P4PP1A\n", ""));
 }
 
 TEST_CASE("The last property can go while another is added") {
@@ -302,23 +302,23 @@ TEST_CASE("Clearing a repeated property doesn't bring back the second one") {
 TEST_CASE("List entries change one by one") {
   const auto properties = [](const std::string& line, const Change& change) {
     const std::string text = update(file("* TODO Title", "", line), change);
-    const std::size_t begin = text.find("A48K7QZ2\n") + 9;
+    const std::size_t begin = text.find("A4K7QZ2M\n") + 9;
     return text.substr(begin, text.find(":END:") - begin);
   };
-  const Change need = [](Item& item) { item.needs.push_back(id("D4E5F6G7")); };
+  const Change need = [](Item& item) { item.needs.push_back(id("D4N5F6G7")); };
   const Change need_nothing = [](Item& item) { item.needs.clear(); };
   const Change add_file = [](Item& item) {
     item.files.push_back({.path = "b c/"});
   };
   // Lowercase IDs and unneeded quotes are left as they are.
   CHECK(properties(":NEEDS: b7qm2d9x\n", need) ==
-        ":NEEDS: b7qm2d9x D4E5F6G7\n");
+        ":NEEDS: b7qm2d9x D4N5F6G7\n");
   CHECK(properties(":FILES: \"src/\"\n", add_file) ==
         ":FILES: \"src/\" \"b c/\"\n");
   // What can't be read stays, at the end: an open quote would swallow what
   // follows it.
   CHECK(properties(":NEEDS: oops B7QM2D9X\n", need) ==
-        ":NEEDS: B7QM2D9X D4E5F6G7 oops\n");
+        ":NEEDS: B7QM2D9X D4N5F6G7 oops\n");
   CHECK(properties(":NEEDS: oops B7QM2D9X\n", need_nothing) ==
         ":NEEDS: oops\n");
   CHECK(properties(":FILES: src/ \"My Docs\n", add_file) ==
@@ -500,12 +500,12 @@ TEST_CASE("A stray line in the drawer doesn't get in the way") {
   // Below it, an empty property would look like another drawer.
   const std::string repeated = "* TODO Title\n:PROPERTIES:\nstray\n"
                                ":AUTHOR: alice\n:AUTHOR: bob\n"
-                               ":JR_ID: A48K7QZ2\n:END:\n";
+                               ":JR_ID: A4K7QZ2M\n:END:\n";
   CHECK(update(repeated, clear) == "* TODO Title\n:PROPERTIES:\n:AUTHOR:\n"
                                    "stray\n:AUTHOR: bob\n"
-                                   ":JR_ID: A48K7QZ2\n:END:\n");
+                                   ":JR_ID: A4K7QZ2M\n:END:\n");
   // The drawer lost its :END:, and the description has one.
-  const std::string head = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string head = "* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n";
   const std::string body = "Text.\n#+begin_example\n:END:\n#+end_example\n";
   std::string expected = head;
   expected += ":AUTHOR:   carol\n";
@@ -527,9 +527,9 @@ TEST_CASE("Of two status headings, the first one changes") {
 
 TEST_CASE("A drawer without :END: gets new properties below the others") {
   const Change change = [](Item& item) { item.author = "bob"; };
-  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n";
   CHECK(update(text + "Text.\n", change) == text + ":AUTHOR:   bob\nText.\n");
-  CHECK(update("* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2", change) ==
+  CHECK(update("* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M", change) ==
         text + ":AUTHOR:   bob\n");
 }
 
@@ -564,7 +564,7 @@ TEST_CASE("A first description goes below the property drawer") {
     item.description = "New.\n";
   };
   // It isn't indented like the drawer.
-  const std::string text = "* TODO Title\n  :PROPERTIES:\n  :JR_ID: A48K7QZ2\n";
+  const std::string text = "* TODO Title\n  :PROPERTIES:\n  :JR_ID: A4K7QZ2M\n";
   const std::string expected = text + "  :AUTHOR:   bob\n  :END:\nNew.\n";
   CHECK(update(text + "  :END:\n", change) == expected);
   CHECK(update(text + "  :END:", change) == expected); // no final newline
@@ -599,16 +599,16 @@ TEST_CASE("A description that holds a second item can't be replaced") {
 TEST_CASE("Expanded mentions change nothing else in the description") {
   // Mixed line endings, text below the comments, no newline at the end.
   const std::string text = file("* TODO Title", "", "") +
-                           "See #B7Q, (#d4e5).\r\n\n  Not #B7Q2M here.\n"
+                           "See #B7Q, (#d4n5).\r\n\n  Not #B7Q2M here.\n"
                            "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
-                           "About #B7Q.\n** Plan\n- after #D4E";
+                           "About #B7Q.\n** Plan\n- after #D4N";
   const Change change = [](Item& item) {
-    item.description = "Text.\nSee #B7QM2D9X, (#D4E5F6G7).\r\n\n"
-                       "  Not #B7Q2M here.\n** Plan\n- after #D4E5F6G7";
+    item.description = "Text.\nSee #B7QM2D9X, (#D4N5F6G7).\r\n\n"
+                       "  Not #B7Q2M here.\n** Plan\n- after #D4N5F6G7";
   };
   std::string expected = replace(text, "#B7Q,", "#B7QM2D9X,");
-  expected = replace(expected, "#d4e5)", "#D4E5F6G7)");
-  expected = replace(expected, "after #D4E", "after #D4E5F6G7");
+  expected = replace(expected, "#d4n5)", "#D4N5F6G7)");
+  expected = replace(expected, "after #D4N", "after #D4N5F6G7");
   CHECK(update(text, change) == expected);
 }
 
@@ -629,7 +629,7 @@ TEST_CASE("A description with any other change is replaced as a whole") {
                                "A comment.\n";
   const std::string text = head + comments + "** Plan\nSee #B7Q.\n";
   for (const std::string plan : {
-           "See #D4E5F6G7.\n",   // another item
+           "See #D4N5F6G7.\n",   // another item
            "See #B7QM.\n",       // not a full ID
            "See #B7QM2D9U.\n",   // not an ID: it has a U
            "See #B7QM2D9XY.\n",  // too long
@@ -657,7 +657,7 @@ TEST_CASE("A new description gets the file's line endings") {
     return update_item(text, item);
   };
   const std::string crlf = "* TODO Title\r\n:PROPERTIES:\r\n"
-                           ":JR_ID: A48K7QZ2\r\n:END:\r\n";
+                           ":JR_ID: A4K7QZ2M\r\n:END:\r\n";
   const std::string comments = "** Comments\r\n";
   CHECK(describe(crlf + "Old.\r\n" + comments, "One.\nTwo.\r\nThree.") ==
         crlf + "One.\r\nTwo.\r\nThree.\r\n" + comments);
@@ -696,7 +696,7 @@ TEST_CASE("A first comment comes with a Comments heading") {
 }
 
 TEST_CASE("A comment and a description can be added together") {
-  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n";
   const Change change = [](Item& item) {
     item.author = "bob";
     item.description = "New.\n";
@@ -712,7 +712,7 @@ TEST_CASE("A comment and a description can be added together") {
 
 TEST_CASE("A new comment gets the file's line endings") {
   const std::string text = "* TODO Title\r\n:PROPERTIES:\r\n"
-                           ":JR_ID: A48K7QZ2\r\n:END:\r\nText.";
+                           ":JR_ID: A4K7QZ2M\r\n:END:\r\nText.";
   Item item = parse(text);
   add_comment("One.\nTwo.\r\nThree.")(item);
   CHECK(update_item(text, item) ==
@@ -742,20 +742,20 @@ TEST_CASE("Expanded mentions change nothing else in the comments") {
   // above it, description in between, no newline at the end.
   const std::string text = file("* TODO Title", "", "") +
                            "** Comments\n*** [2026-12-20 Sun 09:12]  bob\n"
-                           "See #B7Q, (#d4e5).\r\n\n  Not #B7Q2M here.\n"
+                           "See #B7Q, (#d4n5).\r\n\n  Not #B7Q2M here.\n"
                            "*** [2026-12-20 Sun 09:15]\n"
                            "*** [2026-12-20 Sun 09:20] eve\nUnchanged #B7Q.\n"
                            "** Plan\n- one\n** Comments\nMore.\n"
-                           "*** [2026-12-21 Mon 10:00]\nAfter #D4E";
+                           "*** [2026-12-21 Mon 10:00]\nAfter #D4N";
   const Change change = [](Item& item) {
     REQUIRE(item.comments.size() == 4);
     item.comments[0].body =
-        "See #B7QM2D9X, (#D4E5F6G7).\r\n\n  Not #B7Q2M here.\n";
-    item.comments[3].body = "After #D4E5F6G7";
+        "See #B7QM2D9X, (#D4N5F6G7).\r\n\n  Not #B7Q2M here.\n";
+    item.comments[3].body = "After #D4N5F6G7";
   };
   std::string expected = replace(text, "#B7Q,", "#B7QM2D9X,");
-  expected = replace(expected, "#d4e5)", "#D4E5F6G7)");
-  expected = replace(expected, "After #D4E", "After #D4E5F6G7");
+  expected = replace(expected, "#d4n5)", "#D4N5F6G7)");
+  expected = replace(expected, "After #D4N", "After #D4N5F6G7");
   CHECK(update(text, change) == expected);
 }
 
@@ -793,7 +793,7 @@ TEST_CASE("Existing comments can't be changed in any other way") {
                            "** Comments\n*** [2026-12-20 Sun 09:12] bob\n"
                            "See #B7Q.\n";
   for (const Change& change : std::vector<Change>{
-           [](Item& item) { item.comments[0].body = "See #D4E5F6G7.\n"; },
+           [](Item& item) { item.comments[0].body = "See #D4N5F6G7.\n"; },
            [](Item& item) { item.comments[0].body = "See #B7QM2D9X!\n"; },
            [](Item& item) { item.comments[0].body = "See #B7QM2D9X."; },
            [](Item& item) {
@@ -862,7 +862,7 @@ TEST_CASE("Without a drawer, a new log entry comes with one") {
 
 TEST_CASE("A new log entry is indented like the drawer") {
   const std::string start = "* TODO Title\n  :PROPERTIES:\n"
-                            "  :JR_ID: A48K7QZ2\n  :END:\n";
+                            "  :JR_ID: A4K7QZ2M\n  :END:\n";
   const std::string old = "- Note taken on [2026-12-20 Sun 09:00]\n";
   const auto add = [&](const std::string& log) {
     Item item = parse(start + log);
@@ -882,7 +882,7 @@ TEST_CASE("A new log entry is indented like the drawer") {
 
 TEST_CASE("A new log entry gets the file's line endings") {
   const std::string text = "* TODO Title\r\n:PROPERTIES:\r\n"
-                           ":JR_ID: A48K7QZ2\r\n:END:";
+                           ":JR_ID: A4K7QZ2M\r\n:END:";
   Item item = parse(text);
   item.logbook = "- Note taken on [2026-12-22 Tue 09:00] \\\\\n  One.";
   CHECK(update_item(text, item) ==
@@ -891,7 +891,7 @@ TEST_CASE("A new log entry gets the file's line endings") {
 }
 
 TEST_CASE("A log entry can be added together with everything else") {
-  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string text = "* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n";
   const Change change = [](Item& item) {
     item.last_repeat = time("[2026-12-22 Tue 09:00]");
     item.description = "New.\n";

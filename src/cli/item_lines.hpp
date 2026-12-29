@@ -31,7 +31,7 @@ Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
 std::vector<Id> find_ids(const Snapshot& snapshot, const PrefixTable& ids,
                          const std::vector<std::string>& texts);
 
-// The item in one line, without a newline: "A48 TODO Fix the login page". Has
+// The item in one line, without a newline: "A4K TODO Fix the login page". Has
 // the summary if there is one, else the title. A note has "note" for a status.
 // Without an item, it says "unreadable" or "missing" instead.
 std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,

@@ -8,10 +8,10 @@ using jumpring::write_table;
 TEST_CASE("write_table writes a header and a line per row") {
   const Table table{.name = "items",
                     .fields = {"id", "status", "title"},
-                    .rows = {{"A48", "TODO", "Fix the login page"},
+                    .rows = {{"A4K", "TODO", "Fix the login page"},
                              {"B7Q", "DONE", "Update the docs"}}};
   CHECK(write_table(table) == "items[2]{id\tstatus\ttitle}:\n"
-                              "  A48\tTODO\tFix the login page\n"
+                              "  A4K\tTODO\tFix the login page\n"
                               "  B7Q\tDONE\tUpdate the docs\n");
 }
 
@@ -23,9 +23,9 @@ TEST_CASE("write_table without rows writes only the header") {
 TEST_CASE("write_table writes - for a cell without a value") {
   const Table table{.name = "items",
                     .fields = {"id", "priority", "summary"},
-                    .rows = {{"A48", "", ""}}};
+                    .rows = {{"A4K", "", ""}}};
   CHECK(write_table(table) == "items[1]{id\tpriority\tsummary}:\n"
-                              "  A48\t-\t-\n");
+                              "  A4K\t-\t-\n");
 }
 
 TEST_CASE("write_table doesn't quote or escape anything") {
@@ -39,15 +39,15 @@ TEST_CASE("write_table doesn't quote or escape anything") {
 TEST_CASE("write_table keeps each row on one line, with its own cells") {
   const Table table{.name = "items",
                     .fields = {"id", "title"},
-                    .rows = {{"A48", "a\tb\nc\r\nd\x1B[31m\x7F."}}};
+                    .rows = {{"A4K", "a\tb\nc\r\nd\x1B[31m\x7F."}}};
   CHECK(write_table(table) == "items[1]{id\ttitle}:\n"
-                              "  A48\ta b c  d [31m .\n");
+                              "  A4K\ta b c  d [31m .\n");
 }
 
 TEST_CASE("write_table writes valid UTF-8") {
   const Table table{.name = "items",
                     .fields = {"id", "title"},
-                    .rows = {{"A48", "caf\xC3\xA9 caf\xE9"}}};
+                    .rows = {{"A4K", "caf\xC3\xA9 caf\xE9"}}};
   CHECK(write_table(table) == "items[1]{id\ttitle}:\n"
-                              "  A48\tcaf\xC3\xA9 caf\xEF\xBF\xBD\n");
+                              "  A4K\tcaf\xC3\xA9 caf\xEF\xBF\xBD\n");
 }

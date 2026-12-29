@@ -23,25 +23,25 @@ std::string file_text(const TestCli& cli, const std::string& id) {
   return jumpring::read_file(item_file(cli, id));
 }
 
-// Edits A48K7QZ2, which must work without anything on stderr, and returns the
+// Edits A4K7QZ2M, which must work without anything on stderr, and returns the
 // new text of its file.
 std::string edited(TestCli& cli, std::vector<std::string> flags) {
-  flags.insert(flags.begin(), {"edit", "A48"});
+  flags.insert(flags.begin(), {"edit", "A4K"});
   const Output output = cli.run(std::move(flags));
   CHECK(output.err.empty());
   CHECK(output.exit_code == ExitCode::success);
-  return file_text(cli, "A48K7QZ2");
+  return file_text(cli, "A4K7QZ2M");
 }
 
-// The message of an edit of A48K7QZ2 that must fail and leave the file alone.
+// The message of an edit of A4K7QZ2M that must fail and leave the file alone.
 std::string refusal(TestCli& cli, std::vector<std::string> flags,
                     ExitCode code = ExitCode::invalid) {
-  const std::string before = file_text(cli, "A48K7QZ2");
-  flags.insert(flags.begin(), {"edit", "A48"});
+  const std::string before = file_text(cli, "A4K7QZ2M");
+  flags.insert(flags.begin(), {"edit", "A4K"});
   const Output output = cli.run(std::move(flags));
   CHECK(output.out.empty());
   CHECK(output.exit_code == code);
-  CHECK(file_text(cli, "A48K7QZ2") == before);
+  CHECK(file_text(cli, "A4K7QZ2M") == before);
   return output.err;
 }
 
@@ -50,26 +50,26 @@ std::string item_text(const std::string& heading, const std::string& planning,
                       const std::string& properties,
                       const std::string& body = "") {
   return "#+TODO: TODO | DONE DROPPED\n* " + heading + "\n" + planning +
-         ":PROPERTIES:\n:JR_ID:    A48K7QZ2\n" + properties + ":END:\n" + body;
+         ":PROPERTIES:\n:JR_ID:    A4K7QZ2M\n" + properties + ":END:\n" + body;
 }
 
 void put_text(const TestCli& cli, const std::string& text) {
-  put(cli, "A48K7QZ2", "TODO Title"); // makes the directory
-  jumpring::write_file(item_file(cli, "A48K7QZ2"), text);
+  put(cli, "A4K7QZ2M", "TODO Title"); // makes the directory
+  jumpring::write_file(item_file(cli, "A4K7QZ2M"), text);
 }
 
 } // namespace
 
 TEST_CASE("edit changes what the flags name, and prints the item") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it");
-  const Output output = cli.run({"edit", "#a48", "-t", " Ship 1.0 ", "-s",
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  const Output output = cli.run({"edit", "#a4k", "-t", " Ship 1.0 ", "-s",
                                  "The first release", "-d", "Tag it.", "-p",
                                  "1", "--sched", "+1d", "--due", "2027-01-04"});
-  CHECK(output.out == "A48 TODO The first release\n");
+  CHECK(output.out == "A4K TODO The first release\n");
   CHECK(output.err.empty());
   CHECK(output.exit_code == ExitCode::success);
-  CHECK(file_text(cli, "A48K7QZ2") ==
+  CHECK(file_text(cli, "A4K7QZ2M") ==
         item_text("TODO [#A] Ship 1.0",
                   "SCHEDULED: <2026-12-21 Mon> DEADLINE: <2027-01-04 Mon>\n",
                   ":SUMMARY:  The first release\n", "Tag it.\n"));
@@ -95,7 +95,7 @@ TEST_CASE("edit with none clears a value") {
 TEST_CASE("edit leaves everything else in the file as it is") {
   TestCli cli;
   const std::string start = "* TODO  Ship it  :tag:\r\n  :PROPERTIES:\r\n"
-                            "  :JR_ID: A48K7QZ2\r\n  :summary: ";
+                            "  :JR_ID: A4K7QZ2M\r\n  :summary: ";
   const std::string end = "\r\n  :Effort: 1h\r\n  :END:\r\ncaf\xC3\xA9";
   put_text(cli, start + "Old" + end);
   CHECK(edited(cli, {"-s", "New"}) == start + "New" + end);
@@ -103,25 +103,25 @@ TEST_CASE("edit leaves everything else in the file as it is") {
 
 TEST_CASE("edit says so if there's nothing to change") {
   TestCli cli;
-  const std::string text = put(cli, "A48K7QZ2", "TODO Ship it");
+  const std::string text = put(cli, "A4K7QZ2M", "TODO Ship it");
   const Output output =
-      cli.run({"edit", "A48", "-t", "Ship it", "--due", "none", "--todo"});
-  CHECK(output.out == "A48 TODO Ship it\n");
-  CHECK(output.err == "A48 is already like that\n");
+      cli.run({"edit", "A4K", "-t", "Ship it", "--due", "none", "--todo"});
+  CHECK(output.out == "A4K TODO Ship it\n");
+  CHECK(output.err == "A4K is already like that\n");
   CHECK(output.exit_code == ExitCode::success);
-  CHECK(file_text(cli, "A48K7QZ2") == text);
+  CHECK(file_text(cli, "A4K7QZ2M") == text);
 }
 
 TEST_CASE("edit refuses arguments it can't use") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it");
+  put(cli, "A4K7QZ2M", "TODO Ship it");
   CHECK(refusal(cli, {}) ==
         "error: edit needs a flag that says what to "
         "change, such as -p 1; jr edit --help lists them\n");
   CHECK(refusal(cli, {"-s", "new", "summary"}) == "error: edit takes one ID\n");
   CHECK(refusal(cli, {"-t", " "}) == "error: the title is empty\n");
   CHECK(refusal(cli, {"-t", "none"}) ==
-        "error: a title can't be cleared; to retire the item: jr drop A48\n");
+        "error: a title can't be cleared; to retire the item: jr drop A4K\n");
   CHECK(refusal(cli, {"-s", ""}) == "error: the summary is empty\n");
   CHECK(refusal(cli, {"-s", "a\nb"}) ==
         "error: the summary must be one line\n");
@@ -133,13 +133,13 @@ TEST_CASE("edit refuses arguments it can't use") {
   CHECK(refusal(cli, {"-t", "Ship it :soon:"}).find("read back differently") !=
         std::string::npos);
   const Output output = cli.run({"edit", "-p", "1"});
-  CHECK(output.err.starts_with("error: edit needs an ID: jr edit A48"));
+  CHECK(output.err.starts_with("error: edit needs an ID: jr edit A4K"));
   CHECK(output.exit_code == ExitCode::invalid);
 }
 
 TEST_CASE("edit doesn't hold the lock while it waits for stdin") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it");
+  put(cli, "A4K7QZ2M", "TODO Ship it");
   cli.invocation.read_stdin = [&] {
     const std::filesystem::path lock = StoreLayout(cli.store()).lock;
     std::filesystem::create_directories(lock.parent_path());
@@ -154,7 +154,7 @@ TEST_CASE("edit -d never deletes a second item in the file") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "", "", "Text.\n* TODO Other\n"));
   CHECK(refusal(cli, {"-d", "New"}) ==
-        "error: can't save A48K7QZ2: a new description would delete what's at "
+        "error: can't save A4K7QZ2M: a new description would delete what's at "
         "line 7: second top-level heading, after line 2: * TODO Other (add a "
         "star, or move it to an item of its own)\n");
   CHECK(edited(cli, {"-p", "1"}) ==
@@ -184,30 +184,30 @@ TEST_CASE("edit with none removes what it can't read, and says so") {
   put_text(cli, item_text("TODO Ship it",
                           "SCHEDULED: <2026-02-30 Mon> DEADLINE: <soon>\n",
                           ":NEEDS:    oops B7QM2D9X b7\n"));
-  const Output due = cli.run({"edit", "A48", "--due", "none"});
-  CHECK(due.out == "A48 TODO Ship it\n");
+  const Output due = cli.run({"edit", "A4K", "--due", "none"});
+  CHECK(due.out == "A4K TODO Ship it\n");
   CHECK(due.err.starts_with(
       "removed DEADLINE <soon>, which jr couldn't read\n"
       "warning: line 3: can't read SCHEDULED <2026-02-30 Mon> ("));
-  CHECK(file_text(cli, "A48K7QZ2") ==
+  CHECK(file_text(cli, "A4K7QZ2M") ==
         item_text("TODO Ship it", "SCHEDULED: <2026-02-30 Mon>\n",
                   ":NEEDS:    oops B7QM2D9X b7\n"));
   const Output rest =
-      cli.run({"edit", "A48", "--sched", "none", "--needs", "none"});
+      cli.run({"edit", "A4K", "--sched", "none", "--needs", "none"});
   CHECK(rest.err == "removed SCHEDULED <2026-02-30 Mon>, which jr couldn't "
                     "read\n"
                     "removed NEEDS oops, which jr couldn't read\n"
                     "removed NEEDS b7, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it", "", ""));
+  CHECK(file_text(cli, "A4K7QZ2M") == item_text("TODO Ship it", "", ""));
 }
 
 TEST_CASE("edit says what a new date replaces if it can't read that") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "DEADLINE: 2026-12-22 ask Bob\n", "",
                           "Text.\n"));
-  CHECK(cli.run({"edit", "A48", "--due", "2027-01-04"}).err ==
+  CHECK(cli.run({"edit", "A4K", "--due", "2027-01-04"}).err ==
         "removed DEADLINE 2026-12-22, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+  CHECK(file_text(cli, "A4K7QZ2M") == item_text("TODO Ship it",
                                                 "DEADLINE: <2027-01-04 Mon>\n",
                                                 "", "ask Bob\nText.\n"));
 }
@@ -228,9 +228,9 @@ TEST_CASE("edit with none keeps text after a date it can't read") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "DEADLINE: <soon> ask Bob first\n",
                           "", "Text.\n"));
-  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+  CHECK(cli.run({"edit", "A4K", "--due", "none"}).err ==
         "removed DEADLINE <soon>, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") ==
+  CHECK(file_text(cli, "A4K7QZ2M") ==
         item_text("TODO Ship it", "", "", "ask Bob first\nText.\n"));
 }
 
@@ -239,18 +239,18 @@ TEST_CASE("edit with none keeps text after a date without brackets") {
   // Where such a date ends isn't known, so only its first word goes.
   put_text(cli, item_text("TODO Ship it", "DEADLINE: 2026-12-22 ask Bob\n", "",
                           "Text.\n"));
-  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+  CHECK(cli.run({"edit", "A4K", "--due", "none"}).err ==
         "removed DEADLINE 2026-12-22, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") ==
+  CHECK(file_text(cli, "A4K7QZ2M") ==
         item_text("TODO Ship it", "", "", "ask Bob\nText.\n"));
   // Next to a good date, where it would be a new problem in the file.
   put_text(cli, item_text("TODO Ship it",
                           "SCHEDULED: <2026-12-22 Tue> DEADLINE: <2026-12-23 "
                           "ask Bob\n",
                           ""));
-  CHECK(cli.run({"edit", "A48", "--due", "none"}).err ==
+  CHECK(cli.run({"edit", "A4K", "--due", "none"}).err ==
         "removed DEADLINE <2026-12-23, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+  CHECK(file_text(cli, "A4K7QZ2M") == item_text("TODO Ship it",
                                                 "SCHEDULED: <2026-12-22 Tue>\n",
                                                 "", "ask Bob\n"));
 }
@@ -264,8 +264,8 @@ TEST_CASE("edit with none keeps text apart from a date without brackets") {
              item_text("TODO Ship it",
                        "DEADLINE: <soon> ask Bob SCHEDULED: " + date + "\n",
                        ""));
-    cli.run({"edit", "A48", "--due", "none"});
-    CHECK(file_text(cli, "A48K7QZ2") == item_text("TODO Ship it",
+    cli.run({"edit", "A4K", "--due", "none"});
+    CHECK(file_text(cli, "A4K7QZ2M") == item_text("TODO Ship it",
                                                   "SCHEDULED: " + date + "\n",
                                                   "", "ask Bob\n"));
   }
@@ -284,12 +284,12 @@ TEST_CASE("edit with none keeps text that would be more than text") {
       CAPTURE(end);
       TestCli cli;
       const std::string heading = "* TODO Ship it\n";
-      const std::string drawer = ":PROPERTIES:\n:JR_ID:    A48K7QZ2\n" + end;
+      const std::string drawer = ":PROPERTIES:\n:JR_ID:    A4K7QZ2M\n" + end;
       put_text(cli,
                heading + "DEADLINE: <soon> " + text + "\n" + drawer + body);
-      const Output output = cli.run({"edit", "A48", "--due", "none"});
+      const Output output = cli.run({"edit", "A4K", "--due", "none"});
       CHECK(output.err == "removed DEADLINE <soon>, which jr couldn't read\n");
-      CHECK(file_text(cli, "A48K7QZ2") ==
+      CHECK(file_text(cli, "A4K7QZ2M") ==
             heading + drawer + (end.empty() ? "" : log_note) +
                 "After the date: " + text + "\nText.\n");
     }
@@ -301,40 +301,40 @@ TEST_CASE("edit with none says which other values it can't read, and stay") {
   const std::string text =
       item_text("TODO [#D] Ship it", "", ":NEEDS+:   B7QM2D9X\n");
   put_text(cli, text);
-  const Output same = cli.run({"edit", "A48", "-p", "none", "--needs", "none"});
+  const Output same = cli.run({"edit", "A4K", "-p", "none", "--needs", "none"});
   CHECK(same.exit_code == ExitCode::success);
-  CHECK(file_text(cli, "A48K7QZ2") == text);
-  CHECK(same.err.starts_with("A48 is already like that\nwarning: line 2: "));
+  CHECK(file_text(cli, "A4K7QZ2M") == text);
+  CHECK(same.err.starts_with("A4K is already like that\nwarning: line 2: "));
   for (const std::string value : {"[#D]", "NEEDS+ B7QM2D9X"}) {
     CAPTURE(value);
     CHECK(same.err.find(value) != std::string::npos);
   }
   // Also if something else did change.
   const Output changed =
-      cli.run({"edit", "A48", "-p", "none", "--sched", "2027-01-04"});
+      cli.run({"edit", "A4K", "-p", "none", "--sched", "2027-01-04"});
   CHECK(changed.err.find("[#D]") != std::string::npos);
   // Without none, that's left to jr check.
-  CHECK(cli.run({"edit", "A48", "-s", "Short"}).err.empty());
+  CHECK(cli.run({"edit", "A4K", "-s", "Short"}).err.empty());
 }
 
 TEST_CASE("edit replaces a date that can't be read") {
   TestCli cli;
   put_text(cli, item_text("TODO Ship it", "DEADLINE: <soon>\n", ""));
-  CHECK(cli.run({"edit", "A48", "--due", "2027-01-04"}).err ==
+  CHECK(cli.run({"edit", "A4K", "--due", "2027-01-04"}).err ==
         "removed DEADLINE <soon>, which jr couldn't read\n");
-  CHECK(file_text(cli, "A48K7QZ2") ==
+  CHECK(file_text(cli, "A4K7QZ2M") ==
         item_text("TODO Ship it", "DEADLINE: <2027-01-04 Mon>\n", ""));
 }
 
 TEST_CASE("edit gives a title to an item without one") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO");
+  put(cli, "A4K7QZ2M", "TODO");
   CHECK(edited(cli, {"-t", "Ship it"}) == item_text("TODO Ship it", "", ""));
 }
 
 TEST_CASE("edit --needs replaces the whole list") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X D5NZZZZZ\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":NEEDS:    B7QM2D9X D5NZZZZZ\n");
   put(cli, "B7QM2D9X", "TODO Set up mail");
   put(cli, "C2MZZZZZ", "TODO Pick a name");
   CHECK(edited(cli, {"--needs", "C2M", "--needs", "b7q", "--needs", "C2M"}) ==
@@ -344,25 +344,25 @@ TEST_CASE("edit --needs replaces the whole list") {
         "an ID\n");
   CHECK(refusal(cli, {"--needs", "E6P"}, ExitCode::not_found) ==
         "error: no item has an ID that starts with \"E6P\"\n");
-  CHECK(refusal(cli, {"--needs", "A48"}) ==
+  CHECK(refusal(cli, {"--needs", "A4K"}) ==
         "error: can't save this:\n"
-        "  needs A48K7QZ2, which is the item itself\n");
+        "  needs A4K7QZ2M, which is the item itself\n");
 }
 
 TEST_CASE("edit --needs names the stored dependencies of a cycle") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it");
-  put(cli, "B7QM2D9X", "TODO Set up mail", ":NEEDS:    A48K7QZ2\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "TODO Set up mail", ":NEEDS:    A4K7QZ2M\n");
   put(cli, "C2MZZZZZ", "TODO Pick a name");
   CHECK(refusal(cli, {"--needs", "C2M", "--needs", "B7Q"}) ==
-        "error: this would be a cycle: A48 -> B7Q -> A48; first run: "
-        "jr dep B7Q rm A48\n");
+        "error: this would be a cycle: A4K -> B7Q -> A4K; first run: "
+        "jr dep B7Q rm A4K\n");
 }
 
 TEST_CASE("edit isn't stopped by a cycle that was there before") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
-  put(cli, "B7QM2D9X", "TODO Set up mail", ":NEEDS:    A48K7QZ2\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "B7QM2D9X", "TODO Set up mail", ":NEEDS:    A4K7QZ2M\n");
   put(cli, "C2MZZZZZ", "TODO Pick a name");
   CHECK(edited(cli, {"--needs", "B7Q", "--needs", "C2M"}) ==
         item_text("TODO Ship it", "", ":NEEDS:    B7QM2D9X C2MZZZZZ\n"));
@@ -371,7 +371,7 @@ TEST_CASE("edit isn't stopped by a cycle that was there before") {
 
 TEST_CASE("edit --proj replaces the projects by others that exist") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it", ":PROJECT:  gone\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":PROJECT:  gone\n");
   jumpring::write_file(StoreLayout(cli.store()).projects,
                        "- webapp :: " + std::string(40, 'a') +
                            "\n- infra :: " + std::string(40, 'b') + "\n");
@@ -387,7 +387,7 @@ TEST_CASE("edit --proj replaces the projects by others that exist") {
 
 TEST_CASE("edit turns a TODO into a note and back") {
   TestCli cli;
-  const std::string todo = put(cli, "A48K7QZ2", "TODO Ship it");
+  const std::string todo = put(cli, "A4K7QZ2M", "TODO Ship it");
   CHECK(edited(cli, {"--note"}) ==
         item_text("Ship it", "", ":KIND:     note\n"));
   CHECK(edited(cli, {"--todo"}) == todo);
@@ -405,16 +405,16 @@ TEST_CASE("edit turns a dropped TODO into a dropped note and back") {
 
 TEST_CASE("edit --note refuses what can't be a note") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "DONE Ship it");
-  CHECK(refusal(cli, {"--note"}) == "error: A48 is done, and a note can't be; "
-                                    "first run: jr reopen A48\n");
-  put(cli, "A48K7QZ2", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
+  put(cli, "A4K7QZ2M", "DONE Ship it");
+  CHECK(refusal(cli, {"--note"}) == "error: A4K is done, and a note can't be; "
+                                    "first run: jr reopen A4K\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":NEEDS:    B7QM2D9X\n");
   put(cli, "B7QM2D9X", "TODO Set up mail");
-  put(cli, "C2MZZZZZ", "TODO Pick a name", ":NEEDS:    A48K7QZ2\n");
+  put(cli, "C2MZZZZZ", "TODO Pick a name", ":NEEDS:    A4K7QZ2M\n");
   // One error is about another item.
   CHECK(refusal(cli, {"--note"}) ==
         "error: can't save this:\n"
-        "  C2MZZZZZ: needs A48K7QZ2, a note, which is never done\n"
+        "  C2MZZZZZ: needs A4K7QZ2M, a note, which is never done\n"
         "  needs B7QM2D9X, but a note can't need anything\n");
 }
 
@@ -442,22 +442,22 @@ TEST_CASE("edit repairs a note that has a TODO keyword, either way") {
   TestCli cli;
   for (const std::string status : {"TODO", "DONE"}) {
     CAPTURE(status);
-    put(cli, "A48K7QZ2", status + " Ship it", ":KIND:     note\n");
+    put(cli, "A4K7QZ2M", status + " Ship it", ":KIND:     note\n");
     CHECK(edited(cli, {"--note"}) ==
           item_text("Ship it", "", ":KIND:     note\n"));
-    put(cli, "A48K7QZ2", status + " Ship it", ":KIND:     note\n");
+    put(cli, "A4K7QZ2M", status + " Ship it", ":KIND:     note\n");
     CHECK(edited(cli, {"--todo"}) == item_text(status + " Ship it", "", ""));
   }
 }
 
 TEST_CASE("edit shows the warnings that a change adds") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it");
+  put(cli, "A4K7QZ2M", "TODO Ship it");
   put(cli, "B7QM2D9X", "DROPPED Set up mail");
-  const Output output = cli.run({"edit", "A48", "--needs", "B7Q"});
-  CHECK(output.out == "A48 TODO Ship it\n");
+  const Output output = cli.run({"edit", "A4K", "--needs", "B7Q"});
+  CHECK(output.out == "A4K TODO Ship it\n");
   CHECK(output.err == "warning: needs B7QM2D9X, which is dropped (run: jr dep "
-                      "A48K7QZ2 rm B7QM2D9X)\n");
+                      "A4K7QZ2M rm B7QM2D9X)\n");
   CHECK(output.exit_code == ExitCode::success);
 }
 
@@ -478,7 +478,7 @@ TEST_CASE("edit --due none keeps text that was written after the date") {
 
 TEST_CASE("edit --proj refuses to make a path point into another project") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO Ship it",
+  put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  webapp\n:FILES:    ~/notes.org src/auth/\n");
   jumpring::write_file(StoreLayout(cli.store()).projects,
                        "- webapp :: " + std::string(40, 'a') +
@@ -490,11 +490,11 @@ TEST_CASE("edit --proj refuses to make a path point into another project") {
   edited(cli, {"--proj", "webapp", "-p", "1"});
 
   // With the project's name in front, it stays right.
-  put(cli, "A48K7QZ2", "TODO Ship it",
+  put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  webapp\n:FILES:    webapp:src/auth/\n");
   edited(cli, {"--proj", "infra"});
   // Repairing a name that no project has.
-  put(cli, "A48K7QZ2", "TODO Ship it",
+  put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  wepapp\n:FILES:    src/auth/\n");
   edited(cli, {"--proj", "webapp"});
 }

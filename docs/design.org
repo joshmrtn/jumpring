@@ -111,18 +111,19 @@ Decision Record (ADR) in
   words then look like IDs.
   Collisions between machines are negligible. Sequential integers were rejected:
   two machines would both mint #42.
-- The filename is the ID: =A48K7QZ2.org=.
-- Displayed as the shortest unique prefix, minimum 3 characters: =#A48=.
+- The filename is the ID: =A4K7QZ2M.org=.
+- Displayed as the shortest unique prefix, minimum 3 characters: =#A4K=.
 - *Stable handles:* at creation, re-roll any ID whose 3-character prefix is
-  already taken, so =#A48= keeps meaning the same item for a long time
-  (31,768 usable three-character prefixes to fill before spilling to 4).
+  already taken, so =#A4K= keeps meaning the same item for a long time
+  (28,672 usable three-character prefixes to fill before spilling to 4).
 - *When they run out:* new IDs get a unique 4-character prefix instead (about
   a million), then 5, and so on. From then on each new item shares its first 3
   characters with an older one, whose handle grows to 4. Done and dropped items
   keep their prefixes, so a store that agents write to heavily can get there.
-- *No all-digit prefixes:* also re-roll any ID whose first 3 characters are all
-  digits (1,000 of the 32,768 prefixes, leaving 31,768). A GitHub-style =#142=
-  can then never match an item.
+- *Nothing that looks like a color:* also re-roll any ID whose first 3 characters
+  are all 0-9 or A-F (4,096 of the 32,768 prefixes, leaving 28,672). A CSS color
+  like =#FFF= or an issue number like =#142= can then never match an item (see
+  [[file:adr/0006-no-ids-that-look-like-colors.org][ADR 0006]]).
 - An ambiguous prefix is a question, never a wrong answer: jr lists every match.
 - *Accepted risk:* each machine only checks its own store when re-rolling, so
   two machines can mint the same 3-character prefix between syncs. After the
@@ -132,8 +133,8 @@ Decision Record (ADR) in
 - Files always store full IDs. Short handles are for humans and prose only.
 - Input is case-insensitive, and the handle is simply a prefix of the real ID:
   no lookup table, nothing to keep in sync.
-- Shell gotcha: =#= starts a comment in bash and PowerShell, so =jr show #A48=
-  arrives as =jr show=. The CLI takes bare =A48= (and quoted ='#A48'=); a missing
+- Shell gotcha: =#= starts a comment in bash and PowerShell, so =jr show #A4K=
+  arrives as =jr show=. The CLI takes bare =A4K= (and quoted ='#A4K'=); a missing
   ID error should hint "did your shell eat a =#=?".
 
 ** Status: TODO / DONE / DROPPED; "blocked" is computed
@@ -149,7 +150,7 @@ Decision Record (ADR) in
   Emacs.
 - No priority sorts as =[#B]=, org's default.
 - *Dropped is the delete.* No hard delete: it would break =:NEEDS:= references
-  and =#A48= mentions in prose.
+  and =#A4K= mentions in prose.
 
 ** Notes: an item with no status
 - A note is the same file with no TODO keyword on the heading (=* Title=) —
@@ -165,7 +166,7 @@ Decision Record (ADR) in
   =:KIND: note= on a =TODO= or =DONE= heading is a =jr check= finding.
 - =jr add --note= creates one. =ready= only considers =TODO=; notes never block
   or get blocked (=:NEEDS:= on or to a note is a validation error).
-- Typical use: record a finding, and mention it (=#A48=) from the item it
+- Typical use: record a finding, and mention it (=#A4K=) from the item it
   matters to.
 - *Notes as pointers to documents.* Design docs and ADRs that belong to a repo
   stay in its =docs/=; no separate document type in jr. A short note carries
@@ -239,19 +240,19 @@ Decision Record (ADR) in
   resolved, so a lost or ignored stderr message isn't the only record.
 
 ** Soft links: prose mentions
-- A =#A48= anywhere in a description or comment is a soft link. The indexer
+- A =#A4K= anywhere in a description or comment is a soft link. The indexer
   collects them; =jr show= prints a "mentioned in" line.
 - This gives "related to" without a new field, verb, or vocabulary. =:NEEDS:=
   stays the only link that blocks anything.
 - *Stored full, shown short.* When jr writes text, it resolves each =#prefix=
-  and expands it in place to the full ID (=#A48= → =#A48K7QZ2=). Display
+  and expands it in place to the full ID (=#A4K= → =#A4K7QZ2M=). Display
   (=show=, lists) shortens full IDs back to their current handle. The prose
   stays the single source of truth — no separate mentions property that a hand
   edit could leave out of date — and a later prefix collision can't make an
   old mention ambiguous.
 - An ambiguous or unknown prefix in text given to the CLI is an error naming
   the candidates, so it can be fixed before it is stored. Resolved mentions
-  are listed on stderr (=#FFF → FFF2K… "title"=) so an accidental match is
+  are listed on stderr (=#PERF → PERF2… "title"=) so an accidental match is
   visible.
 - *Mentions resolve against the store as it is.* Text given to jr resolves
   against every item that exists at write time, and is expanded to full IDs
@@ -264,11 +265,11 @@ Decision Record (ADR) in
   Descriptions are editable and carry no edit time, so a note edited to point
   at a newer item could never resolve.)
 - =#= inside org code (inline code and verbatim spans, src/example/export
-  blocks, lines that start with =: =) is never a mention, so =#FFF= in a CSS
-  snippet is left alone. Neither is one in a link's target or a web address,
-  one right after a letter, digit, =_=, =/=, =&= or =#=, nor a number like
-  =#142=. Rare kinds of org code (=src_c{...}=, =@@html:...@@=, =#+HTML:=) aren't
-  recognized: jr has no full org parser.
+  blocks, lines that start with =: =) is never a mention, so =#nav= in a CSS
+  snippet is left alone. Neither is one in a link's target or a web address, one
+  right after a letter, digit, =_=, =/=, =&= or =#=, or one that looks like a
+  color or a number (=#FFF=, =#142=). Rare kinds of org code (=src_c{...}=,
+  =@@html:...@@=, =#+HTML:=) aren't recognized: jr has no full org parser.
 
 ** File association: =:FILES:= and =jr about=
 - Problem: a note nothing links to is only findable by full-text search, and you
@@ -336,7 +337,7 @@ Decision Record (ADR) in
 ** Privacy: items never appear in public content
 - Items are private: =~/.jr= is the user's, and an item ID means nothing to
   anyone reading a repo. So repo content — code, comments, commit messages,
-  tracked docs — never refers to an item (=#A48=, or a full ID). Context that
+  tracked docs — never refers to an item (=#A4K=, or a full ID). Context that
   others should see belongs in the repo itself or in a public issue tracker.
 - This is enforced, not just asked for: =jr check --leaks [FILE|-]= scans a
   file (or stdin, when FILE is =-= or absent) for item references, names each
@@ -344,8 +345,7 @@ Decision Record (ADR) in
   - A full 8-character ID that exists in the store is always reported; false
     positives are practically impossible.
   - A short handle (=#= + 3–8 characters) is reported only when it resolves
-    to an existing item, so a CSS color like =#FFF= is ignored unless an item
-    happens to start with =FFF=.
+    to an existing item. A CSS color like =#FFF= never does.
   - =--leaks= extends =check= (it validates text instead of the store), so it
     needs no new verb.
 - The main defense runs where the leak happens: a hook before the agent
@@ -499,7 +499,7 @@ Decision Record (ADR) in
   human, cheap for an agent. Lists show title + summary, never the description.
   #+begin_example
   items[2]{id	title	summary}:
-    A48	Fix the login page	Session cookie expires too early
+    A4K	Fix the login page	Session cookie expires too early
     B7Q	Parser: handle tabs	-
   #+end_example
 - It looks like TOON (Token-Oriented Object Notation,
@@ -609,7 +609,7 @@ Decision Record (ADR) in
 #+begin_example
 ~/.jr/                 (override with JR_DIR)
 ├── items/
-│   └── A48K7QZ2.org   one file per item
+│   └── A4K7QZ2M.org   one file per item
 ├── projects.org       registry: project names ↔ root-commit fingerprints;
 │                      starts with #+JR_FORMAT: 1
 ├── .cache/            gitignored, per machine: index, path cache, seen-sets,
@@ -643,14 +643,14 @@ repo's root commit.
 ,* TODO [#B] Save the auth conversation
 SCHEDULED: <2026-12-22 Tue> DEADLINE: <2027-01-05 Tue>
 :PROPERTIES:
-:JR_ID:    A48K7QZ2
+:JR_ID:    A4K7QZ2M
 :CREATED:  [2026-12-19 Sat 17:40]
 :SUMMARY:  Capture the token-refresh decision before it's lost
-:NEEDS:    B7QM2D9X C2D4PP1A
+:NEEDS:    B7QM2D9X C2P4PP1A
 :PROJECT:  webapp
 :FILES:    src/auth/ infra:auth/
 :END:
-Free-form description. See #C2D4PP1A for the earlier attempt.
+Free-form description. See #C2P4PP1A for the earlier attempt.
 Lines that would start with stars and a space at column 0 are
 written with one leading space, so they aren't read as headings.
 
@@ -832,8 +832,8 @@ harness integration.
 
 * Agent ergonomics
 
-- =jr add= prints only the new handle on stdout, without the =#= (=A48=), so
-  it can be quoted straight away ("saved as #A48") or passed to the next
+- =jr add= prints only the new handle on stdout, without the =#= (=A4K=), so
+  it can be quoted straight away ("saved as #A4K") or passed to the next
   command without a shell eating it.
 - *Never prompt without a terminal.* =jr edit ID= with no flags and no TTY is an
   error, not a hung agent waiting on an editor.
@@ -853,7 +853,7 @@ harness integration.
   [[*Privacy: items never appear in public content]]).
 - *Default list limits* (=-n=, 20 by default) so a big backlog can't flood a
   context window. A line on stderr says how many there are in all.
-- Errors name the fix ("cycle A48 → B7Q → A48; jr dep B7Q rm A48") and use stable
+- Errors name the fix ("cycle A4K → B7Q → A4K; jr dep B7Q rm A4K") and use stable
   exit codes, with "ID not found" and "ID ambiguous" kept apart so an agent
   knows whether to re-check the ID or pick from the listed matches.
 - =JR_AUTHOR= environment variable (e.g. =alice=, =claude=), when set, is stamped

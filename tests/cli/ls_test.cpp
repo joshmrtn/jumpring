@@ -57,7 +57,7 @@ std::string refusal(TestCli& cli, std::vector<std::string> args) {
 
 // One item in webapp, one in docs, one in both and one in neither.
 void put_projects(TestCli& cli) {
-  put(cli, "A4800000", "TODO One", ":PROJECT:  webapp\n");
+  put(cli, "A4K00000", "TODO One", ":PROJECT:  webapp\n");
   put(cli, "B7Q00000", "TODO Two", ":PROJECT:  docs\n");
   put(cli, "C2M00000", "TODO Three", ":PROJECT:  docs webapp\n");
   put(cli, "D5N00000", "TODO Four");
@@ -80,7 +80,7 @@ void enter_repo(TestCli& cli, char digit) {
 
 TEST_CASE("ls prints a table of the open TODOs and notes") {
   TestCli cli;
-  put(cli, "A48K7QZ2", "TODO [#A] Fix the login page",
+  put(cli, "A4K7QZ2M", "TODO [#A] Fix the login page",
       ":PROJECT:  webapp\n:SUMMARY:  Session cookie expires: too early\n");
   jumpring::write_file(StoreLayout(cli.store()).items / "48200000.org",
                        "* TODO Parser\nDEADLINE: <2026-12-29 Tue 09:00 +1w>\n"
@@ -93,7 +93,7 @@ TEST_CASE("ls prints a table of the open TODOs and notes") {
   CHECK(
       listed(cli, {"--proj", "all"}) ==
       header(3) +
-          "  A48\ttodo\tTODO\t1\t-\twebapp\tFix the login page\tSession cookie "
+          "  A4K\ttodo\tTODO\t1\t-\twebapp\tFix the login page\tSession cookie "
           "expires: too early\n"
           "  482\ttodo\tTODO\t-\t2026-12-29\tdocs, webapp\tParser\t-\n"
           "  C3M\tnote\t-\t-\t-\tglobal\tgh is pinned\t-\n");
@@ -109,8 +109,8 @@ TEST_CASE("ls shows the current repo's items and the global ones") {
   put_projects(cli);
   CHECK(ids(cli) == "D5N"); // outside a repo
   enter_repo(cli, 'a');
-  CHECK(ids(cli) == "A48 C2M D5N");
-  CHECK(ids(cli, {"--local"}) == "A48 C2M");
+  CHECK(ids(cli) == "A4K C2M D5N");
+  CHECK(ids(cli, {"--local"}) == "A4K C2M");
 }
 
 TEST_CASE("ls says so if the current repo has no project") {
@@ -134,9 +134,9 @@ TEST_CASE("ls --proj shows other projects, without running git") {
   };
   CHECK(ids(cli, {"--proj", "docs"}) == "B7Q C2M D5N");
   CHECK(ids(cli, {"--proj", "docs", "--local"}) == "B7Q C2M");
-  CHECK(ids(cli, {"--proj", "docs", "--proj", "webapp"}) == "A48 B7Q C2M D5N");
-  CHECK(ids(cli, {"--proj", "all"}) == "A48 B7Q C2M D5N");
-  CHECK(ids(cli, {"--proj", "all", "--local"}) == "A48 B7Q C2M");
+  CHECK(ids(cli, {"--proj", "docs", "--proj", "webapp"}) == "A4K B7Q C2M D5N");
+  CHECK(ids(cli, {"--proj", "all"}) == "A4K B7Q C2M D5N");
+  CHECK(ids(cli, {"--proj", "all", "--local"}) == "A4K B7Q C2M");
   CHECK(ids(cli, {"--proj", "none"}) == "D5N");
   CHECK(git_runs == 0);
 }
@@ -241,7 +241,7 @@ TEST_CASE("ls takes no other arguments") {
 
 TEST_CASE("ls says which files it can't read") {
   TestCli cli;
-  put(cli, "A4800000", "TODO One");
+  put(cli, "A4K00000", "TODO One");
   put(cli, "B7Q00000", "TODO Two");
   put(cli, "C2M00000", "TODO Three");
   const std::filesystem::path items = StoreLayout(cli.store()).items;
@@ -249,17 +249,17 @@ TEST_CASE("ls says which files it can't read") {
   jumpring::write_file(items / "C2M00000.org", "no heading\n");
   CHECK(ids(cli, {},
             "warning: can't read B7Q, C2M; jr show says what's wrong\n") ==
-        "A48");
+        "A4K");
 }
 
 TEST_CASE("ls says which items have damaged properties") {
   TestCli cli;
-  put(cli, "A4800000", "TODO One", ":PROJECT:  \"webapp\n");
+  put(cli, "A4K00000", "TODO One", ":PROJECT:  \"webapp\n");
   put(cli, "B7Q00000", "TODO Two");
   // Even if the item isn't in the list: that may be why.
   const std::string warning =
-      "warning: problems in A48; jr show says what's wrong\n";
-  CHECK(ids(cli, {}, warning) == "A48 B7Q");
+      "warning: problems in A4K; jr show says what's wrong\n";
+  CHECK(ids(cli, {}, warning) == "A4K B7Q");
   CHECK(ids(cli, {"--proj", "all", "--local"}, warning) == "");
 }
 

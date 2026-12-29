@@ -298,9 +298,9 @@ If a date or an ID in the file can't be read, none removes that too, and says
 what it was. Text after a date is kept.
 
 Examples:
-    jr edit A48 -p 1 --due +1w
-    jr edit A48 -t "Fix the login page" -s none
-    git log -5 | jr edit A48 -d -
+    jr edit A4K -p 1 --due +1w
+    jr edit A4K -t "Fix the login page" -s none
+    git log -5 | jr edit A4K -d -
 )";
 
 } // namespace
