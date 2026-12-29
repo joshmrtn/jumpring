@@ -252,8 +252,8 @@ Decision Record (ADR) in
   old mention ambiguous.
 - An ambiguous or unknown prefix in text given to the CLI is an error naming
   the candidates, so it can be fixed before it is stored. Resolved mentions
-  are listed on stderr (=#PERF → PERF2… "title"=) so an accidental match is
-  visible.
+  are listed on stderr (=#perf -> PERF note What is slow=) so an accidental
+  match is visible. Full IDs aren't listed.
 - *Mentions resolve against the store as it is.* Text given to jr resolves
   against every item that exists at write time, and is expanded to full IDs
   there and then, so a later collision can't change what it meant. Short
@@ -266,10 +266,13 @@ Decision Record (ADR) in
   at a newer item could never resolve.)
 - =#= inside org code (inline code and verbatim spans, src/example/export
   blocks, lines that start with =: =) is never a mention, so =#nav= in a CSS
-  snippet is left alone. Neither is one in a link's target or a web address, one
-  right after a letter, digit, =_=, =/=, =&= or =#=, or one that looks like a
-  color or a number (=#FFF=, =#142=). Rare kinds of org code (=src_c{...}=,
-  =@@html:...@@=, =#+HTML:=) aren't recognized: jr has no full org parser.
+  snippet is left alone. Neither is one in a link's target or a web address, or
+  one that looks like a color or a number (=#FFF=, =#142=).
+- A mention is a word of its own: =something #A4K= has one, =something#A4K= and
+  =file:notes.org::#perf= don't. Only opening brackets, quotes and =*= can come
+  between the space and the =#=, as in =(#A4K)=.
+- Rare kinds of org code (=src_c{...}=, =@@html:...@@=, =#+HTML:=) aren't
+  recognized: jr has no full org parser.
 
 ** File association: =:FILES:= and =jr about=
 - Problem: a note nothing links to is only findable by full-text search, and you

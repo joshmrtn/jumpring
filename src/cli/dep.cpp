@@ -2,6 +2,7 @@
 #include "cli/commands.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
+#include "cli/item_mentions.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
@@ -94,10 +95,11 @@ Output dep(Context& context, const Args& args) {
   } else {
     std::erase(item.needs, need); // a hand edit can have it twice
   }
+  const std::string mentions = expand_item_mentions(before, ids, item);
   const Snapshot after = before.with(item);
   const std::string warnings = check_change(before, after, id);
   save_item(store, old, item, lock);
-  return {.out = lines(after, ids, item), .err = warnings};
+  return {.out = lines(after, ids, item), .err = mentions + warnings};
 }
 
 constexpr std::string_view dep_usage =

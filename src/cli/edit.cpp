@@ -3,6 +3,7 @@
 #include "cli/date_value.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
+#include "cli/item_mentions.hpp"
 #include "cli/long_text.hpp"
 #include "cli/one_line.hpp"
 #include "cli/open_store.hpp"
@@ -242,6 +243,7 @@ Output edit(Context& context, const Args& args) {
     item.priority = *priority == none ? std::nullopt : priority_value(args);
   }
   if (text) {
+    check_mentions(before, ids, *text, "the description");
     item.description = *text;
   }
   set_date(item.scheduled, invocation, args, "--sched");
@@ -255,8 +257,13 @@ Output edit(Context& context, const Args& args) {
     item.projects = *projects;
   }
 
+  // Without a new text or another change, nothing is written, so that "already
+  // like that" is true.
+  std::string messages =
+      text || item != old ? expand_item_mentions(before, ids, item) : "";
+
   const Snapshot after = before.with(item);
-  std::string messages = check_change(before, after, id);
+  messages += check_change(before, after, id);
   // Even if the item is the same: a value to clear may be one that jr can't
   // read, so that the item doesn't have it.
   const SavedItem saved = save_item(store, old, item, lock, cleared(args));
@@ -279,7 +286,8 @@ constexpr std::string_view edit_details =
     -t TITLE      the title
     -s SUMMARY    one line on what it's about, or none
     -d TEXT       the whole description, or none; -d - reads it from stdin.
-                  The old one is gone, but comments stay.
+                  The old one is gone, but comments stay. #A4K in it mentions
+                  that item.
     --sched DATE  the day to start, or none
     --due DATE    the deadline, or none
     -p 1-3        priority: 1 is the most urgent; or none, which counts as 2

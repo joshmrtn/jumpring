@@ -797,6 +797,42 @@ TEST_CASE("add refuses a description it can't store") {
   }
 }
 
+TEST_CASE("add -d stores mentions as full IDs, and says what they are") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "Speed", ":SUMMARY:  What is slow\n");
+  const Output output =
+      cli.run({"add", "Title", "--global", "-d",
+               "See #a4k, #A4K, #B7QM2D9X and =#A4K=.\nAlso #b7q."});
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(output.err == "#a4k -> A4K TODO Ship it\n"
+                      "#b7q -> B7Q note What is slow\n");
+  bool stored = false;
+  for (const Item& item : items_in(cli.store())) {
+    stored = stored || item.description ==
+                           "See #A4K7QZ2M, #A4K7QZ2M, #B7QM2D9X and =#A4K=.\n"
+                           "Also #B7QM2D9X.\n";
+  }
+  CHECK(stored);
+}
+
+TEST_CASE("add refuses mentions that aren't exactly one item") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "A4KZZZZZ", "TODO Test it");
+  CHECK(failure(cli, {"add", "Title", "--global", "-d", "#perf, #a4k, #perf"},
+                ExitCode::not_found) ==
+        "error: can't save these mentions in the description:\n"
+        "no item has an ID that starts with \"#perf\"\n"
+        "\"#a4k\" can be any of these:\n"
+        "  A4K7 TODO Ship it\n"
+        "  A4KZ TODO Test it\n"
+        "If one isn't meant as a mention, mark it as code: =#perf=\n");
+  CHECK(failure(cli, {"add", "Title", "--global", "-d", "#a4k"},
+                ExitCode::ambiguous_id)
+            .ends_with("mark it as code: =#a4k=\n"));
+}
+
 TEST_CASE("add --sched and --due store active dates") {
   TestCli cli;
   const Item item = add_one(cli, {"add", "Title", "--sched", "2027-01-04",

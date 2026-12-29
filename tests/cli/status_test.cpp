@@ -283,3 +283,18 @@ TEST_CASE("done, drop and reopen need one ID") {
           "error: no item has an ID that starts with \"B7Q\"\n");
   }
 }
+
+TEST_CASE("done expands the short mentions in the item, and says so") {
+  TestCli cli;
+  const std::string before = put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "TODO Set up mail");
+  jumpring::write_file(item_file(cli, "A4K7QZ2M"), before + "See #b7q, #perf");
+
+  const Output output = cli.run({"done", "A4K"});
+  CHECK(output.out == "A4K DONE Ship it\n");
+  CHECK(output.err == "#b7q -> B7Q TODO Set up mail\n");
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(file_text(cli, "A4K7QZ2M") ==
+        text("A4K7QZ2M", "DONE Ship it", std::string("CLOSED: ") + now) +
+            "See #B7QM2D9X, #perf");
+}

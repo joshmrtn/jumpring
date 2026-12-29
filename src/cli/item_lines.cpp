@@ -31,6 +31,15 @@ std::string_view status_word(Status status) {
   return "";
 }
 
+// What `text` can stand for, with or without a # in front.
+std::span<const Id> find_matches(const PrefixTable& ids,
+                                 std::string_view text) {
+  if (text.starts_with('#')) {
+    text.remove_prefix(1);
+  }
+  return ids.resolve(text);
+}
+
 } // namespace
 
 std::string id_argument(const Args& args, const std::string& command) {
@@ -48,23 +57,26 @@ std::string id_argument(const Args& args, const std::string& command) {
 
 Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
            std::string_view text) {
-  const std::string quoted = '"' + std::string(text) + '"';
-  if (text.starts_with('#')) {
-    text.remove_prefix(1);
-  }
-  const std::span<const Id> matches = ids.resolve(text);
-  if (matches.empty()) {
-    throw JrError("no item has an ID that starts with " + quoted,
-                  ExitCode::not_found);
-  }
-  if (matches.size() > 1) {
-    std::string message = quoted + " can be any of these:";
-    for (const Id& id : matches) {
-      message += "\n  " + item_line(snapshot, ids, id);
-    }
-    throw JrError(message, ExitCode::ambiguous_id);
+  const std::span<const Id> matches = find_matches(ids, text);
+  if (matches.size() != 1) {
+    throw no_single_match(snapshot, ids, text);
   }
   return matches.front();
+}
+
+JrError no_single_match(const Snapshot& snapshot, const PrefixTable& ids,
+                        std::string_view text) {
+  const std::string quoted = '"' + std::string(text) + '"';
+  const std::span<const Id> matches = find_matches(ids, text);
+  if (matches.empty()) {
+    return {"no item has an ID that starts with " + quoted,
+            ExitCode::not_found};
+  }
+  std::string message = quoted + " can be any of these:";
+  for (const Id& id : matches) {
+    message += "\n  " + item_line(snapshot, ids, id);
+  }
+  return {message, ExitCode::ambiguous_id};
 }
 
 std::vector<Id> find_ids(const Snapshot& snapshot, const PrefixTable& ids,
