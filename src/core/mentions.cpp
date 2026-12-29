@@ -246,6 +246,32 @@ void add_row_mentions(std::string_view text, Range row,
   }
 }
 
+// 1 if `text` starts with a #, else 0.
+std::size_t hash_length(std::string_view text) {
+  return text.starts_with('#') ? 1 : 0;
+}
+
+// The leak that starts right at `position`, with its #, or an empty text.
+std::string_view leak_at(std::string_view text, std::size_t position,
+                         const PrefixTable& ids) {
+  const std::string_view rest = text.substr(position);
+  const std::size_t hash = hash_length(rest);
+  const std::string_view full = rest.substr(hash, Id::length);
+  // Most text fails parse(), which is much faster than looking it up.
+  if (Id::parse(full) && !ids.resolve(full).empty()) {
+    return rest.substr(0, hash + Id::length);
+  }
+  if (hash == 0) {
+    return {};
+  }
+  std::string_view handle = word_after(text, position);
+  handle = handle.substr(0, handle.find('_')); // a word can have one
+  if (!is_handle(handle) || ids.resolve(handle).empty()) {
+    return {};
+  }
+  return rest.substr(0, hash + handle.size());
+}
+
 } // namespace
 
 std::vector<Mention> find_mentions(std::string_view text) {
@@ -307,6 +333,23 @@ ExpandedMentions expand_mentions(std::string_view text,
   }
   result.text += text.substr(copied);
   return result;
+}
+
+std::vector<Leak> find_leaks(std::string_view text, const PrefixTable& ids) {
+  std::vector<Leak> leaks;
+  std::size_t i = 0;
+  while (i < text.size()) {
+    const std::string_view leak = leak_at(text, i, ids);
+    if (leak.empty()) {
+      ++i;
+      continue;
+    }
+    leaks.push_back({.position = i,
+                     .text = leak,
+                     .items = ids.resolve(leak.substr(hash_length(leak)))});
+    i += leak.size();
+  }
+  return leaks;
 }
 
 } // namespace jumpring

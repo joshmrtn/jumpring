@@ -486,3 +486,87 @@ TEST_CASE("check takes no arguments") {
   CHECK(output.err == "error: check takes no arguments: it always looks at "
                       "the whole store; for one item, use jr show\n");
 }
+
+TEST_CASE("check --leaks names each item that a file gives away") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "Mail notes");
+  jumpring::write_file(cli.invocation.cwd / "a.cpp",
+                       "int a;\r\n// fix#A4K, B7QM2D9X\r\n\r\n// #a4k7\r\n");
+  const Output output = cli.run({"check", "--leaks", "a.cpp"});
+  CHECK(output.out == "a.cpp:2: #A4K -> A4K TODO Ship it\n"
+                      "a.cpp:2: B7QM2D9X -> B7Q note Mail notes\n"
+                      "a.cpp:4: #a4k7 -> A4K TODO Ship it\n"
+                      "3 leaks: only you can look up these items, so write "
+                      "what they say instead\n");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check --leaks reads stdin without a file, or with -") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  cli.invocation.read_stdin = [] { return std::string("fix: mail\n\n#A4K"); };
+  std::vector<std::string> args = {"check", "--leaks"};
+  SUBCASE("no file") {}
+  SUBCASE("-") { args.emplace_back("-"); }
+  const Output output = cli.run(args);
+  CHECK(output.out == "line 3: #A4K -> A4K TODO Ship it\n"
+                      "1 leak: only you can look up these items, so write "
+                      "what they say instead\n");
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check --leaks shows every item that a handle can stand for") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "A4KZZZZZ", "TODO Set up mail");
+  cli.invocation.read_stdin = [] { return std::string("#A4K"); };
+  CHECK(cli.run({"check", "--leaks"}).out ==
+        "line 1: #A4K -> A4K7 TODO Ship it\n"
+        "line 1: #A4K -> A4KZ TODO Set up mail\n"
+        "1 leak: only you can look up these items, so write what they say "
+        "instead\n");
+}
+
+TEST_CASE("check --leaks finds the ID of a file it can't read as an item") {
+  TestCli cli;
+  std::filesystem::create_directories(StoreLayout(cli.store()).items);
+  jumpring::write_file(StoreLayout(cli.store()).items / "A4K7QZ2M.org", "?");
+  cli.invocation.read_stdin = [] { return std::string("#A4K"); };
+  const Output output = cli.run({"check", "--leaks"});
+  CHECK(output.out.starts_with("line 1: #A4K -> A4K unreadable\n"));
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
+TEST_CASE("check --leaks succeeds if there are none") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO [#Z] Ship it"); // only plain check reports this
+  cli.invocation.read_stdin = [] { return std::string("#FFF #B7Q\n"); };
+  const Output output = cli.run({"check", "--leaks"});
+  CHECK(output.out == "no leaks\n");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+}
+
+TEST_CASE("check --leaks refuses what it can't scan") {
+  TestCli cli;
+  SUBCASE("two files") {
+    const Output output = cli.run({"check", "--leaks", "a.cpp", "b.cpp"});
+    CHECK(output.err == "error: check --leaks takes one file\n");
+    CHECK(output.exit_code == ExitCode::invalid);
+  }
+  SUBCASE("a missing file") {
+    const Output output = cli.run({"check", "--leaks", "a.cpp"});
+    CHECK(output.err.starts_with("error: can't read a.cpp: "));
+    CHECK(output.out.empty());
+    CHECK(output.exit_code == ExitCode::failed);
+  }
+  SUBCASE("a terminal") {
+    cli.invocation.stdin_is_terminal = true;
+    const Output output = cli.run({"check", "--leaks"});
+    CHECK(output.err == "error: check --leaks needs a file, or text piped "
+                        "into it\n");
+    CHECK(output.exit_code == ExitCode::invalid);
+  }
+}

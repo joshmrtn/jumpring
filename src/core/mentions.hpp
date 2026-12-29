@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/id.hpp"
 #include "core/prefix_table.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,5 +48,26 @@ struct ExpandedMentions {
 // `text` with each mention that stands for exactly one ID in `ids` written as
 // that full ID: #A4K or #a4k as #A4K7QZ2M. Nothing else in the text changes.
 ExpandedMentions expand_mentions(std::string_view text, const PrefixTable& ids);
+
+// A place in a text that gives away an item.
+struct Leak {
+  std::size_t position = 0;  // in bytes
+  std::string_view text;     // as it was typed, with the # if there is one
+  std::span<const Id> items; // what it can stand for: at least one
+};
+
+// Every reference to an item in `ids`, in order, for text that others can read.
+// Any kind of text: usually it's code, or a commit message. The leaks point
+// into `text` and `ids`.
+//
+// Much stricter than find_mentions(), since a missed leak is worse than a false
+// alarm. Nothing is left out for being code, a link or part of a word:
+// - a full ID counts anywhere, in either case, with or without a #;
+// - a # and a shorter handle count whatever is before the #, as in fix#A4K and
+//   url(#A4K). The handle ends at the first character that isn't an ASCII
+//   letter or digit, so #A4K_old counts, but #A4Kold is another handle.
+//
+// Only what starts_like_color() is left out, unless it's a full ID.
+std::vector<Leak> find_leaks(std::string_view text, const PrefixTable& ids);
 
 } // namespace jumpring

@@ -10,6 +10,7 @@
 
 using jumpring::ExpandedMentions;
 using jumpring::Id;
+using jumpring::Leak;
 using jumpring::Mention;
 using jumpring::PrefixTable;
 
@@ -27,6 +28,16 @@ std::string handles(const std::vector<Mention>& mentions) {
 
 std::string found(std::string_view text) {
   return handles(jumpring::find_mentions(text));
+}
+
+// The leaks in `text`, as they were typed.
+std::string leaked(std::string_view text, const PrefixTable& ids) {
+  std::string joined;
+  for (const Leak& leak : jumpring::find_leaks(text, ids)) {
+    joined += joined.empty() ? "" : " ";
+    joined += leak.text;
+  }
+  return joined;
 }
 
 // Two of the IDs start with C3K.
@@ -193,4 +204,60 @@ TEST_CASE("Opening brackets, quotes and stars can be before a mention") {
   CHECK(found("(#A4K) [#B7Q] {#C3K} \"#E5K\" '#G7H'") == "A4K B7Q C3K E5K G7H");
   CHECK(found("\u201c#A4K\u201d \u2018#B7Q\u2019 (*#C3K*)") == "A4K B7Q C3K");
   CHECK(found("url(#A4K) find(\"#B7Q\") a*#C3K") == "");
+}
+
+TEST_CASE("find_leaks gives the place and the items of each leak, in order") {
+  const PrefixTable ids = some_ids();
+  const std::string_view text = "// see #a4k\nB7QM2D9X, #C3K";
+  const std::vector<Leak> leaks = jumpring::find_leaks(text, ids);
+  REQUIRE(leaks.size() == 3);
+  CHECK(leaks[0].position == 7);
+  CHECK(leaks[0].text == "#a4k");
+  REQUIRE(leaks[0].items.size() == 1);
+  CHECK(leaks[0].items.front().text() == "A4K7QZ2M");
+  CHECK(leaks[1].position == 12);
+  CHECK(leaks[1].text == "B7QM2D9X");
+  CHECK(leaks[1].items.size() == 1);
+  CHECK(leaks[2].position == 22);
+  CHECK(leaks[2].text == "#C3K");
+  CHECK(leaks[2].items.size() == 2);
+}
+
+TEST_CASE("find_leaks finds a handle that isn't a word of its own") {
+  const PrefixTable ids = some_ids();
+  CHECK(leaked("fix#A4K url(#A4K) ##A4K a.org::#A4K", ids) ==
+        "#A4K #A4K #A4K #A4K");
+  CHECK(leaked("#A4K's #A4K-old #A4K_old #A4K\u00e9 #A4K#B7Q", ids) ==
+        "#A4K #A4K #A4K #A4K #A4K #B7Q");
+}
+
+TEST_CASE("find_leaks looks inside code, links and web addresses") {
+  const PrefixTable ids = some_ids();
+  CHECK(leaked("=#A4K= ~#A4K~ `#A4K`\n: #A4K", ids) == "#A4K #A4K #A4K #A4K");
+  CHECK(leaked("#+begin_src c\n// #A4K\n#+end_src", ids) == "#A4K");
+  CHECK(leaked("[[#A4K][x]] https://example.org/#A4K", ids) == "#A4K #A4K");
+}
+
+TEST_CASE("find_leaks finds a full ID anywhere, with or without a #") {
+  const PrefixTable ids = some_ids();
+  CHECK(leaked("A4K7QZ2M a4k7qz2m #A4K7QZ2M", ids) ==
+        "A4K7QZ2M a4k7qz2m #A4K7QZ2M");
+  CHECK(leaked("items/A4K7QZ2M.org my_A4K7QZ2M_x xA4K7QZ2Mx", ids) ==
+        "A4K7QZ2M A4K7QZ2M A4K7QZ2M");
+  CHECK(leaked("#A4K7QZ2Mx", ids) == "#A4K7QZ2M");
+}
+
+TEST_CASE("find_leaks leaves what stands for no item") {
+  const PrefixTable ids = some_ids();
+  CHECK(leaked("", ids) == "");
+  CHECK(leaked("#", ids) == "");
+  CHECK(leaked("A4K #A4 #A4Kold #A4K7QZ2 A4K7QZ2 #G7H G7HZZZZZ", ids) ==
+        "#A4K7QZ2");
+  CHECK(leaked("#A4K A4K7QZ2M", PrefixTable({})) == "");
+}
+
+TEST_CASE("find_leaks takes a color for an ID only if it's a full one") {
+  const PrefixTable ids({Id::parse("FFF7QZ2M").value()});
+  CHECK(leaked("#FFF #fff7 #142", ids) == "");
+  CHECK(leaked("#FFF7QZ2M FFF7QZ2M", ids) == "#FFF7QZ2M FFF7QZ2M");
 }
