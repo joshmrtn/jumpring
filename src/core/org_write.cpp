@@ -579,7 +579,7 @@ std::string_view take_id_characters(std::string_view& text) {
 }
 
 // Whether `text` is `old` with nothing changed but mentions written as full
-// IDs: #A48 or #a48 as #A48K7QZ2. True if they're equal. An ID has no newline
+// IDs: #A4K or #a4k as #A4K7QZ2M. True if they're equal. An ID has no newline
 // in it, so both then have the same number of lines.
 bool only_expands_mentions(std::string_view old, std::string_view text) {
   while (!old.empty() && !text.empty()) {

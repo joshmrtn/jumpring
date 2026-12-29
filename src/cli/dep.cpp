@@ -24,7 +24,7 @@ namespace jumpring {
 namespace {
 
 constexpr std::string_view examples =
-    "jr dep A48 needs B7Q, or: jr dep A48 rm B7Q";
+    "jr dep A4K needs B7Q, or: jr dep A4K rm B7Q";
 
 // The arguments, with the IDs as they were typed.
 struct Change {
@@ -106,8 +106,8 @@ constexpr std::string_view dep_usage =
 )";
 
 constexpr std::string_view dep_details =
-    R"(After jr dep A48 needs B7Q, jr ready leaves out A48 until B7Q is done or
-dropped. jr dep A48 rm B7Q undoes that. Both print A48 and all it needs.
+    R"(After jr dep A4K needs B7Q, jr ready leaves out A4K until B7Q is done or
+dropped. jr dep A4K rm B7Q undoes that. Both print A4K and all it needs.
 
 Items can't wait for each other in a circle: the error then says what to remove
 first. Notes and items that repeat are never done, so nothing can need them, and

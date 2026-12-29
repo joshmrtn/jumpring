@@ -92,8 +92,8 @@ constexpr std::string_view show_usage =
 )";
 
 constexpr std::string_view show_details =
-    R"(ID is what the lists show, such as A48. More characters of the full ID work
-too, and so does a # in front if it's in quotes: '#A48'.
+    R"(ID is what the lists show, such as A4K. More characters of the full ID work
+too, and so does a # in front if it's in quotes: '#A4K'.
 
 The output is the item's org file. Above it, "# blocked by" lines name the
 unfinished items it waits for, and "# blocks" lines those that wait for it.

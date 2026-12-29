@@ -33,7 +33,7 @@ Item parse_clean(std::string_view text) {
 // A small item with one heading and extra lines in its property drawer.
 std::string item_text(const std::string& heading,
                       const std::string& properties = "") {
-  return heading + "\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n" + properties +
+  return heading + "\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n" + properties +
          ":END:\n";
 }
 
@@ -82,7 +82,7 @@ std::vector<std::string> keys(const ParsedItem& parsed) {
 
 TEST_CASE("parse_item reads every part of a canonical TODO") {
   const Item item = parse_clean(read_fixture("todo_full.org"));
-  CHECK(item.id == Id::parse("A48K7QZ2"));
+  CHECK(item.id == Id::parse("A4K7QZ2M"));
   CHECK(item.title == "Save the auth conversation");
   CHECK(item.status == Status::todo);
   CHECK(item.kind == Kind::todo);
@@ -95,7 +95,7 @@ TEST_CASE("parse_item reads every part of a canonical TODO") {
   CHECK(item.summary == "Capture the token-refresh decision before it's lost");
   REQUIRE(item.needs.size() == 2);
   CHECK(item.needs[0] == Id::parse("B7QM2D9X"));
-  CHECK(item.needs[1] == Id::parse("C2D4PP1A"));
+  CHECK(item.needs[1] == Id::parse("C2P4PP1A"));
   CHECK(item.projects == std::vector<std::string>{"webapp"});
   REQUIRE(item.files.size() == 3);
   CHECK(item.files[0] == FilePath{.path = "src/auth/"});
@@ -106,7 +106,7 @@ TEST_CASE("parse_item reads every part of a canonical TODO") {
         FilePath{.kind = FilePath::Kind::home, .path = ".config/git/"});
   CHECK(item.other_properties.empty());
   CHECK(item.description ==
-        "Free-form description. See #C2D4PP1A for the earlier attempt.\n"
+        "Free-form description. See #C2P4PP1A for the earlier attempt.\n"
         "\n"
         "** Plan\n"
         "- [ ] the user's own subheadings are part of the description\n"
@@ -187,7 +187,7 @@ TEST_CASE("Of a repeated property the first copy counts; others are reported") {
     CHECK(parsed.item->other_properties ==
           std::vector<Property>{{"summary", "Second"}});
     REQUIRE(keys(parsed) ==
-            std::vector<std::string>{"repeated-value A48K7QZ2 summary Second"});
+            std::vector<std::string>{"repeated-value A4K7QZ2M summary Second"});
     CHECK(parsed.findings[0].message.starts_with("line 5: "));
   }
   SUBCASE("an empty first copy") {
@@ -195,22 +195,22 @@ TEST_CASE("Of a repeated property the first copy counts; others are reported") {
     REQUIRE(parsed.item.has_value());
     CHECK_FALSE(parsed.item->summary.has_value());
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"repeated-value A48K7QZ2 SUMMARY Second"});
+          std::vector<std::string>{"repeated-value A4K7QZ2M SUMMARY Second"});
   }
   SUBCASE("an empty second copy: org reads that one") {
     CHECK(keys(parse(":SUMMARY: First\n:SUMMARY:\n")) ==
-          std::vector<std::string>{"repeated-value A48K7QZ2 SUMMARY"});
+          std::vector<std::string>{"repeated-value A4K7QZ2M SUMMARY"});
   }
   SUBCASE("a property jr doesn't know") {
     CHECK(keys(parse(":STYLE: habit\n:STYLE: other\n")) ==
-          std::vector<std::string>{"repeated-value A48K7QZ2 STYLE other"});
+          std::vector<std::string>{"repeated-value A4K7QZ2M STYLE other"});
   }
   SUBCASE("the ID") {
     const ParsedItem parsed = parse(":JR_ID: B7QM2D9X\n");
     REQUIRE(parsed.item.has_value());
-    CHECK(parsed.item->id == Id::parse("A48K7QZ2"));
+    CHECK(parsed.item->id == Id::parse("A4K7QZ2M"));
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"repeated-value A48K7QZ2 JR_ID B7QM2D9X"});
+          std::vector<std::string>{"repeated-value A4K7QZ2M JR_ID B7QM2D9X"});
   }
   SUBCASE("lines that org adds together may repeat") {
     CHECK(parse(":STYLE: a\n:STYLE+: b\n:STYLE+: c\n").findings.empty());
@@ -224,27 +224,27 @@ TEST_CASE("Values added to jr's own properties with + are reported") {
   };
 
   SUBCASE("they stay as other properties, and aren't used") {
-    const ParsedItem parsed = parse(":NEEDS: B7QM2D9X\n:NEEDS+: C2D4PP1A\n");
+    const ParsedItem parsed = parse(":NEEDS: B7QM2D9X\n:NEEDS+: C2P4PP1A\n");
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->needs.size() == 1);
     CHECK(parsed.item->other_properties ==
-          std::vector<Property>{{"NEEDS+", "C2D4PP1A"}});
+          std::vector<Property>{{"NEEDS+", "C2P4PP1A"}});
     REQUIRE(keys(parsed) ==
-            std::vector<std::string>{"bad-value A48K7QZ2 NEEDS+ C2D4PP1A"});
+            std::vector<std::string>{"bad-value A4K7QZ2M NEEDS+ C2P4PP1A"});
     CHECK(parsed.findings[0].severity == Severity::error);
     CHECK(parsed.findings[0].message.starts_with("line 5: "));
     CHECK(parsed.findings[0].fix ==
           "move the value to :NEEDS: or remove the line");
   }
   SUBCASE("without the property itself, in either case") {
-    CHECK(keys(parse(":needs+: C2D4PP1A\n")) ==
-          std::vector<std::string>{"bad-value A48K7QZ2 needs+ C2D4PP1A"});
+    CHECK(keys(parse(":needs+: C2P4PP1A\n")) ==
+          std::vector<std::string>{"bad-value A4K7QZ2M needs+ C2P4PP1A"});
   }
   SUBCASE("each line, for any property of jr's own") {
     CHECK(keys(parse(":FILES+: src/\n:PROJECT+: a\n:PROJECT+: b\n")) ==
-          std::vector<std::string>{"bad-value A48K7QZ2 FILES+ src/",
-                                   "bad-value A48K7QZ2 PROJECT+ a",
-                                   "bad-value A48K7QZ2 PROJECT+ b"});
+          std::vector<std::string>{"bad-value A4K7QZ2M FILES+ src/",
+                                   "bad-value A4K7QZ2M PROJECT+ a",
+                                   "bad-value A4K7QZ2M PROJECT+ b"});
   }
   SUBCASE("an empty one adds nothing") {
     CHECK(parse(":NEEDS: B7QM2D9X\n:NEEDS+:\n").findings.empty());
@@ -277,7 +277,7 @@ TEST_CASE("Emacs: indented text and realigned properties") {
   const Item item = parse_clean(read_fixture("emacs_indented.org"));
   check_same_as_todo_full(item);
   CHECK(item.description ==
-        "  Free-form description. See #C2D4PP1A for the earlier attempt.\n"
+        "  Free-form description. See #C2P4PP1A for the earlier attempt.\n"
         "\n"
         "** Plan\n"
         "   - [ ] the user's own subheadings are part of the description\n"
@@ -428,7 +428,7 @@ TEST_CASE("A logbook without :END: is description, and reported") {
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->logbook.empty());
     CHECK(parsed.item->description == text);
-    REQUIRE(keys(parsed) == std::vector<std::string>{"open-logbook A48K7QZ2"});
+    REQUIRE(keys(parsed) == std::vector<std::string>{"open-logbook A4K7QZ2M"});
     CHECK(parsed.findings[0].message.starts_with("line 5: "));
   }
   SUBCASE("log entries above it still count") {
@@ -436,7 +436,7 @@ TEST_CASE("A logbook without :END: is description, and reported") {
         parse_item(item_text("* TODO Title") + log + ":LOGBOOK:\n" + log);
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->logbook == log);
-    CHECK(keys(parsed) == std::vector<std::string>{"open-logbook A48K7QZ2"});
+    CHECK(keys(parsed) == std::vector<std::string>{"open-logbook A4K7QZ2M"});
   }
   SUBCASE("further down, it's only text") {
     parse_clean(item_text("* TODO Title") + "Text.\n:LOGBOOK:\n" + log);
@@ -465,7 +465,7 @@ TEST_CASE("Values that can't be read are reported and left out") {
   const ParsedItem parsed =
       parse_item("* TODO [#D] Title\n"
                  "SCHEDULED: <2026-02-30 Mon> DEADLINE: <2027-01-05 Tue>\n"
-                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:CREATED: yesterday\n"
+                 ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:CREATED: yesterday\n"
                  ":NEEDS: B7QM2D9X nope\n:KIND: idea\n"
                  ":FILES: /etc/hosts C:/Windows src/\n:END:\n"
                  "** Comments\nStray.\n*** no date\n");
@@ -479,15 +479,15 @@ TEST_CASE("Values that can't be read are reported and left out") {
   CHECK(parsed.item->kind == Kind::todo);
   CHECK(parsed.item->files == std::vector<FilePath>{{.path = "src/"}});
   CHECK(keys(parsed) == std::vector<std::string>{
-                            "bad-value A48K7QZ2 priority [#D]",
-                            "bad-value A48K7QZ2 SCHEDULED <2026-02-30 Mon>",
-                            "bad-value A48K7QZ2 CREATED yesterday",
-                            "bad-value A48K7QZ2 KIND idea",
-                            "bad-value A48K7QZ2 NEEDS nope",
-                            "bad-value A48K7QZ2 FILES /etc/hosts",
-                            "bad-value A48K7QZ2 FILES C:/Windows",
-                            "bad-value A48K7QZ2 comment Stray.",
-                            "bad-value A48K7QZ2 comment *** no date"});
+                            "bad-value A4K7QZ2M priority [#D]",
+                            "bad-value A4K7QZ2M SCHEDULED <2026-02-30 Mon>",
+                            "bad-value A4K7QZ2M CREATED yesterday",
+                            "bad-value A4K7QZ2M KIND idea",
+                            "bad-value A4K7QZ2M NEEDS nope",
+                            "bad-value A4K7QZ2M FILES /etc/hosts",
+                            "bad-value A4K7QZ2M FILES C:/Windows",
+                            "bad-value A4K7QZ2M comment Stray.",
+                            "bad-value A4K7QZ2M comment *** no date"});
   CHECK(parsed.findings[1].message.starts_with("line 2: "));
   CHECK(parsed.findings[2].message.starts_with("line 5: "));
 }
@@ -495,17 +495,17 @@ TEST_CASE("Values that can't be read are reported and left out") {
 TEST_CASE("A broken date doesn't hide the next one") {
   const ParsedItem parsed = parse_item(
       "* TODO Title\nSCHEDULED: tomorrow DEADLINE: <2027-01-05 Tue>\n"
-      ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+      ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->deadline == Timestamp::parse("<2027-01-05 Tue>"));
   CHECK(keys(parsed) ==
-        std::vector<std::string>{"bad-value A48K7QZ2 SCHEDULED tomorrow"});
+        std::vector<std::string>{"bad-value A4K7QZ2M SCHEDULED tomorrow"});
 }
 
 TEST_CASE("One bad field on the planning line leaves the others alone") {
   const auto parse = [](const std::string& planning) {
     return parse_item("* TODO Title\n" + planning +
-                      "\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                      "\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   };
   const auto scheduled = Timestamp::parse("<2026-12-22 Tue>");
   const auto deadline = Timestamp::parse("<2027-01-05 Tue>");
@@ -524,14 +524,14 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
     CHECK_FALSE(parsed.item->scheduled.has_value());
     CHECK(parsed.item->deadline == deadline);
     CHECK(keys(parsed) == std::vector<std::string>{
-                              "bad-value A48K7QZ2 SCHEDULED <2026-12-22 Tue"});
+                              "bad-value A4K7QZ2M SCHEDULED <2026-12-22 Tue"});
   }
   SUBCASE("a broken repeat") {
     const ParsedItem parsed = parse("SCHEDULED: <2026-12-22 Tue> SCHEDULED: x");
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->scheduled == scheduled);
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"bad-value A48K7QZ2 SCHEDULED x"});
+          std::vector<std::string>{"bad-value A4K7QZ2M SCHEDULED x"});
   }
   SUBCASE("a readable repeat: the first one counts") {
     const ParsedItem parsed =
@@ -540,7 +540,7 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
     CHECK(parsed.item->scheduled == scheduled);
     CHECK(keys(parsed) ==
           std::vector<std::string>{
-              "repeated-value A48K7QZ2 SCHEDULED <2026-12-23 Wed>"});
+              "repeated-value A4K7QZ2M SCHEDULED <2026-12-23 Wed>"});
   }
   SUBCASE("several words instead of a date") {
     const ParsedItem parsed =
@@ -548,14 +548,14 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->deadline == deadline);
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"bad-value A48K7QZ2 SCHEDULED next week"});
+          std::vector<std::string>{"bad-value A4K7QZ2M SCHEDULED next week"});
   }
   SUBCASE("text after a date") {
     const ParsedItem parsed = parse("SCHEDULED: <2026-12-22 Tue> call Bob");
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->scheduled == scheduled);
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"extra-text A48K7QZ2 call Bob"});
+          std::vector<std::string>{"extra-text A4K7QZ2M call Bob"});
   }
   SUBCASE("text in a date") {
     for (const std::string words : {"ask Bob", "Tue ask", "Tue 3"}) {
@@ -566,7 +566,7 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
       const std::string extra =
           words.starts_with("Tue ") ? words.substr(4) : words;
       CHECK(keys(parsed) ==
-            std::vector<std::string>{"extra-text A48K7QZ2 " + extra});
+            std::vector<std::string>{"extra-text A4K7QZ2M " + extra});
     }
     // These can be weekdays in another language.
     CHECK(keys(parse("SCHEDULED: <2026-12-22 mar.>")).empty());
@@ -578,14 +578,14 @@ TEST_CASE("One bad field on the planning line leaves the others alone") {
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->scheduled == scheduled);
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"extra-text A48K7QZ2 --<2026-12-23 Wed>"});
+          std::vector<std::string>{"extra-text A4K7QZ2M --<2026-12-23 Wed>"});
   }
   SUBCASE("a repeat after a broken one") {
     const ParsedItem parsed = parse("SCHEDULED: x SCHEDULED: <2026-12-22 Tue>");
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->scheduled == scheduled);
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"bad-value A48K7QZ2 SCHEDULED x"});
+          std::vector<std::string>{"bad-value A4K7QZ2M SCHEDULED x"});
   }
 }
 
@@ -595,16 +595,16 @@ TEST_CASE("A date in the wrong brackets is read and reported") {
   const ParsedItem parsed =
       parse_item("* DONE Title\nCLOSED: <2026-12-21 Mon 11:15> SCHEDULED: "
                  "[2026-12-22 Tue] DEADLINE: [2027-01-05 Tue]\n"
-                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                 ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->scheduled == Timestamp::parse("[2026-12-22 Tue]"));
   CHECK(parsed.item->deadline == Timestamp::parse("[2027-01-05 Tue]"));
   CHECK(parsed.item->closed == Timestamp::parse("<2026-12-21 Mon 11:15>"));
   REQUIRE(keys(parsed) ==
           std::vector<std::string>{
-              "wrong-brackets A48K7QZ2 CLOSED <2026-12-21 Mon 11:15>",
-              "wrong-brackets A48K7QZ2 SCHEDULED [2026-12-22 Tue]",
-              "wrong-brackets A48K7QZ2 DEADLINE [2027-01-05 Tue]"});
+              "wrong-brackets A4K7QZ2M CLOSED <2026-12-21 Mon 11:15>",
+              "wrong-brackets A4K7QZ2M SCHEDULED [2026-12-22 Tue]",
+              "wrong-brackets A4K7QZ2M DEADLINE [2027-01-05 Tue]"});
   CHECK(parsed.findings[0].fix == "write it like [2026-12-22 Tue 09:00]");
   CHECK(parsed.findings[1].fix == "write it like <2026-12-22 Tue>");
 }
@@ -612,13 +612,13 @@ TEST_CASE("A date in the wrong brackets is read and reported") {
 TEST_CASE("The suggested fix for a date has the brackets org expects") {
   const ParsedItem parsed =
       parse_item("* TODO Title\nSCHEDULED: x DEADLINE: x CLOSED: x\n"
-                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:CREATED: x\n:END:\n");
+                 ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:CREATED: x\n:END:\n");
   REQUIRE(parsed.findings.size() == 4);
   CHECK(parsed.findings[0].fix == "write it like <2026-12-22 Tue>, or remove "
-                                  "every SCHEDULED: jr edit A48K7QZ2 --sched "
+                                  "every SCHEDULED: jr edit A4K7QZ2M --sched "
                                   "none");
   CHECK(parsed.findings[1].fix == "write it like <2026-12-22 Tue>, or remove "
-                                  "every DEADLINE: jr edit A48K7QZ2 --due "
+                                  "every DEADLINE: jr edit A4K7QZ2M --due "
                                   "none");
   CHECK(parsed.findings[2].fix == "write it like [2026-12-22 Tue 09:00]");
   CHECK(parsed.findings[3].fix == "write it like [2026-12-22 Tue 09:00]");
@@ -641,8 +641,8 @@ TEST_CASE("Project names with spaces are quoted") {
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->projects == std::vector<std::string>{"web", "my proj"});
   CHECK(keys(parsed) ==
-        std::vector<std::string>{"bad-value A48K7QZ2 PROJECT my\"proj",
-                                 "bad-value A48K7QZ2 PROJECT \"open end"});
+        std::vector<std::string>{"bad-value A4K7QZ2M PROJECT my\"proj",
+                                 "bad-value A4K7QZ2M PROJECT \"open end"});
 }
 
 TEST_CASE("Paths with spaces are quoted") {
@@ -671,7 +671,7 @@ TEST_CASE("Misplaced quotes in :FILES: are reported") {
     std::vector<std::string> expected;
     expected.reserve(bad.size());
     for (const std::string& value : bad) {
-      expected.push_back("bad-value A48K7QZ2 FILES " + value);
+      expected.push_back("bad-value A4K7QZ2M FILES " + value);
     }
     CHECK(keys(parsed) == expected);
   };
@@ -684,13 +684,13 @@ TEST_CASE("Misplaced quotes in :FILES: are reported") {
 }
 
 TEST_CASE("Without a top-level heading or the file's ID there is no item") {
-  const std::optional<Id> file_id = Id::parse("C2D4PP1A");
+  const std::optional<Id> file_id = Id::parse("C2P4PP1A");
   REQUIRE(file_id.has_value());
   const auto check = [&](std::string_view text, const std::string& code) {
     CAPTURE(text);
     const ParsedItem parsed = parse_item(text, *file_id);
     CHECK_FALSE(parsed.item.has_value());
-    CHECK(keys(parsed) == std::vector<std::string>{code + " C2D4PP1A"});
+    CHECK(keys(parsed) == std::vector<std::string>{code + " C2P4PP1A"});
     REQUIRE(parsed.findings.size() == 1);
     CHECK(parsed.findings[0].item == file_id);
   };
@@ -699,20 +699,20 @@ TEST_CASE("Without a top-level heading or the file's ID there is no item") {
   check("*bold* text\n", "no-heading");
   check("* TODO Title\n", "no-id");
   check("* TODO Title\n:PROPERTIES:\n:JR_ID: nope\n:END:\n", "bad-id");
-  check("** TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n", "no-heading");
+  check("** TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n", "no-heading");
   // Org only reads a drawer right below the heading or its planning line.
-  check("* TODO Title\nText.\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n",
+  check("* TODO Title\nText.\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n",
         "no-id");
   // Nothing else is reported: the rest is probably about the other item.
-  check("* TODO [#D] Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n",
+  check("* TODO [#D] Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n",
         "wrong-id");
 }
 
 TEST_CASE("The ID in the file may be in lower case") {
-  const std::optional<Id> file_id = Id::parse("A48K7QZ2");
+  const std::optional<Id> file_id = Id::parse("A4K7QZ2M");
   REQUIRE(file_id.has_value());
   const ParsedItem parsed = parse_item(
-      "* TODO Title\n:PROPERTIES:\n:JR_ID: a48k7qz2\n:END:\n", *file_id);
+      "* TODO Title\n:PROPERTIES:\n:JR_ID: a4k7qz2m\n:END:\n", *file_id);
   CHECK(parsed.findings.empty());
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->id == *file_id);
@@ -729,8 +729,8 @@ TEST_CASE("Union merge: of two status headings, the first one counts") {
   REQUIRE(
       keys(parsed) ==
       std::vector<std::string>{
-          "second-heading A48K7QZ2 * DROPPED [#B] Save the auth conversation",
-          "second-planning A48K7QZ2 CLOSED: [2026-12-21 Mon 14:30] "
+          "second-heading A4K7QZ2M * DROPPED [#B] Save the auth conversation",
+          "second-planning A4K7QZ2M CLOSED: [2026-12-21 Mon 14:30] "
           "SCHEDULED: <2026-12-22 Tue> DEADLINE: <2027-01-05 Tue>"});
   // Both headings are named, so it's clear what to choose between.
   CHECK(parsed.findings[0].message.starts_with("line 4: "));
@@ -741,31 +741,31 @@ TEST_CASE("Union merge: a second planning line adds what the first lacks") {
   const ParsedItem parsed =
       parse_item("* TODO Title\nSCHEDULED: <2026-12-22 Tue>\n"
                  "SCHEDULED: <2026-12-23 Wed> DEADLINE: <2027-01-05 Tue>\n"
-                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                 ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->scheduled == Timestamp::parse("<2026-12-22 Tue>"));
   CHECK(parsed.item->deadline == Timestamp::parse("<2027-01-05 Tue>"));
   CHECK(keys(parsed) ==
         std::vector<std::string>{
-            "second-planning A48K7QZ2 SCHEDULED: <2026-12-23 Wed> "
+            "second-planning A4K7QZ2M SCHEDULED: <2026-12-23 Wed> "
             "DEADLINE: <2027-01-05 Tue>"});
 }
 
 TEST_CASE("Union merge: two headings may share one planning line") {
   const ParsedItem parsed =
       parse_item("* TODO One\n* TODO Two\nSCHEDULED: <2026-12-22 Tue>\n"
-                 ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                 ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->title == "One");
   CHECK(parsed.item->scheduled == Timestamp::parse("<2026-12-22 Tue>"));
   CHECK(keys(parsed) ==
-        std::vector<std::string>{"second-heading A48K7QZ2 * TODO Two"});
+        std::vector<std::string>{"second-heading A4K7QZ2M * TODO Two"});
 }
 
 TEST_CASE("Union merge: an open TODO doesn't get the other side's CLOSED") {
   const std::string rest =
       "* DONE Old\nCLOSED: [2026-12-21 Mon 11:15] "
-      "SCHEDULED: <2026-12-22 Tue>\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n";
+      "SCHEDULED: <2026-12-22 Tue>\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n";
   for (const std::string first :
        {"* TODO New\n", "* TODO New\nDEADLINE: <2027-01-05 Tue>\n"}) {
     CAPTURE(first);
@@ -783,7 +783,7 @@ TEST_CASE("A top-level heading in the description is kept and reported") {
   REQUIRE(parsed.item.has_value());
   CHECK(parsed.item->description == text);
   REQUIRE(keys(parsed) ==
-          std::vector<std::string>{"second-heading A48K7QZ2 * Plan"});
+          std::vector<std::string>{"second-heading A4K7QZ2M * Plan"});
   CHECK(parsed.findings[0].message.starts_with("line 6: "));
 }
 
@@ -799,11 +799,11 @@ TEST_CASE("A comment with two stars is still a comment") {
   CHECK(parsed.item->comments[0].body == "One.\n");
   CHECK(keys(parsed) ==
         std::vector<std::string>{
-            "wrong-level A48K7QZ2 ** [2026-12-20 Sun 09:12] claude"});
+            "wrong-level A4K7QZ2M ** [2026-12-20 Sun 09:12] claude"});
 }
 
 TEST_CASE("A broken property drawer is read as far as possible") {
-  const std::string start = "* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n";
+  const std::string start = "* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n";
   const std::string log = "- Note taken on [2026-12-21 Mon 08:30]\n";
 
   SUBCASE("a line that isn't a property is skipped") {
@@ -813,7 +813,7 @@ TEST_CASE("A broken property drawer is read as far as possible") {
     CHECK(parsed.item->author == "alice");
     CHECK(parsed.item->description == "Text.\n");
     REQUIRE(keys(parsed) ==
-            std::vector<std::string>{"bad-drawer-line A48K7QZ2 Stray."});
+            std::vector<std::string>{"bad-drawer-line A4K7QZ2M Stray."});
     CHECK(parsed.findings[0].message.starts_with("line 4: "));
   }
   SUBCASE("without :END: it stops at the first other line") {
@@ -822,7 +822,7 @@ TEST_CASE("A broken property drawer is read as far as possible") {
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->author == "alice");
     CHECK(parsed.item->description == "Text.\n** Plan\n:END:\n");
-    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A4K7QZ2M"});
   }
   SUBCASE("an indented bullet is a stray line, not a heading") {
     const ParsedItem parsed =
@@ -831,19 +831,19 @@ TEST_CASE("A broken property drawer is read as far as possible") {
     CHECK(parsed.item->author == "alice");
     CHECK(parsed.item->description == "Text.\n");
     CHECK(keys(parsed) ==
-          std::vector<std::string>{"bad-drawer-line A48K7QZ2 * bullet"});
+          std::vector<std::string>{"bad-drawer-line A4K7QZ2M * bullet"});
   }
   SUBCASE("a later drawer's :END: isn't taken for the missing one") {
     const std::string body = "Text.\n:NOTES:\nMore.\n:END:\n";
     const ParsedItem parsed = parse_item(start + body);
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->description == body);
-    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A4K7QZ2M"});
   }
   SUBCASE("without :END: at the end of the file") {
     const ParsedItem parsed = parse_item(start);
     REQUIRE(parsed.item.has_value());
-    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A4K7QZ2M"});
   }
   SUBCASE("the logbook's :END: isn't taken for the missing one") {
     const ParsedItem parsed =
@@ -851,13 +851,13 @@ TEST_CASE("A broken property drawer is read as far as possible") {
     REQUIRE(parsed.item.has_value());
     CHECK(parsed.item->logbook == log);
     CHECK(parsed.item->description == "Text.\n");
-    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A48K7QZ2"});
+    CHECK(keys(parsed) == std::vector<std::string>{"open-drawer A4K7QZ2M"});
   }
 }
 
 TEST_CASE("Without a top-level heading, a deeper one is pointed out") {
   const ParsedItem parsed =
-      parse_item("\n** TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+      parse_item("\n** TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(parsed.findings.size() == 1);
   CHECK(parsed.findings[0].message.starts_with("line 2: "));
 }
@@ -872,7 +872,7 @@ TEST_CASE("What can't be read is an error, what can is a warning") {
     CHECK(parsed.findings[0].key.starts_with(code));
     CHECK(parsed.findings[0].severity == severity);
   };
-  const std::string drawer = ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n";
+  const std::string drawer = ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n";
   const std::string item = "* TODO Title\n" + drawer;
 
   check("Text.\n", "no-heading", Severity::error);
@@ -895,7 +895,7 @@ TEST_CASE("What can't be read is an error, what can is a warning") {
         "repeated-value", Severity::warning);
   check(item_text("* TODO Title", "Stray.\n"), "bad-drawer-line",
         Severity::warning);
-  check("* TODO Title\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n", "open-drawer",
+  check("* TODO Title\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n", "open-drawer",
         Severity::warning);
   check(item + ":LOGBOOK:\n", "open-logbook", Severity::warning);
   check(item + "* TODO Other\n", "second-heading", Severity::warning);

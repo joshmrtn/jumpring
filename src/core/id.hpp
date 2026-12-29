@@ -23,7 +23,7 @@ public:
   static std::optional<Id> parse(std::string_view text);
 
   // Returns a random ID that shares its first 3 characters with no ID in
-  // `taken`, and whose first 3 characters aren't all digits. Once every
+  // `taken`, and doesn't start like a color: see below. Once every
   // 3-character prefix is used, the first 4 are unique instead, then 5, and
   // so on. `taken` must be sorted.
   static Id generate(std::mt19937_64& rng, std::span<const Id> taken);
@@ -42,6 +42,11 @@ private:
 
   Chars chars_;
 };
+
+// Whether the first 3 characters are all 0-9 or A-F, in either case, as in a
+// CSS color (#FFF) or an issue number (#142). generate() makes no such ID, so
+// text like that never means an item. Id::parse() does accept them.
+bool starts_like_color(std::string_view text);
 
 } // namespace jumpring
 

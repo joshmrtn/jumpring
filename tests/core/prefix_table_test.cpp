@@ -35,44 +35,44 @@ TEST_CASE("PrefixTable sorts its IDs and drops duplicates") {
 
 TEST_CASE("PrefixTable::resolve returns every ID with the prefix") {
   const PrefixTable table(
-      {id("A47ZZZZZ"), id("A4800000"), id("A48ZZZZZ"), id("A4900000")});
-  CHECK(matches(table, "A47") == "A47ZZZZZ");
-  CHECK(matches(table, "A48") == "A4800000 A48ZZZZZ");
-  CHECK(matches(table, "A48Z") == "A48ZZZZZ");
-  CHECK(matches(table, "A4800000") == "A4800000");
-  CHECK(matches(table, "A") == "A47ZZZZZ A4800000 A48ZZZZZ A4900000");
+      {id("A4JZZZZZ"), id("A4K00000"), id("A4KZZZZZ"), id("A4M00000")});
+  CHECK(matches(table, "A4J") == "A4JZZZZZ");
+  CHECK(matches(table, "A4K") == "A4K00000 A4KZZZZZ");
+  CHECK(matches(table, "A4KZ") == "A4KZZZZZ");
+  CHECK(matches(table, "A4K00000") == "A4K00000");
+  CHECK(matches(table, "A") == "A4JZZZZZ A4K00000 A4KZZZZZ A4M00000");
 }
 
 TEST_CASE("PrefixTable::resolve ignores case") {
-  const PrefixTable table({id("A48K7QZ2")});
-  CHECK(matches(table, "a48k") == "A48K7QZ2");
+  const PrefixTable table({id("A4K7QZ2M")});
+  CHECK(matches(table, "a4k7") == "A4K7QZ2M");
 }
 
 TEST_CASE("PrefixTable::resolve finds nothing for unknown or invalid text") {
-  const PrefixTable table({id("A1000000"), id("A48K7QZ2")});
+  const PrefixTable table({id("A1000000"), id("A4K7QZ2M")});
   CHECK(matches(table, "B") == "");
-  CHECK(matches(table, "A49") == "");
+  CHECK(matches(table, "A4M") == "");
   CHECK(matches(table, "") == "");
-  CHECK(matches(table, "#A48") == "");
+  CHECK(matches(table, "#A4K") == "");
   CHECK(matches(table, "AL") == ""); // not read as A1
-  CHECK(matches(table, "A48K7QZ22") == "");
-  CHECK(matches(PrefixTable({}), "A48") == "");
+  CHECK(matches(table, "A4K7QZ2M2") == "");
+  CHECK(matches(PrefixTable({}), "A4K") == "");
 }
 
 TEST_CASE("PrefixTable::handle is the shortest unique prefix, minimum 3") {
-  const PrefixTable table({id("A48K7QZ2"), id("B4800000"), id("B48K0000"),
+  const PrefixTable table({id("A4K7QZ2M"), id("B4K00000"), id("B4KK0000"),
                            id("C0000000"), id("C0000001")});
-  CHECK(table.handle(id("A48K7QZ2")) == "A48");
-  CHECK(table.handle(id("B4800000")) == "B480");
-  CHECK(table.handle(id("B48K0000")) == "B48K");
+  CHECK(table.handle(id("A4K7QZ2M")) == "A4K");
+  CHECK(table.handle(id("B4K00000")) == "B4K0");
+  CHECK(table.handle(id("B4KK0000")) == "B4KK");
   CHECK(table.handle(id("C0000000")) == "C0000000");
   CHECK(table.handle(id("C0000001")) == "C0000001");
 }
 
 TEST_CASE("PrefixTable::handle works for an ID that isn't in the table") {
-  const PrefixTable table({id("A48K7QZ2")});
+  const PrefixTable table({id("A4K7QZ2M")});
   CHECK(table.handle(id("B0000000")) == "B00");
-  CHECK(table.handle(id("A4800000")) == "A480");
+  CHECK(table.handle(id("A4K00000")) == "A4K0");
 }
 
 TEST_CASE("Every handle resolves to its own ID and can't be shorter") {

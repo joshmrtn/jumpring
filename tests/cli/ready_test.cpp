@@ -41,7 +41,7 @@ void put_planned(const TestCli& cli, const std::string& id,
 
 TEST_CASE("ready prints a table of TODOs, without kind and status") {
   TestCli cli;
-  put(cli, "A4800000",
+  put(cli, "A4K00000",
       "TODO [#A] Fix the login page\nDEADLINE: <2026-12-29 Tue>",
       ":PROJECT:  webapp\n:SUMMARY:  Session cookie expires\n");
   put(cli, "B7Q00000", "TODO Parser");
@@ -49,7 +49,7 @@ TEST_CASE("ready prints a table of TODOs, without kind and status") {
   CHECK(output.err.empty());
   CHECK(output.out ==
         "items[2]{id\tpriority\tdue\tproject\ttitle\tsummary}:\n"
-        "  A48\t1\t2026-12-29\twebapp\tFix the login page\tSession cookie "
+        "  A4K\t1\t2026-12-29\twebapp\tFix the login page\tSession cookie "
         "expires\n"
         "  B7Q\t-\t-\tglobal\tParser\t-\n");
 }

@@ -39,7 +39,7 @@ std::string id_argument(const Args& args, const std::string& command) {
   }
   if (args.positionals.empty() || args.positionals.front().empty()) {
     throw JrError(command + " needs an ID: jr " + command +
-                      " A48 (did your shell eat a #? Leave it out, or put "
+                      " A4K (did your shell eat a #? Leave it out, or put "
                       "quotes around the ID)",
                   ExitCode::invalid);
   }

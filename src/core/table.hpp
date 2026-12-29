@@ -18,7 +18,7 @@ struct Table {
 // line per row, with tabs between the cells.
 //
 //   items[2]{id	title}:
-//     A48	Fix the login page
+//     A4K	Fix the login page
 //     B7Q	-
 //
 // It looks like TOON, but nothing is quoted or escaped, so it isn't meant to be

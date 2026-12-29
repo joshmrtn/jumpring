@@ -1,0 +1,40 @@
+#+title: 0006. No IDs that look like colors
+#+date: 2026-12-29
+
+* Status
+
+Accepted
+
+* Context
+
+=#A4K= in an item's text is a link to another item. An unknown one is an error,
+which catches typing mistakes. But =#FFF= and =#00FF00= look the same, so CSS
+colors would be errors too, or worse, match an item by accident. Words such as
+=#add= have the same problem.
+
+IDs already never started with 3 digits, so that =#142= is always an issue
+number.
+
+* Decision
+
+No ID starts with 3 characters that are all hexadecimal digits (0-9, A-F). That
+covers the rule for digits. Text that starts that way after a =#= is never a
+mention.
+
+* Alternatives
+
+- Another sign than =#= — each has its own conflicts, such as =@= with user
+  names, and =#= is what people expect.
+- Colors only in org code (~=#FFF=~) — easily forgotten, and then an error.
+- Leave unknown mentions as text — hides typing mistakes, and a color could still
+  match an item.
+
+* Consequences
+
+- 28,672 three-character prefixes are left of 31,768, so handles grow to 4
+  characters about 10% sooner.
+- A mistyped handle that happens to look like a color is no error: it stays as
+  text.
+- An ID made by hand can still break the rule. Commands accept it, but it can't be
+  mentioned.
+- "IDs" and "Soft links" in design.org describe the new rule.

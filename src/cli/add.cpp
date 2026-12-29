@@ -203,7 +203,7 @@ The first item in a repo registers it as a project, named after its folder.
 
 Examples:
     jr add "Fix the login page" -p 1 -s "Session cookie expires too early"
-    jr add "Write release notes" --needs A48 --due +2w
+    jr add "Write release notes" --needs A4K --due +2w
     git log -5 | jr add "Recent changes" --note -d -
 )";
 

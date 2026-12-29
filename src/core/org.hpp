@@ -74,8 +74,8 @@ struct UpdateNotes {
 // description and the comments. Changes to the rest of the item (tags, other
 // properties) are not written.
 //
-// A description or comment in which only mentions changed, from #A48 to the
-// full #A48K7QZ2, is updated in place: every other character stays as it is.
+// A description or comment in which only mentions changed, from #A4K to the
+// full #A4K7QZ2M, is updated in place: every other character stays as it is.
 //
 // After any other change, the description is replaced as a whole, all of it
 // above the comments. It gets the file's line endings, and a newline at the

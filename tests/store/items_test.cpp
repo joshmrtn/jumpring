@@ -45,7 +45,7 @@ namespace {
 
 using Keys = std::vector<std::string>;
 
-Id a() { return Id::parse("A48K7QZ2").value(); }
+Id a() { return Id::parse("A4K7QZ2M").value(); }
 Id b() { return Id::parse("B7QM2D9X").value(); }
 
 std::string todo(const std::string& id, const std::string& title) {
@@ -112,7 +112,7 @@ struct TestStore {
 
   TempDir dir;
   StoreLayout layout{dir.path()};
-  fs::path file = layout.items / "A48K7QZ2.org";
+  fs::path file = layout.items / "A4K7QZ2M.org";
   WriteLock lock{lock_file(layout)};
 
 private:
@@ -130,7 +130,7 @@ TEST_CASE("load_items reads every item") {
   CHECK(load_items(dir.path()).snapshot.items().empty());
 
   write_file(dir.path() / "B7QM2D9X.org", todo("B7QM2D9X", "Second"));
-  write_file(dir.path() / "A48K7QZ2.org", todo("A48K7QZ2", "First"));
+  write_file(dir.path() / "A4K7QZ2M.org", todo("A4K7QZ2M", "First"));
   const LoadedItems loaded = load_items(dir.path());
 
   REQUIRE(loaded.snapshot.items().size() == 2);
@@ -141,18 +141,18 @@ TEST_CASE("load_items reads every item") {
 
 TEST_CASE("load_items reports a bad file and still loads the others") {
   const TempDir dir;
-  write_file(dir.path() / "A48K7QZ2.org", "not an item\n");
+  write_file(dir.path() / "A4K7QZ2M.org", "not an item\n");
   write_file(dir.path() / "B7QM2D9X.org", todo("B7QM2D9X", "Fine"));
   const LoadedItems loaded = load_items(dir.path());
 
   CHECK(loaded.snapshot.is_unreadable(a()));
   CHECK(loaded.snapshot.find(b()) != nullptr);
-  CHECK(keys(loaded) == Keys{"no-heading A48K7QZ2"});
+  CHECK(keys(loaded) == Keys{"no-heading A4K7QZ2M"});
 }
 
 TEST_CASE("load_items keeps an item that has findings") {
   const TempDir dir;
-  write_file(dir.path() / "A48K7QZ2.org", todo("A48K7QZ2", "One") + "* Two\n");
+  write_file(dir.path() / "A4K7QZ2M.org", todo("A4K7QZ2M", "One") + "* Two\n");
   const LoadedItems loaded = load_items(dir.path());
 
   CHECK(loaded.snapshot.find(a()) != nullptr);
@@ -165,8 +165,8 @@ TEST_CASE("load_items ignores files that aren't items") {
   fs::create_directory(dir.path() / "directory.org");
   // From Emacs: a backup, an auto-save and a lock.
   for (const char* name :
-       {"A48K7QZ2.org~", "#A48K7QZ2.org#", ".#A48K7QZ2.org", "notes.txt"}) {
-    write_file(dir.path() / name, todo("A48K7QZ2", "Not this one"));
+       {"A4K7QZ2M.org~", "#A4K7QZ2M.org#", ".#A4K7QZ2M.org", "notes.txt"}) {
+    write_file(dir.path() / name, todo("A4K7QZ2M", "Not this one"));
   }
   const LoadedItems loaded = load_items(dir.path());
 
@@ -177,14 +177,14 @@ TEST_CASE("load_items ignores files that aren't items") {
 
 TEST_CASE("load_items reports names that aren't an ID in upper case") {
   const TempDir dir;
-  write_file(dir.path() / "A48K7QZ2 (copy).org", todo("A48K7QZ2", "Copy"));
+  write_file(dir.path() / "A4K7QZ2M (copy).org", todo("A4K7QZ2M", "Copy"));
   write_file(dir.path() / "b7qm2d9x.org", todo("B7QM2D9X", "Lower case"));
   const LoadedItems loaded = load_items(dir.path());
 
   CHECK(loaded.snapshot.items().empty());
   // Its ID is clear, so items that need it don't get "doesn't exist" too.
   CHECK(loaded.snapshot.is_unreadable(b()));
-  CHECK(keys(loaded) == Keys{"bad-file-name A48K7QZ2 (copy).org",
+  CHECK(keys(loaded) == Keys{"bad-file-name A4K7QZ2M (copy).org",
                              "bad-file-name b7qm2d9x.org"});
 }
 
@@ -194,7 +194,7 @@ TEST_CASE("load_items keeps many files in order of their names") {
   Keys titles;
   Keys expected;
   for (int i = 10; i < 90; ++i) {
-    const std::string id = "A48K7Q" + std::to_string(i);
+    const std::string id = "A4K7QZ" + std::to_string(i);
     const bool bad = i % 3 == 0;
     write_file(dir.path() / (id + ".org"),
                bad ? "not an item\n" : todo(id, id));
@@ -219,17 +219,17 @@ TEST_CASE("load_items throws if the directory is missing") {
 // Only here: on Linux, root can read any file, and CI runs the tests as root.
 TEST_CASE("load_items reports a file the system won't let it read") {
   const TempDir dir;
-  write_file(dir.path() / "A48K7QZ2.org", todo("A48K7QZ2", "Locked"));
+  write_file(dir.path() / "A4K7QZ2M.org", todo("A4K7QZ2M", "Locked"));
   write_file(dir.path() / "B7QM2D9X.org", todo("B7QM2D9X", "Fine"));
   // Windows doesn't let others read what's locked.
   const jumpring::FileLockPtr lock =
-      jumpring::try_lock_file(dir.path() / "A48K7QZ2.org");
+      jumpring::try_lock_file(dir.path() / "A4K7QZ2M.org");
   REQUIRE(lock);
   const LoadedItems loaded = load_items(dir.path());
 
   CHECK(loaded.snapshot.is_unreadable(a()));
   CHECK(loaded.snapshot.find(b()) != nullptr);
-  CHECK(keys(loaded) == Keys{"cant-read-file A48K7QZ2"});
+  CHECK(keys(loaded) == Keys{"cant-read-file A4K7QZ2M"});
 }
 #endif
 
@@ -238,7 +238,7 @@ TEST_CASE("load_metadata gives the same with and without an index") {
   // One of everything: tags, another property, a log entry, a description and
   // a comment, which the index doesn't keep.
   const std::string text =
-      "* TODO [#A] Title :tag:\n:PROPERTIES:\n:JR_ID: A48K7QZ2\n"
+      "* TODO [#A] Title :tag:\n:PROPERTIES:\n:JR_ID: A4K7QZ2M\n"
       ":EFFORT: 1h\n:END:\n:LOGBOOK:\n- a log entry\n:END:\nSome text\n"
       "** Comments\n*** [2026-12-20 Sun 09:12]\nOne\n";
   const Item whole = store.put(text);
@@ -249,7 +249,7 @@ TEST_CASE("load_metadata gives the same with and without an index") {
   REQUIRE_FALSE(whole.comments.empty());
   // Has a finding, so it never gets into the index.
   std::string other = text + "* A second heading\n";
-  other.replace(other.find("A48K7QZ2"), Id::length, "B7QM2D9X");
+  other.replace(other.find("A4K7QZ2M"), Id::length, "B7QM2D9X");
   write_file(store.layout.items / "B7QM2D9X.org", other);
   write_file(store.layout.items / "C0000000.org", "not an item\n");
 
@@ -272,7 +272,7 @@ TEST_CASE("load_metadata gives the same with and without an index") {
 
 TEST_CASE("load_metadata only opens a file that changed") {
   const TestStore store;
-  write_file(store.file, todo("A48K7QZ2", "Old"));
+  write_file(store.file, todo("A4K7QZ2M", "Old"));
   // Setting a time can round it. So set it here too, and the one set below is
   // exactly the same.
   const fs::file_time_type time = fs::last_write_time(store.file);
@@ -283,12 +283,12 @@ TEST_CASE("load_metadata only opens a file that changed") {
   std::string expected = "New";
   SUBCASE("unchanged") { expected = "From the index"; }
   SUBCASE("another time, but the same size") {
-    write_file(store.file, todo("A48K7QZ2", "New"));
+    write_file(store.file, todo("A4K7QZ2M", "New"));
     // An older one, as when a backup is put back.
     fs::last_write_time(store.file, time - std::chrono::hours(1));
   }
   SUBCASE("another size, but the same time") {
-    write_file(store.file, todo("A48K7QZ2", "Longer"));
+    write_file(store.file, todo("A4K7QZ2M", "Longer"));
     fs::last_write_time(store.file, time);
     expected = "Longer";
   }
@@ -300,14 +300,14 @@ TEST_CASE("load_metadata only opens a file that changed") {
 TEST_CASE("load_metadata sees a change right after it read the file") {
   const TestStore store;
   const auto now = std::chrono::system_clock::now();
-  write_file(store.file, todo("A48K7QZ2", "Old"));
+  write_file(store.file, todo("A4K7QZ2M", "Old"));
   // Set here too, since that can round it: see above.
   const fs::file_time_type time = fs::last_write_time(store.file);
   fs::last_write_time(store.file, time);
   CHECK(title(load_metadata(store.layout, now)) == "Old");
 
   // The same size and time, as when the system's clock hasn't moved on yet.
-  write_file(store.file, todo("A48K7QZ2", "New"));
+  write_file(store.file, todo("A4K7QZ2M", "New"));
   fs::last_write_time(store.file, time);
   CHECK(title(load_metadata(store.layout, now)) == "New");
   CHECK(load_index(store.layout).empty());
@@ -323,7 +323,7 @@ TEST_CASE("load_metadata notices new and deleted files") {
   write_file(other, todo("B7QM2D9X", "Second"));
   load_metadata(store.layout, later());
   // Before the other one in the index, which must stay sorted.
-  write_file(store.file, todo("A48K7QZ2", "First"));
+  write_file(store.file, todo("A4K7QZ2M", "First"));
   CHECK(load_metadata(store.layout, later()).snapshot.items().size() == 2);
   CHECK(load_index(store.layout).size() == 2);
 
@@ -334,7 +334,7 @@ TEST_CASE("load_metadata notices new and deleted files") {
 
 TEST_CASE("load_metadata drops a file from the index once it has findings") {
   const TestStore store;
-  write_file(store.file, todo("A48K7QZ2", "Title"));
+  write_file(store.file, todo("A4K7QZ2M", "Title"));
   load_metadata(store.layout, later());
   write_file(store.file, "not an item\n");
   CHECK(load_metadata(store.layout, later()).snapshot.is_unreadable(a()));
@@ -343,18 +343,18 @@ TEST_CASE("load_metadata drops a file from the index once it has findings") {
 
 TEST_CASE("load_metadata still reports a file renamed to lower case") {
   const TestStore store;
-  write_file(store.file, todo("A48K7QZ2", "Title"));
+  write_file(store.file, todo("A4K7QZ2M", "Title"));
   load_metadata(store.layout, later());
   // Keeps its time and size.
-  fs::rename(store.file, store.layout.items / "a48k7qz2.org");
+  fs::rename(store.file, store.layout.items / "a4k7qz2m.org");
   const LoadedItems loaded = load_metadata(store.layout, later());
   CHECK(loaded.snapshot.is_unreadable(a()));
-  CHECK(keys(loaded) == Keys{"bad-file-name a48k7qz2.org"});
+  CHECK(keys(loaded) == Keys{"bad-file-name a4k7qz2m.org"});
 }
 
 TEST_CASE("load_metadata only writes the index if it changed") {
   const TestStore store;
-  write_file(store.file, todo("A48K7QZ2", "Title"));
+  write_file(store.file, todo("A4K7QZ2M", "Title"));
   // Opened every time, but that doesn't change the index.
   write_file(store.layout.items / "B7QM2D9X.org", "not an item\n");
   load_metadata(store.layout, later());
@@ -396,16 +396,16 @@ TEST_CASE("save_new_item refuses an item that would read back differently") {
 
 TEST_CASE("save_item changes only what differs") {
   const TestStore store;
-  const Item old = store.put(todo("A48K7QZ2", "Old") + "Some   text\n");
+  const Item old = store.put(todo("A4K7QZ2M", "Old") + "Some   text\n");
   Item item = old;
   item.title = "New";
   CHECK(store.save(old, item) == std::nullopt);
-  CHECK(read_file(store.file) == todo("A48K7QZ2", "New") + "Some   text\n");
+  CHECK(read_file(store.file) == todo("A4K7QZ2M", "New") + "Some   text\n");
 }
 
 TEST_CASE("save_item writes nothing if nothing changed") {
   const TestStore store;
-  const Item old = store.put(todo("A48K7QZ2", "Same"));
+  const Item old = store.put(todo("A4K7QZ2M", "Same"));
   // Makes any write fail.
   const StoreLayout no_cache = [&] {
     StoreLayout layout = store.layout;
@@ -418,22 +418,22 @@ TEST_CASE("save_item writes nothing if nothing changed") {
 TEST_CASE("save_item returns what it removed and what's still wrong") {
   const TestStore store;
   const Item old = store.put("* TODO [#D] Title\nDEADLINE: <soon>\n"
-                             ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                             ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   const SavedItem saved =
       save_item(store.layout, old, old, store.lock, {.deadline = true});
   CHECK(saved.removed == std::vector<std::string>{"DEADLINE <soon>"});
   REQUIRE(saved.findings.size() == 1);
-  CHECK(saved.findings[0].key == "bad-value A48K7QZ2 priority [#D]");
+  CHECK(saved.findings[0].key == "bad-value A4K7QZ2M priority [#D]");
 }
 
 TEST_CASE("save_item doesn't undo a change made after loading") {
   const TestStore store;
-  const Item old = store.put(todo("A48K7QZ2", "Old"));
+  const Item old = store.put(todo("A4K7QZ2M", "Old"));
   Item item = old;
   item.status = Status::done;
 
   SUBCASE("edited") {
-    const std::string edited = todo("A48K7QZ2", "Edited by hand");
+    const std::string edited = todo("A4K7QZ2M", "Edited by hand");
     write_file(store.file, edited);
     CHECK(store.save(old, item) == ExitCode::busy);
     CHECK(read_file(store.file) == edited);
@@ -453,10 +453,10 @@ TEST_CASE("save_item doesn't undo a change made after loading") {
 #ifdef _WIN32 // elsewhere, an open file doesn't hold up the rename
 TEST_CASE("save_item doesn't undo a change made while it waits") {
   const TestStore store;
-  const Item old = store.put(todo("A48K7QZ2", "Old"));
+  const Item old = store.put(todo("A4K7QZ2M", "Old"));
   Item item = old;
   item.status = Status::done;
-  const std::string edited = todo("A48K7QZ2", "Edited by hand");
+  const std::string edited = todo("A4K7QZ2M", "Edited by hand");
 
   // std::ifstream doesn't share delete, so the rename has to wait.
   std::ifstream blocker(store.file);
@@ -476,7 +476,7 @@ TEST_CASE("save_item doesn't undo a change made while it waits") {
 
 TEST_CASE("save_item refuses text that would damage the file") {
   const TestStore store;
-  const std::string text = todo("A48K7QZ2", "Title") +
+  const std::string text = todo("A4K7QZ2M", "Title") +
                            "** Comments\n*** [2026-12-20 Sun 09:12]\nOne\n";
   const Item old = store.put(text);
   Item item = old;
@@ -492,7 +492,7 @@ TEST_CASE("save_item refuses text that would damage the file") {
 
 TEST_CASE("save_item refuses a change that update_item can't write") {
   const TestStore store;
-  const std::string text = todo("A48K7QZ2", "Title");
+  const std::string text = todo("A4K7QZ2M", "Title");
   const Item old = store.put(text);
   Item item = old;
   item.tags = {"urgent"};
@@ -504,7 +504,7 @@ TEST_CASE("save_item accepts the file's own line endings and indentation") {
   const TestStore store;
   const std::string head = "* TODO Title\r\n"
                            "  :PROPERTIES:\r\n"
-                           "  :JR_ID: A48K7QZ2\r\n"
+                           "  :JR_ID: A4K7QZ2M\r\n"
                            "  :END:\r\n";
   const std::string old_entry = "  - Note taken on [2026-12-20 Sun 09:12]\r\n";
   const Item old =
@@ -526,7 +526,7 @@ TEST_CASE("save_item can change a file that has findings") {
                              "SCHEDULED: <2026-12-20 Sun>\n"
                              "DEADLINE: <2026-12-24 Thu> "
                              "CLOSED: [2026-12-21 Mon 09:12]\n"
-                             ":PROPERTIES:\n:JR_ID: A48K7QZ2\n:END:\n");
+                             ":PROPERTIES:\n:JR_ID: A4K7QZ2M\n:END:\n");
   REQUIRE(old.closed);
   Item item = old;
   item.status = Status::todo;

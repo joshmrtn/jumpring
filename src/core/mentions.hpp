@@ -6,7 +6,7 @@
 
 namespace jumpring {
 
-// A # and 3 to 8 characters that could be the start of an ID, such as #A48.
+// A # and 3 to 8 characters that could be the start of an ID, such as #A4K.
 // Whether there is such an item is up to the caller.
 struct Mention {
   std::size_t position = 0; // of the #, in bytes
@@ -22,8 +22,7 @@ struct Mention {
 //   ordinary text;
 // - the target of a link in [[...]], and web addresses;
 // - a # right after a letter, digit, _, /, & or another #, as in C# and &#xAB;
-// - what starts with 3 digits, such as #142: generate() makes no such ID, so
-//   it's an issue number.
+// - what starts_like_color(), such as #FFF or #142: jr makes no such IDs.
 //
 // This finds code where org does in ordinary text, but it isn't a full org
 // parser. It doesn't know rare kinds of code, such as src_c{...}, @@html:...@@

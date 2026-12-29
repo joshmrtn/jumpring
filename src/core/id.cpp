@@ -19,16 +19,10 @@ std::string_view prefix(const Id& id, std::size_t length) {
   return id.text().substr(0, length);
 }
 
-// An all-digit handle would read like a GitHub issue number (#142).
-bool starts_with_number(const Id& id) {
-  return std::ranges::all_of(prefix(id, Id::min_handle_length),
-                             [](char c) { return c >= '0' && c <= '9'; });
-}
-
-// How many prefixes of this length generate() may use: 31,768 of length 3,
+// How many prefixes of this length generate() may use: 28,672 of length 3,
 // and 32 times more for each further character.
 std::uint64_t usable_prefixes(std::size_t length) {
-  std::uint64_t count = 32 * 32 * 32 - 10 * 10 * 10;
+  std::uint64_t count = 32 * 32 * 32 - 16 * 16 * 16;
   for (std::size_t i = Id::min_handle_length; i < length; ++i) {
     count *= 32;
   }
@@ -46,7 +40,7 @@ bool all_prefixes_taken(std::span<const Id> taken, std::size_t length) {
   std::string_view previous;
   for (const Id& id : taken) {
     const std::string_view current = prefix(id, length);
-    if (current != previous && !starts_with_number(id)) {
+    if (current != previous && !starts_like_color(id.text())) {
       ++used;
     }
     previous = current;
@@ -62,6 +56,12 @@ bool is_prefix_taken(std::span<const Id> taken, std::string_view wanted) {
 }
 
 } // namespace
+
+bool starts_like_color(std::string_view text) {
+  return std::ranges::all_of(text.substr(0, Id::min_handle_length), [](char c) {
+    return (c >= '0' && c <= '9') || (to_upper(c) >= 'A' && to_upper(c) <= 'F');
+  });
+}
 
 std::optional<Id> Id::parse(std::string_view text) {
   if (text.size() != length) {
@@ -88,7 +88,7 @@ Id Id::generate(std::mt19937_64& rng, std::span<const Id> taken) {
       bits /= 32;
     }
     const Id id(chars);
-    if (!starts_with_number(id) &&
+    if (!starts_like_color(id.text()) &&
         !is_prefix_taken(taken, prefix(id, unique_length))) {
       return id;
     }

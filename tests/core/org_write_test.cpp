@@ -26,7 +26,7 @@ Item parse(const std::string& text) {
 }
 
 Item minimal_item() {
-  const std::optional<Id> id = Id::parse("A48K7QZ2");
+  const std::optional<Id> id = Id::parse("A4K7QZ2M");
   REQUIRE(id.has_value());
   return {
       .id = *id, .title = "Title", .status = Status::todo, .kind = Kind::todo};
@@ -88,12 +88,12 @@ TEST_CASE("Every field has its place in a new file") {
         "SCHEDULED: <2026-12-22 Tue +1w> DEADLINE: <2027-01-05 Tue> "
         "CLOSED: [2026-12-21 Mon 08:30]\n"
         ":PROPERTIES:\n"
-        ":JR_ID:    A48K7QZ2\n"
+        ":JR_ID:    A4K7QZ2M\n"
         ":CREATED:  [2026-12-19 Sat 17:40]\n"
         ":KIND:     note\n"
         ":AUTHOR:   alice\n"
         ":SUMMARY:  Summary\n"
-        ":NEEDS:    A48K7QZ2\n"
+        ":NEEDS:    A4K7QZ2M\n"
         ":PROJECT:  web \"my proj\"\n"
         ":FILES:    src/ \"My Docs/\"\n"
         ":LAST_REPEAT: [2026-12-20 Sun 09:00]\n"

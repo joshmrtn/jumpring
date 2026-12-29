@@ -9,9 +9,9 @@ using jumpring::Id;
 using jumpring::Snapshot;
 
 TEST_CASE("Snapshot finds items and unreadable files by ID, in any order") {
-  const Id a = Id::parse("A48K7QZ2").value();
+  const Id a = Id::parse("A4K7QZ2M").value();
   const Id b = Id::parse("B7QM2D9X").value();
-  const Id c = Id::parse("C2D4PP1A").value();
+  const Id c = Id::parse("C2P4PP1A").value();
   const Id d = Id::parse("D0000000").value();
   const Snapshot snapshot({{.id = c, .title = "C"}, {.id = a, .title = "A"}},
                           {d, b});
@@ -36,9 +36,9 @@ TEST_CASE("Snapshot finds items and unreadable files by ID, in any order") {
 }
 
 TEST_CASE("Snapshot::with adds an item, or replaces what has its ID") {
-  const Id a = Id::parse("A48K7QZ2").value();
+  const Id a = Id::parse("A4K7QZ2M").value();
   const Id b = Id::parse("B7QM2D9X").value();
-  const Id c = Id::parse("C2D4PP1A").value();
+  const Id c = Id::parse("C2P4PP1A").value();
   const Snapshot snapshot({{.id = b, .title = "B"}}, {c});
 
   const Snapshot added = snapshot.with({.id = a, .title = "A"});

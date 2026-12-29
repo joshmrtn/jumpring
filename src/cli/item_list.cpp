@@ -81,7 +81,7 @@ std::vector<std::string> fields(ListColumns columns) {
           "due", "project", "title",  "summary"};
 }
 
-// "A48, B7Q"
+// "A4K, B7Q"
 std::string joined(const std::set<std::string>& handles) {
   std::string list;
   for (const std::string& handle : handles) {
