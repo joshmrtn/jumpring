@@ -348,7 +348,10 @@ Decision Record (ADR) in
   - A full 8-character ID that exists in the store is always reported; false
     positives are practically impossible.
   - A short handle (=#= + 3–8 characters) is reported only when it resolves
-    to an existing item. A CSS color like =#FFF= never does.
+    to an existing item, or to several. A CSS color like =#FFF= never does.
+  - It's stricter than for mentions (see [[*Soft links: prose mentions]]):
+    a reference counts anywhere, also in code, in links and inside a word, as in
+    =fix#A4K=. A missed leak is worse than a false alarm.
   - =--leaks= extends =check= (it validates text instead of the store), so it
     needs no new verb.
 - The main defense runs where the leak happens: a hook before the agent

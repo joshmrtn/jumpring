@@ -108,8 +108,9 @@ Nothing in =core= includes anything from another layer.
   prefixes to full IDs and lists those that aren't exactly one item;
   =shorten_mentions(text, table)= for display.
   =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
-  and every =#handle= that resolves to an item, anywhere in the text — unlike
-  mentions, code spans are not skipped, since the text is usually code.
+  and every =#handle= that resolves to an item, or to several, anywhere in the
+  text — unlike mentions, code spans are not skipped, since the text is usually
+  code, and the =#= can be inside a word (=fix#A4K=).
 - =Graph= — needs/blocks adjacency. =needs(id)= → what it needs;
   =blocks(id)= → the items that need it;
   =blocked_by(id)= → its open dependencies (none: not blocked);

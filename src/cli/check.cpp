@@ -1,12 +1,18 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/item_lines.hpp"
 #include "cli/open_store.hpp"
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/finding.hpp"
+#include "core/id.hpp"
+#include "core/mentions.hpp"
+#include "core/prefix_table.hpp"
 #include "core/registry.hpp"
+#include "core/snapshot.hpp"
 #include "core/validate.hpp"
+#include "platform/platform.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/registry.hpp"
@@ -14,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -136,7 +143,71 @@ std::string totals_line(const std::vector<Finding>& findings,
          std::string(dir.begin(), dir.end()) + "\n";
 }
 
+struct NamedText {
+  std::string name; // empty for stdin
+  std::string text;
+};
+
+// The text that check --leaks scans: a file, or stdin for "-" or no argument.
+NamedText read_scanned_text(const Invocation& invocation, const Args& args) {
+  if (args.positionals.size() > 1) {
+    throw JrError("check --leaks takes one file", ExitCode::invalid);
+  }
+  if (args.positionals.empty() && invocation.stdin_is_terminal) {
+    throw JrError("check --leaks needs a file, or text piped into it",
+                  ExitCode::invalid);
+  }
+  if (args.positionals.empty() || args.positionals.front() == "-") {
+    return {.name = "", .text = invocation.read_stdin()};
+  }
+  const std::string& name = args.positionals.front();
+  // As char8_t, because Windows takes plain char for its old encoding.
+  const std::u8string utf8(name.begin(), name.end());
+  try {
+    std::string text = read_file(invocation.cwd / std::filesystem::path(utf8));
+    return {.name = name, .text = std::move(text)};
+  } catch (const std::system_error& error) {
+    throw JrError("can't read " + name + ": " + error.code().message(),
+                  ExitCode::failed);
+  }
+}
+
+// Finds the items that a text for others gives away.
+Output check_leaks(const Invocation& invocation, const Args& args) {
+  const auto [name, text] = read_scanned_text(invocation, args);
+  const StoreLayout store = open_store(invocation);
+  const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
+  const PrefixTable ids = snapshot.prefix_table();
+  const std::vector<Leak> leaks = find_leaks(text, ids);
+  if (leaks.empty()) {
+    return {.out = "no leaks\n"};
+  }
+
+  Output output = {.exit_code = ExitCode::invalid};
+  std::size_t line = 1;
+  std::size_t counted = 0; // how much of `text` is in `line`
+  for (const Leak& leak : leaks) {
+    line += static_cast<std::size_t>(std::ranges::count(
+        text.substr(counted, leak.position - counted), '\n'));
+    counted = leak.position;
+    // Editors and terminals can open file:line.
+    const std::string place =
+        (name.empty() ? "line " : name + ":") + std::to_string(line);
+    for (const Id& id : leak.items) {
+      output.out += place + ": " + std::string(leak.text) + " -> " +
+                    item_line(snapshot, ids, id) + "\n";
+    }
+  }
+  output.out += count_text(leaks.size(), "leak") +
+                ": only you can look up these items, so write what they say "
+                "instead\n";
+  return output;
+}
+
 Output check(Context& context, const Args& args) {
+  if (args.has("--leaks")) {
+    return check_leaks(context.invocation, args);
+  }
   if (!args.positionals.empty()) {
     throw JrError("check takes no arguments: it always looks at the whole "
                   "store; for one item, use jr show",
@@ -164,8 +235,14 @@ Output check(Context& context, const Args& args) {
   return output;
 }
 
+constexpr std::array check_flags = {
+    FlagSpec{.name = "--leaks", .kind = FlagKind::toggle},
+};
+
 constexpr std::string_view check_usage =
-    R"(jr check        Report what's wrong in the store, and how to fix it.
+    R"(jr check [--leaks [FILE | -]]
+    Report what's wrong in the store, and how to fix it. With --leaks, find
+    item IDs in a file or stdin instead, before others read it.
 )";
 
 constexpr std::string_view check_details =
@@ -186,13 +263,20 @@ for the first such line in a file. A project without items gets one too: maybe
 it was added by mistake. Nothing goes wrong if you leave them.
 
 Exits with 1 if there are errors, and with 0 if not.
+
+    --leaks    Look for item IDs in a text instead: code, or a commit message.
+               Your items are private, so an ID means nothing to others.
+
+--leaks finds every full ID, and every # with a shorter one, such as #A4K, also
+inside code and words. Only IDs of items in your store count. Without a file, or
+with -, it reads stdin. Exits with 1 if it finds any, and with 0 if not.
 )";
 
 } // namespace
 
 Command check_command() {
   return {.name = "check",
-          .flags = {},
+          .flags = check_flags,
           .handler = check,
           .usage = check_usage,
           .details = check_details};
