@@ -396,8 +396,11 @@ SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
   const std::optional<std::string> text =
       update_item(old_text, item, clear, &notes);
   if (!text) {
+    // Whether the new description is the only problem.
+    Item old_description = item;
+    old_description.description = old.description;
     const bool only_description =
-        item.logbook == old.logbook && item.comments == old.comments;
+        update_item(old_text, old_description, clear).has_value();
     const auto heading =
         std::ranges::find_if(current.findings, [](const Finding& finding) {
           return finding.key.starts_with("second-heading ");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cli/args.hpp"
+#include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/prefix_table.hpp"
 #include "core/snapshot.hpp"
@@ -25,6 +26,10 @@ std::string id_argument(const Args& args, const std::string& command);
 // message that lists the matches.
 Id find_id(const Snapshot& snapshot, const PrefixTable& ids,
            std::string_view text);
+
+// What find_id() throws for a `text` that stands for no ID, or for several.
+JrError no_single_match(const Snapshot& snapshot, const PrefixTable& ids,
+                        std::string_view text);
 
 // The IDs that `texts` stand for, as with find_id(). Each one once, in the
 // order given.

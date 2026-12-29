@@ -105,8 +105,8 @@ Nothing in =core= includes anything from another layer.
   =handle(id)= → shortest unique prefix, minimum 3.
 - Mentions: =find_mentions(text)= skips org code and whatever else can't be a
   mention (see design.org, "Soft links"); =expand_mentions(text, table)= rewrites
-  prefixes to full IDs or returns findings; =shorten_mentions(text, table)=
-  for display.
+  prefixes to full IDs and lists those that aren't exactly one item;
+  =shorten_mentions(text, table)= for display.
   =find_leaks(text, table)= for =check --leaks=: every full ID in the store,
   and every =#handle= that resolves to an item, anywhere in the text — unlike
   mentions, code spans are not skipped, since the text is usually code.
@@ -637,8 +637,10 @@ Test-first; each step ends in something that can be tried by hand.
    ordinary repos, by running git each time, and uses the path cache to notice
    changed root commits. =ls= and =ready= find the project in the path cache; the
    odd cases come in step 5.
-4. =find=, mentions (expansion, shortening), duplicate hint, =comment=,
-   =check --leaks=, the privacy reminder in bare =jr=.
+4. First what jumpring's own backlog needs to move into jr: expanding mentions,
+   =check --leaks= (also called by this repo's git hooks) and =comment=. Then
+   =find=, the other uses of mentions (shortening, "mentioned in", the warning
+   in =check=), duplicate hint, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,
    history rewrites), =jr project rename=, =--local= and marking of global
    items.

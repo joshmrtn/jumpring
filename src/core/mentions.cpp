@@ -4,7 +4,9 @@
 #include "core/org_lines.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace jumpring {
@@ -179,18 +181,29 @@ std::optional<std::size_t> find_address_end(std::string_view text,
   return std::min(text.find_first_of(" \t\r\n<>[]", begin), text.size());
 }
 
+// Whether a word starts at `position`: nothing is right before it but opening
+// brackets, quotes and org's * for bold, as in (#A4K). Not in url(#A4K).
+bool starts_word(std::string_view text, std::size_t position) {
+  constexpr std::array<std::string_view, 8> openers = {
+      "(", "[", "{", "\"", "'", "*", "\u201c", "\u2018"};
+  std::string_view before = text.substr(0, position);
+  while (true) {
+    const auto opener = std::ranges::find_if(
+        openers, [&](std::string_view o) { return before.ends_with(o); });
+    if (opener == openers.end()) {
+      break;
+    }
+    before.remove_suffix(opener->size());
+  }
+  return before.empty() ||
+         std::string_view(" \t\r\n").find(before.back()) != before.npos;
+}
+
 bool is_mention(std::string_view text, std::size_t position,
                 std::string_view word) {
-  if (!is_handle(word) || is_other_letter(text, position + 1 + word.size())) {
-    return false;
-  }
-  if (position == 0) {
-    return true;
-  }
-  const char before = text[position - 1];
-  return !is_word_character(before) && before != '/' && before != '&' &&
-         before != '#' &&
-         (position == 1 || !is_other_letter(text, position - 2));
+  return is_handle(word) &&
+         !is_other_letter(text, position + 1 + word.size()) &&
+         starts_word(text, position);
 }
 
 // Adds the mentions in a part of `text`: a paragraph, a table cell, a link's
@@ -272,6 +285,28 @@ std::vector<Mention> find_mentions(std::string_view text) {
   }
   finish_paragraph();
   return mentions;
+}
+
+ExpandedMentions expand_mentions(std::string_view text,
+                                 const PrefixTable& ids) {
+  ExpandedMentions result;
+  std::size_t copied = 0; // how much of `text` is in the result
+  for (const Mention& mention : find_mentions(text)) {
+    const std::span<const Id> matches = ids.resolve(mention.handle);
+    if (matches.size() != 1) {
+      result.unresolved.push_back(mention);
+      continue;
+    }
+    if (mention.handle.size() < Id::length) {
+      result.expanded.push_back(mention);
+    }
+    const std::size_t begin = mention.position + 1; // after the #
+    result.text += text.substr(copied, begin - copied);
+    result.text += matches.front().text();
+    copied = begin + mention.handle.size();
+  }
+  result.text += text.substr(copied);
+  return result;
 }
 
 } // namespace jumpring

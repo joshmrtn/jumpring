@@ -2,6 +2,7 @@
 #include "cli/commands.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
+#include "cli/item_mentions.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
@@ -93,12 +94,13 @@ Output set_status(Context& context, const Args& args,
     check_can_be_done(old, ids.handle(id));
   }
 
-  const Item item = with_status(old, status, invocation);
+  Item item = with_status(old, status, invocation);
+  const std::string mentions = expand_item_mentions(before, ids, item);
   const Snapshot after = before.with(item);
   const std::string warnings = check_change(before, after, id);
   const SavedItem saved = save_item(store, old, item, lock);
   return {.out = item_line(after, ids, id) + "\n",
-          .err = warnings + removed_lines(saved.removed)};
+          .err = mentions + warnings + removed_lines(saved.removed)};
 }
 
 Output done(Context& context, const Args& args) {

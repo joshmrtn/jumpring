@@ -217,3 +217,15 @@ TEST_CASE("dep explains how to write it") {
         "error: dep can't do \"blocks\", only needs and rm: jr dep A4K needs "
         "B7Q, or: jr dep A4K rm B7Q\n");
 }
+
+TEST_CASE("dep expands the short mentions in the item, and says so") {
+  TestCli cli;
+  const std::string before = put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "TODO Set up mail");
+  jumpring::write_file(item_file(cli, "A4K7QZ2M"), before + "See #b7q, #perf");
+
+  const Output output = cli.run({"dep", "A4K", "needs", "B7Q"});
+  CHECK(output.err == "#b7q -> B7Q TODO Set up mail\n");
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with(":END:\nSee #B7QM2D9X, #perf"));
+}

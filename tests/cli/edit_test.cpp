@@ -498,3 +498,74 @@ TEST_CASE("edit --proj refuses to make a path point into another project") {
       ":PROJECT:  wepapp\n:FILES:    src/auth/\n");
   edited(cli, {"--proj", "webapp"});
 }
+
+TEST_CASE("edit -d stores mentions as full IDs, and says what they are") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  put(cli, "B7QM2D9X", "TODO Test it");
+  Output output = cli.run({"edit", "A4K", "-d", "After #b7q, not #A4K"});
+  CHECK(output.err == "#b7q -> B7Q TODO Test it\n#A4K -> A4K TODO Ship it\n");
+  CHECK(output.exit_code == ExitCode::success);
+  const std::string text =
+      item_text("TODO Ship it", "", "", "After #B7QM2D9X, not #A4K7QZ2M\n");
+  CHECK(file_text(cli, "A4K7QZ2M") == text);
+
+  output = cli.run({"edit", "A4K", "-d", "After #B7Q, not #A4K7QZ2M"});
+  CHECK(output.err == "#B7Q -> B7Q TODO Test it\nA4K is already like that\n");
+  CHECK(file_text(cli, "A4K7QZ2M") == text);
+}
+
+TEST_CASE("edit -d refuses mentions that aren't exactly one item") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it");
+  CHECK(refusal(cli, {"-d", "#perf"}, ExitCode::not_found) ==
+        "error: can't save these mentions in the description:\n"
+        "no item has an ID that starts with \"#perf\"\n"
+        "If one isn't meant as a mention, mark it as code: =#perf=\n");
+}
+
+TEST_CASE("edit expands the short mentions that the item has already") {
+  TestCli cli;
+  put(cli, "B7QM2D9X", "TODO Test it");
+  const std::string start = "See #b7q and #perf.\r\n** Comments\n";
+  const std::string comment = "*** [2026-12-20 Sun 09:12]\nOr =#B7Q=, #B7Q";
+  put_text(cli, item_text("TODO Ship it", "", "", start + comment));
+  const Output output = cli.run({"edit", "A4K", "-p", "1"});
+  CHECK(output.err == "#b7q -> B7Q TODO Test it\n");
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(file_text(cli, "A4K7QZ2M") ==
+        item_text("TODO [#A] Ship it", "", "",
+                  "See #B7QM2D9X and #perf.\r\n** Comments\n"
+                  "*** [2026-12-20 Sun 09:12]\nOr =#B7Q=, #B7QM2D9X"));
+}
+
+TEST_CASE("edit expands no mentions if there's nothing to change") {
+  TestCli cli;
+  const std::string text = item_text("TODO Ship it", "", "", "See #A4K.\n");
+  put_text(cli, text);
+  const Output output = cli.run({"edit", "A4K", "-t", "Ship it"});
+  CHECK(output.err == "A4K is already like that\n");
+  CHECK(file_text(cli, "A4K7QZ2M") == text);
+}
+
+TEST_CASE("edit -d expands a mention even if the text is what's stored") {
+  TestCli cli;
+  put(cli, "B7QM2D9X", "TODO Test it");
+  put_text(cli, item_text("TODO Ship it", "", "", "See #b7q.\n"));
+  const Output output = cli.run({"edit", "A4K", "-d", "See #b7q."});
+  CHECK(output.err == "#b7q -> B7Q TODO Test it\n");
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(file_text(cli, "A4K7QZ2M") ==
+        item_text("TODO Ship it", "", "", "See #B7QM2D9X.\n"));
+}
+
+TEST_CASE("edit -d names a second heading even if a comment has a mention") {
+  TestCli cli;
+  put(cli, "B7QM2D9X", "TODO Test it");
+  put_text(cli, item_text("TODO Ship it", "", "",
+                          "* DONE Ship it\n** Comments\n"
+                          "*** [2026-12-20 Sun 09:12]\nSee #b7q.\n"));
+  CHECK(refusal(cli, {"-d", "new"})
+            .find("a new description would delete what's at line 6") !=
+        std::string::npos);
+}

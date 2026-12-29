@@ -1,22 +1,39 @@
 #include "core/mentions.hpp"
 
+#include "core/id.hpp"
+#include "core/prefix_table.hpp"
 #include "doctest/doctest.h"
 
 #include <string>
 #include <string_view>
+#include <vector>
 
+using jumpring::ExpandedMentions;
+using jumpring::Id;
 using jumpring::Mention;
+using jumpring::PrefixTable;
 
 namespace {
 
-// The handles in `text`, so a failing CHECK prints them.
-std::string found(std::string_view text) {
+// The handles, so a failing CHECK prints them.
+std::string handles(const std::vector<Mention>& mentions) {
   std::string joined;
-  for (const Mention& mention : jumpring::find_mentions(text)) {
+  for (const Mention& mention : mentions) {
     joined += joined.empty() ? "" : " ";
     joined += mention.handle;
   }
   return joined;
+}
+
+std::string found(std::string_view text) {
+  return handles(jumpring::find_mentions(text));
+}
+
+// Two of the IDs start with C3K.
+PrefixTable some_ids() {
+  return PrefixTable(
+      {Id::parse("A4K7QZ2M").value(), Id::parse("B7QM2D9X").value(),
+       Id::parse("C3K00000").value(), Id::parse("C3KZZZZZ").value()});
 }
 
 } // namespace
@@ -49,7 +66,7 @@ TEST_CASE("A color or a number is never a mention") {
 
 TEST_CASE("Punctuation can be next to a mention") {
   CHECK(found("(#A4K) \"#B7Q\", #C3K's #E5K-ish") == "A4K B7Q C3K E5K");
-  CHECK(found("\u201c#A4K\u201d\u2014#B7Q\u2014") == "A4K B7Q");
+  CHECK(found("\u201c#A4K\u201d #B7Q\u2014") == "A4K B7Q");
   CHECK(found("*#A4K* #B7Q/#C3K") == "A4K B7Q");
 }
 
@@ -76,9 +93,9 @@ TEST_CASE("Inline code has no mentions") {
 }
 
 TEST_CASE("Inline code starts and ends as in org") {
-  CHECK(found("a=#A4K= [=#A4K=]") == "A4K A4K");
+  CHECK(found("a=x #A4K= [=x #A4K=]") == "A4K A4K");
   CHECK(found("= #A4K =") == "A4K");
-  CHECK(found("=#A4K") == "A4K");
+  CHECK(found("=x #A4K") == "A4K");
   CHECK(found("=a= #A4K =b=") == "A4K");
   CHECK(found("=a=#CSS= #A4K") == "A4K"); // the 2nd = has a # after it
 }
@@ -107,7 +124,7 @@ TEST_CASE("Code blocks have no mentions") {
 
 TEST_CASE("Other blocks and lines can have mentions") {
   CHECK(found("#+begin_quote\n#A4K\n#+end_quote") == "A4K");
-  CHECK(found("- : #A4K\n:#B7Q") == "A4K B7Q");
+  CHECK(found("- : #A4K\n:x #B7Q") == "A4K B7Q");
 }
 
 TEST_CASE("A block without its end line is ordinary text") {
@@ -137,4 +154,43 @@ TEST_CASE("Letters with accents are part of a word") {
 
 TEST_CASE("A block's end line has nothing after its name") {
   CHECK(found("#+begin_src css\n#+end_src x\n#CSS\n#+end_src") == "");
+}
+
+TEST_CASE("expand_mentions writes full IDs, and changes nothing else") {
+  const std::string_view text =
+      "#A4K, #b7qm\r\n\n| #a4k |  =#A4K= C#A4K\t#c3kz";
+  const ExpandedMentions result = jumpring::expand_mentions(text, some_ids());
+  CHECK(result.text == "#A4K7QZ2M, #B7QM2D9X\r\n\n| #A4K7QZ2M |  =#A4K= "
+                       "C#A4K\t#C3KZZZZZ");
+  CHECK(handles(result.expanded) == "A4K b7qm a4k c3kz");
+  CHECK(result.unresolved.empty());
+}
+
+TEST_CASE("expand_mentions leaves what isn't exactly one item") {
+  const std::string_view text = "#C3K #perf #PERF2222 #A4K";
+  const ExpandedMentions result = jumpring::expand_mentions(text, some_ids());
+  CHECK(result.text == "#C3K #perf #PERF2222 #A4K7QZ2M");
+  CHECK(handles(result.expanded) == "A4K");
+  CHECK(handles(result.unresolved) == "C3K perf PERF2222");
+}
+
+TEST_CASE("expand_mentions doesn't count a full ID as expanded") {
+  const ExpandedMentions result =
+      jumpring::expand_mentions("#A4K7QZ2M #a4k7qz2m", some_ids());
+  CHECK(result.text == "#A4K7QZ2M #A4K7QZ2M");
+  CHECK(result.expanded.empty());
+  CHECK(result.unresolved.empty());
+}
+
+TEST_CASE("A mention is a word of its own, so nothing is right before the #") {
+  CHECK(found("see#A4K see:#A4K see-#A4K #A4K,#B7Q x.#C3K") == "A4K");
+  CHECK(found("file:a.org::#A4K <file:my notes.org::#A4K>") == "");
+  CHECK(found("`#A4K` =#A4K \u2014#A4K [[x]]#A4K") == "");
+  CHECK(found("a #A4K\n#B7Q\t#C3K") == "A4K B7Q C3K");
+}
+
+TEST_CASE("Opening brackets, quotes and stars can be before a mention") {
+  CHECK(found("(#A4K) [#B7Q] {#C3K} \"#E5K\" '#G7H'") == "A4K B7Q C3K E5K G7H");
+  CHECK(found("\u201c#A4K\u201d \u2018#B7Q\u2019 (*#C3K*)") == "A4K B7Q C3K");
+  CHECK(found("url(#A4K) find(\"#B7Q\") a*#C3K") == "");
 }

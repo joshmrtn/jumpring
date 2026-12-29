@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/prefix_table.hpp"
+
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -21,7 +24,8 @@ struct Mention {
 //   that start with a colon and a space. A block without its end line is
 //   ordinary text;
 // - the target of a link in [[...]], and web addresses;
-// - a # right after a letter, digit, _, /, & or another #, as in C# and &#xAB;
+// - a # inside a word, as in C#, file:notes.org::#perf and url(#perf). Only
+//   opening brackets, quotes and * can come between a space and the #;
 // - what starts_like_color(), such as #FFF or #142: jr makes no such IDs.
 //
 // This finds code where org does in ordinary text, but it isn't a full org
@@ -29,5 +33,18 @@ struct Mention {
 // and #+HTML: lines, and if a = or ~ or a block is never closed, it can end the
 // text around that later than org.
 std::vector<Mention> find_mentions(std::string_view text);
+
+struct ExpandedMentions {
+  std::string text = {};
+  // The mentions below point into the text that was given, not the new one.
+  // Only those shorter than a full ID:
+  std::vector<Mention> expanded = {};
+  // Those that stand for no ID, or for several:
+  std::vector<Mention> unresolved = {};
+};
+
+// `text` with each mention that stands for exactly one ID in `ids` written as
+// that full ID: #A4K or #a4k as #A4K7QZ2M. Nothing else in the text changes.
+ExpandedMentions expand_mentions(std::string_view text, const PrefixTable& ids);
 
 } // namespace jumpring

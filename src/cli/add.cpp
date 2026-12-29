@@ -3,6 +3,7 @@
 #include "cli/date_value.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
+#include "cli/item_mentions.hpp"
 #include "cli/long_text.hpp"
 #include "cli/one_line.hpp"
 #include "cli/open_store.hpp"
@@ -144,12 +145,14 @@ Output add(Context& context, const Args& args) {
       by_default && !project && repo && has_unknown_roots(registry, *repo);
   const Snapshot snapshot = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();
+  check_mentions(snapshot, ids, text, "the description");
 
   std::mt19937_64 rng(invocation.seed);
   const Id id = Id::generate(rng, ids.ids());
   Item item = new_item(id, invocation, args, std::move(text));
   item.needs = find_ids(snapshot, ids, args.values("--needs"));
   item.projects = std::move(*projects);
+  const std::string mentions = expand_item_mentions(snapshot, ids, item);
 
   const std::string warnings = check_change(snapshot, snapshot.with(item), id);
   if (project || (repo && new_roots)) {
@@ -175,7 +178,7 @@ Output add(Context& context, const Args& args) {
   if (repo && (by_default || project)) {
     remember_repo(store, {.path = repo->path, .roots = roots});
   }
-  return {.out = ids.handle(id) + "\n", .err = warnings};
+  return {.out = ids.handle(id) + "\n", .err = mentions + warnings};
 }
 
 constexpr std::string_view add_usage =
@@ -187,7 +190,8 @@ constexpr std::string_view add_usage =
 constexpr std::string_view add_details =
     R"(Flags:
     -s SUMMARY    one line on what it's about; lists show it next to the title
-    -d TEXT       the description, of any length; -d - reads it from stdin
+    -d TEXT       the description, of any length; -d - reads it from stdin.
+                  #A4K in it mentions that item.
     -p 1-3        priority: 1 is the most urgent, and none counts as 2
     --sched DATE  the day to start: jr ready leaves it out until then
     --due DATE    the deadline
