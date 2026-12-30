@@ -1,4 +1,5 @@
 #include "cli/args.hpp"
+#include "cli/author.hpp"
 #include "cli/commands.hpp"
 #include "cli/date_value.hpp"
 #include "cli/findings.hpp"
@@ -14,7 +15,6 @@
 #include "core/finding.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
-#include "core/org_lines.hpp"
 #include "core/prefix_table.hpp"
 #include "core/registry.hpp"
 #include "core/snapshot.hpp"
@@ -82,15 +82,6 @@ std::optional<Timestamp> date(const Invocation& invocation, const Args& args,
     return std::nullopt;
   }
   return Timestamp{.date = date_value(*text, invocation.today, flag)};
-}
-
-// Who runs jr, if JR_AUTHOR says so.
-std::optional<std::string> author(const Invocation& invocation) {
-  const auto name = invocation.env.find("JR_AUTHOR");
-  if (name == invocation.env.end() || trim(name->second).empty()) {
-    return std::nullopt;
-  }
-  return one_line(name->second, "JR_AUTHOR");
 }
 
 Item new_item(const Id& id, const Invocation& invocation, const Args& args,
