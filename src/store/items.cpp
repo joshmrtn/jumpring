@@ -396,17 +396,30 @@ SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
   const std::optional<std::string> text =
       update_item(old_text, item, clear, &notes);
   if (!text) {
-    // Whether the new description is the only problem.
+    // Whether it works without the new description, or without new comments.
     Item old_description = item;
     old_description.description = old.description;
     const bool only_description =
         update_item(old_text, old_description, clear).has_value();
+    Item no_new_comments = item;
+    if (item.comments.size() > old.comments.size()) {
+      no_new_comments.comments.erase(no_new_comments.comments.begin() +
+                                         std::ssize(old.comments),
+                                     no_new_comments.comments.end());
+    }
+    const bool only_comments =
+        update_item(old_text, no_new_comments, clear).has_value();
     const auto heading =
         std::ranges::find_if(current.findings, [](const Finding& finding) {
           return finding.key.starts_with("second-heading ");
         });
     if (only_description && heading != current.findings.end()) {
       throw cant_save(item.id, "a new description would delete what's at " +
+                                   heading->message + " (" + heading->fix +
+                                   ")");
+    }
+    if (only_comments && heading != current.findings.end()) {
+      throw cant_save(item.id, "a new comment would go into what's at " +
                                    heading->message + " (" + heading->fix +
                                    ")");
     }

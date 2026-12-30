@@ -11,6 +11,7 @@ namespace jumpring {
 
 Command add_command();
 Command check_command();
+Command comment_command();
 Command dep_command();
 Command done_command();
 Command drop_command();
