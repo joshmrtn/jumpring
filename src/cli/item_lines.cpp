@@ -95,7 +95,7 @@ std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,
                       const Id& id) {
   if (const Item* const item = snapshot.find(id)) {
     return ids.handle(id) + ' ' + std::string(status_word(item->status)) + ' ' +
-           item->summary.value_or(item->title);
+           item->title;
   }
   if (snapshot.is_unreadable(id)) {
     return ids.handle(id) + " unreadable";

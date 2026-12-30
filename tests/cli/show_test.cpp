@@ -62,7 +62,7 @@ TEST_CASE("show lists what blocks the item and what it blocks on top") {
   put(cli, "C2MZZZZZ", "TODO Set up mail");
   put(cli, "D5NZZZZZ", "TODO Ship it", ":NEEDS:    A4K7QZ2M\n");
   CHECK(shown(cli, "A4K") == "# blocked by: C2M TODO Set up mail\n"
-                             "# blocked by: B7Q TODO JWT or opaque?\n"
+                             "# blocked by: B7Q TODO Pick a format\n"
                              "# blocks: D5N TODO Ship it\n"
                              "\n" +
                                  text);
@@ -151,7 +151,7 @@ TEST_CASE("show lists the matches of an ambiguous ID") {
   CHECK(failure(cli, {"show", "#a4k"}, ExitCode::ambiguous_id) ==
         "error: \"#a4k\" can be any of these:\n"
         "  A4K7 TODO Fix the login page\n"
-        "  A4KM note In short\n");
+        "  A4KM note A finding\n");
 }
 
 TEST_CASE("show needs one ID") {

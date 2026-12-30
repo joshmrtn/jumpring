@@ -66,7 +66,7 @@ TEST_CASE("edit changes what the flags name, and prints the item") {
   const Output output = cli.run({"edit", "#a4k", "-t", " Ship 1.0 ", "-s",
                                  "The first release", "-d", "Tag it.", "-p",
                                  "1", "--sched", "+1d", "--due", "2027-01-04"});
-  CHECK(output.out == "A4K TODO The first release\n");
+  CHECK(output.out == "A4K TODO Ship 1.0\n");
   CHECK(output.err.empty());
   CHECK(output.exit_code == ExitCode::success);
   CHECK(file_text(cli, "A4K7QZ2M") ==

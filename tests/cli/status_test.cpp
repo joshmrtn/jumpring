@@ -63,7 +63,7 @@ TEST_CASE("done and drop change the keyword and record when") {
                                            "DONE [#A] Fix the login page",
                                            std::string("CLOSED: ") + now));
 
-  CHECK(done_well(cli, {"drop", "#b7q"}) == "B7Q DROPPED For the alerts\n");
+  CHECK(done_well(cli, {"drop", "#b7q"}) == "B7Q DROPPED Set up mail\n");
   CHECK(file_text(cli, "B7QM2D9X") == text("B7QM2D9X", "DROPPED Set up mail",
                                            std::string("CLOSED: ") + now,
                                            ":SUMMARY:  For the alerts\n"));

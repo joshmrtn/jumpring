@@ -36,9 +36,9 @@ JrError no_single_match(const Snapshot& snapshot, const PrefixTable& ids,
 std::vector<Id> find_ids(const Snapshot& snapshot, const PrefixTable& ids,
                          const std::vector<std::string>& texts);
 
-// The item in one line, without a newline: "A4K TODO Fix the login page". Has
-// the summary if there is one, else the title. A note has "note" for a status.
-// Without an item, it says "unreadable" or "missing" instead.
+// The item in one line, without a newline: "A4K TODO Fix the login page". A
+// note has "note" for a status. Without the summary: the line only says which
+// item it is. Without an item, it says "unreadable" or "missing" instead.
 std::string item_line(const Snapshot& snapshot, const PrefixTable& ids,
                       const Id& id);
 
