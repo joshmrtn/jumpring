@@ -359,12 +359,13 @@ Decision Record (ADR) in
   blocks the call with the finding as the reason, so the agent rewrites it
   before it reaches a file. A git pre-commit/commit-msg hook is the backstop
   for anything written by hand.
-- *Scope:* the hook and the shipped git-hook script check only files inside
+- *Scope:* the hook and the git-hook script check only files inside
   a git repo (tracked or not, since untracked files can be committed later),
   never anything under =JR_DIR=, and never a repo whose project is marked
   private (=:PRIVATE:= on its line in =projects.org=, e.g. a personal
-  notes repo that links to items on purpose). =check --leaks= itself checks
-  whatever text it's given.
+  notes repo that links to items on purpose). The git-hook script doesn't
+  read =:PRIVATE:=; there, such a repo opts out in its git config.
+  =check --leaks= itself checks whatever text it's given.
 - *Reminder for agents:* bare =jr= ends with one line restating the rule. It is
   shown when stdout isn't a terminal (an agent's shell), and always in an
   overview delivered through a hook (SessionStart, SubagentStart), so a
@@ -960,12 +961,14 @@ survey, each confirmed when its translator is built:
   set; their added context is documented as going next to the tool result,
   which implies the subagent sees it (confirmed by a test when built).
 - *PreToolUse on Edit, Write and NotebookEdit, and on Bash or PowerShell
-  running =git commit= → leak check* of =new_string= / =content= / the commit
-  message, within the scope in
+  running =git commit= or a =gh= command that posts text (a pull request, an
+  issue, a comment) → leak check* of =new_string= / =content= / the message or
+  posted text, within the scope in
   [[*Privacy: items never appear in public content]]. On a finding it denies
   the call with the finding as =permissionDecisionReason=, which the agent
   sees and acts on. A commit message is only visible in the command for =-m=
-  or a heredoc; =-F= and editor commits fall to the git hook.
+  or a heredoc; =-F= and editor commits fall to the git hook. Git hooks never
+  see what =gh= posts, so for that this is the only check.
 - *Stop → handoff comment.* Stop fires for the main agent at the end of every
   turn, when control returns to the user (not on an interrupt; an API error
   fires =StopFailure= instead). Starting rule, to be tuned: ask only when the
@@ -982,7 +985,14 @@ survey, each confirmed when its translator is built:
   that's =env= in Claude Code's =settings.json=; whether the plugin can set it
   too is checked when it's built.
 - *git pre-commit / commit-msg → =jumpring check --leaks=* on added lines and
-  the message, as the backstop for human-written text. Opt-in per repo.
+  the message, as the backstop for human-written text. It's one script,
+  =contrib/git-hooks/jumpring-leaks=, set up once per machine as a hook in the
+  user's =~/.gitconfig= (Git 2.54 or later). It then checks every repo, next to
+  the repo's own hooks. A repo opts out with
+  =git config hook.jumpring-leaks.enabled false=. Without a store it does
+  nothing. If there is one but the check can't run, it stops the commit
+  (=--no-verify= skips it). It also checks the names of new files, but not
+  what's in files that git sees as binary, such as UTF-16 text.
 
 ** Later
 - *Items attached to commands.* Footguns often live in commands, not files

@@ -1,0 +1,124 @@
+#!/bin/sh
+# Rejects a commit that mentions your private jumpring items, in the lines it
+# adds or in its message. Needs Git 2.54 or later, which can take hooks from
+# its config: set up once in ~/.gitconfig, it checks every repo on the machine,
+# next to the hooks a repo has itself.
+#
+#   [hook "jumpring-leaks"]
+#       event = pre-commit
+#       event = commit-msg
+#       command = /path/to/contrib/git-hooks/jumpring-leaks
+#
+# For a repo that mentions items on purpose, such as private notes:
+#   git config hook.jumpring-leaks.enabled false
+
+fail() {
+  echo "jumpring-leaks: $1" >&2
+  exit 1
+}
+
+# Without a store, there's nothing to leak. On Windows, jumpring takes the home
+# directory from USERPROFILE, and HOME can be another one.
+home=$HOME
+if command -v cygpath >/dev/null 2>&1 && [ -n "$USERPROFILE" ]; then
+  home=$(cygpath -u "$USERPROFILE")
+fi
+if ! store=$(cd "${JR_DIR:-$home/.jr}" 2>/dev/null && pwd -P); then
+  [ -z "$JR_DIR" ] ||
+    echo "jumpring-leaks: not checked: can't open JR_DIR, $JR_DIR" >&2
+  exit 0
+fi
+
+# IDs belong in the store, which can be a git repo too, or be inside one. Git
+# runs hooks from the top of the repo. -ef asks if two paths are the same
+# folder, since on Windows the same one can be spelled in several ways.
+dir=$(pwd -P)
+while :; do
+  [ "$dir" -ef "$store" ] && exit 0
+  [ "$dir" = "${dir%/*}" ] && break
+  dir=${dir%/*}
+done
+dir=$store
+inside= # the store's path in this repo, if it's in it
+while [ -n "$dir" ]; do
+  if [ "$dir" -ef . ]; then
+    inside=${store#"$dir"/}
+    break
+  fi
+  [ "$dir" = "${dir%/*}" ] && break
+  dir=${dir%/*}
+done
+
+command -v jumpring >/dev/null 2>&1 ||
+  fail "commit stopped: there are items in $store, but jumpring isn't on PATH"
+
+# commit-msg gets the file with the message; pre-commit gets no arguments.
+if [ $# -gt 0 ]; then
+  # With commit.verbose, git's ">8" line and the whole diff follow the message.
+  # Lines that start with # stay in: with -m, they're part of the message.
+  text=$(sed '/^.* -\{24\} >8 -\{24\}$/,$d' "$1") ||
+    fail "commit stopped: can't read the message"
+  if ! found=$(printf '%s\n' "$text" | jumpring check --leaks - 2>&1); then
+    echo "jumpring-leaks: commit message rejected" >&2
+    printf '%s\n' "$found" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+# git diff of what's staged, without the store. The empty tree as the source of
+# attributes: a file marked -diff there would only give "Binary files differ".
+staged() {
+  git --attr-source="$no_files" -c core.quotePath=false diff --cached \
+      --no-color --no-ext-diff --no-textconv --submodule=short "$@" \
+      -- . ${inside:+":(top,exclude,icase,literal)$inside"}
+}
+no_files=$(git hash-object -t tree --stdin </dev/null) &&
+  names=$(staged --name-only --diff-filter=ACR) &&
+  diff=$(staged --unified=0 --inter-hunk-context=0 \
+           --src-prefix=a/ --dst-prefix=b/) ||
+  fail "commit stopped: git diff failed"
+
+# Prints what the commit adds: names of new files, then lines. Or, with
+# "places", where each of those is, in the same order.
+added() {
+  printf '%s\n\n%s\n' "$names" "$diff" |
+    LC_ALL=C awk -v want="$1" '
+      # The names end at the first empty line.
+      !in_diff {
+        if ($0 == "") in_diff = 1
+        else print (want == "places" ? "file name" : $0)
+        next
+      }
+      # Inside a hunk, count lines: an added "++ x" looks like a header.
+      removed > 0 && /^-/ { removed--; next }
+      added > 0 && /^\+/ {
+        print (want == "places" ? file ":" line : substr($0, 2))
+        added--; line++; next
+      }
+      /^\+\+\+ / { file = substr($0, 7); sub(/\t$/, "", file) }
+      # @@ -12,3 +14,2 @@: 3 lines removed, and 2 added from line 14. No
+      # number after the comma means 1.
+      /^@@ / {
+        n = split(substr($2, 2), old, ","); removed = n > 1 ? old[2] : 1
+        n = split(substr($3, 2), new, ","); added = n > 1 ? new[2] : 1
+        line = new[1]
+      }'
+}
+
+text=$(added text) || fail "commit stopped: awk failed"
+if ! found=$(printf '%s\n' "$text" | jumpring check --leaks - 2>&1); then
+  echo "jumpring-leaks: commit rejected" >&2
+  # jumpring counts lines in what it was given; turn those into file:line.
+  { added places; echo; printf '%s\n' "$found"; } |
+    LC_ALL=C awk '
+      !listed && $0 == "" { listed = 1; next }
+      !listed { place[NR] = $0; next }
+      /^line [0-9]+: / {
+        n = $2 + 0
+        sub(/^line [0-9]+/, "")
+        $0 = place[n] $0
+      }
+      { print }' >&2
+  exit 1
+fi

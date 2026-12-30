@@ -520,7 +520,7 @@ docs/           design.org  architecture.org  adr/
 .githooks/      pre-commit  commit-msg   (this repo's own dev hooks)
 plugin/         Claude Code plugin: hook settings, sync commands,
                 marketplace file
-contrib/git-hooks/   opt-in leak-check hooks for users' repos
+contrib/git-hooks/   leak-check hook for a user's ~/.gitconfig
 Makefile
 #+end_example
 
@@ -639,7 +639,7 @@ Test-first; each step ends in something that can be tried by hand.
    changed root commits. =ls= and =ready= find the project in the path cache; the
    odd cases come in step 5.
 4. First what jumpring's own backlog needs to move into jr: expanding mentions,
-   =check --leaks= (also called by this repo's git hooks) and =comment=. Then
+   =check --leaks= (with the git hook that calls it) and =comment=. Then
    =find=, the other uses of mentions (shortening, "mentioned in", the warning
    in =check=), duplicate hint, the privacy reminder in bare =jr=.
 5. Repo recognition and the registry (incl. shallow clones, no-commit repos,
@@ -653,7 +653,6 @@ Test-first; each step ends in something that can be tried by hand.
    recipes from design.org's Integrations section: SessionStart (incl. after
    compaction), =about= on Read/Edit, SubagentStart, the leak check (with
    its scope and =:PRIVATE:=), the Stop handoff. Then the plugin (hook
-   settings, sync commands, marketplace file) and the git-hook leak
-   backstop. Recheck field names against the current hooks docs first,
-   capture real hook payloads as test fixtures, and test where a subagent's
-   tool-hook context lands.
+   settings, sync commands, marketplace file). Recheck field names against
+   the current hooks docs first, capture real hook payloads as test fixtures,
+   and test where a subagent's tool-hook context lands.
