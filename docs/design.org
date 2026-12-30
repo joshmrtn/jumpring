@@ -788,7 +788,7 @@ jr find TEXT [--local] [--proj NAME|all]... [-n N]
                                     comments
 jr show ID                          org file + blocked-by / blocks / mentioned-in
 jr about PATH [--once KEY]          open items attached to PATH or a parent dir
-jr comment ID [TEXT | -d -]
+jr comment ID TEXT|-d TEXT|-d -     add a comment; without a text, an error
 jr check [--leaks [FILE|-]]         validate the store, or scan text for item IDs
 jr project rename OLD NEW
 jr help [COMMAND]                   also jr --help, jr COMMAND --help, and -h
