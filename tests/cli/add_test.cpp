@@ -806,7 +806,7 @@ TEST_CASE("add -d stores mentions as full IDs, and says what they are") {
                "See #a4k, #A4K, #B7QM2D9X and =#A4K=.\nAlso #b7q."});
   CHECK(output.exit_code == ExitCode::success);
   CHECK(output.err == "#a4k -> A4K TODO Ship it\n"
-                      "#b7q -> B7Q note What is slow\n");
+                      "#b7q -> B7Q note Speed\n");
   bool stored = false;
   for (const Item& item : items_in(cli.store())) {
     stored = stored || item.description ==

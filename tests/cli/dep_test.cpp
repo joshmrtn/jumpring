@@ -50,10 +50,10 @@ TEST_CASE("dep adds and removes a dependency") {
 
   CHECK(done_well(cli, {"dep", "A4K", "needs", "B7Q"}) ==
         "A4K TODO Ship it\n"
-        "  needs B7Q TODO For the alerts\n");
+        "  needs B7Q TODO Set up mail\n");
   CHECK(done_well(cli, {"dep", "a4k7qz2m", "needs", "#c2m"}) ==
         "A4K TODO Ship it\n"
-        "  needs B7Q TODO For the alerts\n"
+        "  needs B7Q TODO Set up mail\n"
         "  needs C2M DONE Pick a name\n");
   const std::string both = file_text(cli, "A4K7QZ2M");
   CHECK(both.find(":NEEDS:    B7QM2D9X C2MZZZZZ\n") != std::string::npos);

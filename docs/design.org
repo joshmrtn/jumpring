@@ -514,7 +514,7 @@ Decision Record (ADR) in
   without a value is =-=, and control characters become spaces. See
   [[file:adr/0005-plain-tables-for-lists.org][ADR 0005]].
 - =show= prints the org file itself, with computed fields on top (blocked by /
-  blocks / mentioned in — each neighbor one line: ID, status, summary or title).
+  blocks / mentioned in — each neighbor one line: ID, status, title).
   Those lines start with =# =, so the output is still valid org. Blocked by and
   blocks only list unfinished items, and those that are missing or unreadable.
   A damaged file is printed too, with warnings on stderr: seeing it is the first
