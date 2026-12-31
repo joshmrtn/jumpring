@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/hook/leaks.hpp"
 #include "cli/hook/translator.hpp"
 #include "cli/run.hpp"
 #include "core/error.hpp"
@@ -24,6 +25,11 @@ const std::string& string_field(const Json& input, std::string_view key) {
                   ExitCode::invalid);
   }
   return value->text;
+}
+
+std::filesystem::path utf8_path(const std::string& text) {
+  // As char8_t, because Windows takes plain char for its old encoding.
+  return {std::u8string(text.begin(), text.end())};
 }
 
 namespace {
@@ -79,9 +85,6 @@ std::string problems_line(const Invocation& invocation) {
 
 // What an agent needs to start with: how to use jr, and what's there to do.
 HookAnswer introduce(Context& context) {
-  // Of a text above 10,000 characters, Claude Code only shows the agent the
-  // first 2,000, which would be just the help.
-  constexpr std::size_t max_text = 9'500;
   std::string text = problems_line(context.invocation);
   if (!text.empty()) {
     text += '\n';
@@ -92,27 +95,36 @@ HookAnswer introduce(Context& context) {
   // With what jr says on stderr: there, the agent wouldn't see it. Last, since
   // only that can be long: it names every damaged file.
   text += output.out + output.err;
-  if (std::string shorter = shorten_utf8(text, max_text); shorter != text) {
-    text = std::move(shorter) + '\n';
-  }
   return {.kind = HookAnswer::Kind::add_context, .text = std::move(text)};
 }
 
 HookAnswer answer(const Context& caller, const HookEvent& event) {
   // Where the agent works, which needn't be where the harness runs its hooks.
   Invocation there = caller.invocation;
-  // As char8_t, because Windows takes plain char for its old encoding.
-  there.cwd /=
-      std::filesystem::path(std::u8string(event.cwd.begin(), event.cwd.end()));
+  there.cwd /= utf8_path(event.cwd);
   Context context{.invocation = there, .commands = caller.commands};
   switch (event.kind) {
   case HookEvent::Kind::session_start:
   case HookEvent::Kind::subagent_start:
     return introduce(context);
+  case HookEvent::Kind::before_write:
+    return check_write(there, event);
   case HookEvent::Kind::other:
     break;
   }
   return {};
+}
+
+// The answer with its text cut off if it's long. Of a text above 10,000
+// characters, Claude Code only shows the agent the first 2,000: at a session's
+// start, that would be just the help.
+HookAnswer shortened(HookAnswer answer) {
+  constexpr std::size_t max_text = 9'500;
+  if (std::string shorter = shorten_utf8(answer.text, max_text);
+      shorter != answer.text) {
+    answer.text = std::move(shorter) + '\n';
+  }
+  return answer;
 }
 
 // Whatever goes wrong, the exit code is 1. Claude Code then shows the message
@@ -121,7 +133,7 @@ Output hook(Context& context, const Args& args) {
   try {
     const Translator translator = find_translator(args);
     const HookEvent event = translator.decode(read_input(context.invocation));
-    return {.out = translator.encode(event, answer(context, event))};
+    return {.out = translator.encode(event, shortened(answer(context, event)))};
   } catch (const std::exception& error) {
     return {.err = std::string("error: ") + error.what() + "\n",
             .exit_code = ExitCode::invalid};

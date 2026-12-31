@@ -1,4 +1,5 @@
 #include "cli/hook/translator.hpp"
+#include "core/error.hpp"
 #include "core/json.hpp"
 
 #include <string>
@@ -8,6 +9,33 @@
 namespace jumpring {
 
 namespace {
+
+// The write that a tool call will do. Kind::other if the tool isn't one that
+// writes files.
+HookEvent decode_tool_call(const Json& input) {
+  const std::string& tool = string_field(input, "tool_name");
+  const bool is_notebook = tool == "NotebookEdit";
+  if (tool != "Edit" && tool != "Write" && !is_notebook) {
+    return {};
+  }
+  const Json* found = input.find("tool_input");
+  if (found == nullptr) {
+    throw JrError("the hook's input has no tool_input", ExitCode::invalid);
+  }
+  const Json& call = *found;
+  HookEvent event = {
+      .kind = HookEvent::Kind::before_write,
+      .session = string_field(input, "session_id"),
+      .cwd = string_field(input, "cwd"),
+      .path = string_field(call, is_notebook ? "notebook_path" : "file_path")};
+  if (tool == "Edit") {
+    event.text = string_field(call, "new_string");
+    event.old_text = string_field(call, "old_string");
+  } else {
+    event.text = string_field(call, is_notebook ? "new_source" : "content");
+  }
+  return event;
+}
 
 HookEvent decode(const Json& input) {
   const std::string& name = string_field(input, "hook_event_name");
@@ -22,6 +50,9 @@ HookEvent decode(const Json& input) {
             .session = string_field(input, "session_id"),
             .cwd = string_field(input, "cwd")};
   }
+  if (name == "PreToolUse") {
+    return decode_tool_call(input);
+  }
   return {};
 }
 
@@ -32,6 +63,8 @@ std::string_view event_name(HookEvent::Kind kind) {
     return "SessionStart";
   case HookEvent::Kind::subagent_start:
     return "SubagentStart";
+  case HookEvent::Kind::before_write:
+    return "PreToolUse";
   case HookEvent::Kind::other:
     break;
   }
@@ -43,6 +76,11 @@ std::string encode(const HookEvent& event, const HookAnswer& answer) {
   case HookAnswer::Kind::add_context:
     return R"({"hookSpecificOutput":{"hookEventName":)" +
            json_string(event_name(event.kind)) + R"(,"additionalContext":)" +
+           json_string(answer.text) + "}}\n";
+  case HookAnswer::Kind::deny:
+    return R"({"hookSpecificOutput":{"hookEventName":)" +
+           json_string(event_name(event.kind)) +
+           R"(,"permissionDecision":"deny","permissionDecisionReason":)" +
            json_string(answer.text) + "}}\n";
   case HookAnswer::Kind::nothing:
     break;

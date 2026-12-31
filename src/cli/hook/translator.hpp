@@ -2,6 +2,8 @@
 
 #include "core/json.hpp"
 
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -15,6 +17,7 @@ struct HookEvent {
     other, // nothing that jr has an answer to; the other fields aren't set
     session_start,
     subagent_start, // an agent that the session's own agent started
+    before_write,   // the agent is about to change a file
   };
 
   Kind kind = Kind::other;
@@ -23,6 +26,13 @@ struct HookEvent {
   // Whether the session goes on after its context was summarized, so that the
   // agent may have lost what jr showed it before.
   bool after_compaction = false;
+
+  // For before_write:
+  std::string path = {}; // in UTF-8, without "..", absolute or from `cwd`
+  std::string text = {}; // what will be written: all of the file, or a part
+  // What `text` replaces, wherever it is in the file. If the harness doesn't
+  // say, it's the whole file as it is now.
+  std::optional<std::string> old_text = {};
 };
 
 // What jr wants the harness to do.
@@ -30,6 +40,7 @@ struct HookAnswer {
   enum class Kind {
     nothing,
     add_context, // show `text` to the agent
+    deny,        // don't do it, and tell the agent why: `text`
   };
 
   Kind kind = Kind::nothing;
@@ -52,5 +63,8 @@ Translator jr_translator();
 
 // The string under this key. Throws JrError if there's none.
 const std::string& string_field(const Json& input, std::string_view key);
+
+// A path from JSON, which is in UTF-8.
+std::filesystem::path utf8_path(const std::string& text);
 
 } // namespace jumpring

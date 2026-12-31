@@ -15,10 +15,13 @@ HookEvent::Kind decode_kind(const std::string& event) {
   if (event == "subagent_start") {
     return HookEvent::Kind::subagent_start;
   }
+  if (event == "before_write") {
+    return HookEvent::Kind::before_write;
+  }
   // Unlike a harness, whoever writes this format sends only events that are
   // meant for jr, so another name is a mistake.
   throw JrError("unknown event " + event +
-                    " (known: session_start, subagent_start)",
+                    " (known: session_start, subagent_start, before_write)",
                 ExitCode::invalid);
 }
 
@@ -29,10 +32,19 @@ HookEvent decode(const Json& input) {
     throw JrError("after_compaction in the hook's input isn't true or false",
                   ExitCode::invalid);
   }
-  return {.kind = kind,
-          .session = string_field(input, "session"),
-          .cwd = string_field(input, "cwd"),
-          .after_compaction = compacted != nullptr && compacted->boolean};
+  HookEvent event = {.kind = kind,
+                     .session = string_field(input, "session"),
+                     .cwd = string_field(input, "cwd"),
+                     .after_compaction =
+                         compacted != nullptr && compacted->boolean};
+  if (kind == HookEvent::Kind::before_write) {
+    event.path = string_field(input, "path");
+    event.text = string_field(input, "text");
+    if (input.find("old_text") != nullptr) {
+      event.old_text = string_field(input, "old_text");
+    }
+  }
+  return event;
 }
 
 std::string encode(const HookEvent& /*event*/, const HookAnswer& answer) {
@@ -40,6 +52,8 @@ std::string encode(const HookEvent& /*event*/, const HookAnswer& answer) {
   case HookAnswer::Kind::add_context:
     return R"({"answer":"add_context","text":)" + json_string(answer.text) +
            "}\n";
+  case HookAnswer::Kind::deny:
+    return R"({"answer":"deny","text":)" + json_string(answer.text) + "}\n";
   case HookAnswer::Kind::nothing:
     break;
   }
