@@ -125,8 +125,10 @@ Nothing in =core= includes anything from another layer.
   queries it. Derived lookups are built lazily on first use: =jr about= runs on
   every file an agent touches and needs only the files map.
 - =Json= — a parsed value: null, bool, number (kept as its source text),
-  string, array, object (keys in order). =parse_json(text, limits) → Json= or
-  a parse error; limits cap nesting depth and input size. =json_string(s)=
+  string, array, object (keys in order). =parse_json(text, limits) →
+  ParsedJson= — a =Json=, or an error that says what's wrong and where; limits
+  cap nesting depth and input size. =find(key)= looks up a value in an object;
+  the last one counts if a key is there twice. =json_string(s)=
   escapes a string for output; responses are assembled from it. Used only by
   the hook adapter.
 - =Table= — ={name, fields, rows}=, a list to print. =write_table(table)= writes

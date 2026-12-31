@@ -542,8 +542,10 @@ Decision Record (ADR) in
     fields it ignores, but keeps numbers as text (nothing jr reads is
     numeric, though number syntax is still validated) and enforces limits on
     nesting depth and input size. Invalid input is rejected whole, never
-    guessed at; that includes a lone surrogate (=\uD800= without its pair),
-    which the grammar allows but can't be turned into UTF-8.
+    guessed at; that includes invalid UTF-8, and a lone surrogate (=\uD800=
+    without its pair), which the grammar allows but can't be turned into
+    UTF-8. If an object has the same key twice, the last one counts, as in
+    JavaScript.
   - The writer escapes strings (="=, =\=, and every character below U+0020).
     Bytes that aren't valid UTF-8 (possible in a hand-edited file) are
     written as U+FFFD, so the output is always valid JSON.
