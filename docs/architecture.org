@@ -519,7 +519,7 @@ third_party/doctest/   doctest.h + LICENSE.txt + VERSION.txt
 docs/           design.org  architecture.org  adr/
 .githooks/      pre-commit  commit-msg   (this repo's own dev hooks)
 plugin/         Claude Code plugin: hook settings, sync commands,
-                marketplace file
+                marketplace file, skills/ (wrapup)
 contrib/git-hooks/   leak-check hook for a user's ~/.gitconfig
 Makefile
 #+end_example
