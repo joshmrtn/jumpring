@@ -58,7 +58,8 @@ const Command& find_command(std::span<const Command> commands,
   return *command;
 }
 
-Output call(Context& context, std::span<const Command> commands) {
+Output call(Context& context) {
+  const std::span<const Command> commands = context.commands;
   const std::span<const std::string> args = context.invocation.args;
   if (args.empty()) {
     return overview(context);
@@ -75,8 +76,8 @@ Output call(Context& context, std::span<const Command> commands) {
   return command.handler(context, parse_args(args.subspan(1), command.flags));
 }
 
-Output dispatch(Context& context, std::span<const Command> commands) {
-  Output output = call(context, commands);
+Output dispatch(Context& context) {
+  Output output = call(context);
   output.err.insert(0, context.notices);
   return output;
 }
@@ -98,9 +99,9 @@ Output run(const Invocation& invocation) {
 }
 
 Output run(const Invocation& invocation, std::span<const Command> commands) {
-  Context context{.invocation = invocation};
+  Context context{.invocation = invocation, .commands = commands};
   try {
-    return dispatch(context, commands);
+    return dispatch(context);
   } catch (const JrError& error) {
     return failure(context, error, error.code());
   } catch (const std::exception& error) {

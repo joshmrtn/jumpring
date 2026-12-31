@@ -54,13 +54,7 @@ struct Output {
   ExitCode exit_code = ExitCode::success;
 };
 
-// What a command works with.
-struct Context {
-  const Invocation& invocation;
-  // Lines for stderr about what has been changed already. Unlike Output::err,
-  // they're also printed if the command fails after that.
-  std::string notices = {};
-};
+struct Context;
 
 struct Command {
   std::string_view name;
@@ -74,6 +68,15 @@ struct Command {
   std::string_view details = {};
   // Whether jr help shows it. Not if it's only for programs to call.
   bool listed = true;
+};
+
+// What a command works with.
+struct Context {
+  const Invocation& invocation;
+  std::span<const Command> commands; // all there are, for the help
+  // Lines for stderr about what has been changed already. Unlike Output::err,
+  // they're also printed if the command fails after that.
+  std::string notices = {};
 };
 
 // Runs the command that the first argument names, or prints the help or,

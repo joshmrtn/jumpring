@@ -282,8 +282,9 @@ Free functions:
   clone it returns null; git says so in the call that checks the repo, which
   saves jr from finding the =shallow= file of a worktree or submodule itself.
 - =Output= — ={out, err, exit_code}=.
-- =Context= — per run: =Invocation=, current project, and notices about changes
-  already made, which are printed even if the command then fails.
+- =Context= — per run: =Invocation=, the table of commands (for the help), and
+  notices about changes already made, which are printed even if the command then
+  fails.
 - =open_store(invocation) → StoreLayout= — finds the store (=JR_DIR=, else =.jr=
   in the home directory) and creates it if needed. Commands that use the store
   call it themselves, so =jr help= doesn't create one.
@@ -342,7 +343,8 @@ Free functions:
       unknown event is an error; other unknown fields are ignored.
     - answer: ={"answer":"nothing"}= or ={"answer":"add_context","text":"..."}=.
   - Events and answers are added with the first handler that needs them. So far
-    that's /session start/, answered with the overview.
+    that's /session start/, answered with the number of problems =check= finds,
+    the help and the overview.
   - Any failure prints no answer and the reason on stderr, and exits with 1,
     whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.

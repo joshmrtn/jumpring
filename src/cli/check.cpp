@@ -62,11 +62,14 @@ struct Problems {
   std::string hint = {}; // about the current repo, for stderr
 };
 
+// Whether to look for problems of the current repo too, which runs git.
+enum class RepoCheck { run, skip };
+
 // What's wrong in projects.org, and where it doesn't match the items or the
 // current repo.
 Problems find_project_problems(const Invocation& invocation,
                                const LoadedItems& loaded,
-                               const StoreLayout& store) {
+                               const StoreLayout& store, RepoCheck repo_check) {
   ParsedRegistry registry;
   try {
     registry = load_registry(store);
@@ -87,6 +90,9 @@ Problems find_project_problems(const Invocation& invocation,
   }
   findings.insert(findings.begin(), registry.findings.begin(),
                   registry.findings.end());
+  if (repo_check == RepoCheck::skip) {
+    return {.findings = std::move(findings)};
+  }
   RepoProblems repo = find_repo_problems(invocation, store, registry);
   if (repo.changed_root) {
     findings.push_back(std::move(*repo.changed_root));
@@ -97,10 +103,11 @@ Problems find_project_problems(const Invocation& invocation,
 // Everything that's wrong in the store, each problem once: errors first, and
 // then in order of item ID. Those that aren't about one item come last.
 Problems find_problems(const Invocation& invocation, LoadedItems loaded,
-                       const StoreLayout& store) {
+                       const StoreLayout& store, RepoCheck repo_check) {
   // After the items were loaded: jr add saves a new project before its first
   // item, so projects.org has the projects of all of them by now.
-  Problems project_problems = find_project_problems(invocation, loaded, store);
+  Problems project_problems =
+      find_project_problems(invocation, loaded, store, repo_check);
   std::vector<Finding> findings = std::move(loaded.findings);
   std::ranges::move(validate(loaded.snapshot), std::back_inserter(findings));
   std::ranges::move(loaded.notes, std::back_inserter(findings));
@@ -217,8 +224,8 @@ Output check(Context& context, const Args& args) {
   // Not load_metadata(): the index can miss a change to a file.
   LoadedItems loaded = load_items(store.items);
   const std::size_t items = loaded.snapshot.items().size();
-  const auto [findings, hint] =
-      find_problems(context.invocation, std::move(loaded), store);
+  const auto [findings, hint] = find_problems(
+      context.invocation, std::move(loaded), store, RepoCheck::run);
   Output output = {.err = hint};
   if (findings.empty()) {
     output.out = "no problems in " + count_text(items, "item") + "\n";
@@ -273,6 +280,16 @@ with -, it reads stdin. Exits with 1 if it finds any, and with 0 if not.
 )";
 
 } // namespace
+
+std::size_t count_problems(const Invocation& invocation) {
+  const StoreLayout store = open_store(invocation);
+  const Problems problems = find_problems(invocation, load_items(store.items),
+                                          store, RepoCheck::skip);
+  return static_cast<std::size_t>(
+      std::ranges::count_if(problems.findings, [](const Finding& finding) {
+        return finding.severity != Severity::note;
+      }));
+}
 
 Command check_command() {
   return {.name = "check",

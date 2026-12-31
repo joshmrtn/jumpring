@@ -4,6 +4,9 @@
 #include "core/error.hpp"
 #include "core/json.hpp"
 #include "doctest/doctest.h"
+#include "platform/platform.hpp"
+#include "store/layout.hpp"
+#include "store/path_cache.hpp"
 #include "test_cli.hpp"
 
 #include <filesystem>
@@ -47,6 +50,17 @@ std::string text_at(const Output& output,
   return value->text;
 }
 
+// What the agent gets to read when a session starts in the current directory.
+std::string session_start_text(TestCli& cli) {
+  const Output output =
+      hook(cli, "jr",
+           R"({"event":"session_start","session":"s","cwd":)" +
+               json_string(cli.invocation.cwd.string()) + "}");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  return text_at(output, {"text"});
+}
+
 } // namespace
 
 TEST_CASE("the claude translator reads a real session start") {
@@ -68,10 +82,10 @@ TEST_CASE("the claude translator passes over events that jr doesn't use") {
         HookEvent::Kind::other);
 }
 
-TEST_CASE("jr hook claude answers a session start with the overview") {
+TEST_CASE("jr hook claude answers a session start with the help and overview") {
   TestCli cli;
   put(cli, "A1000000", "TODO Say \"hi\"");
-  const std::string overview = cli.run({}).out;
+  const std::string expected = cli.run({"help"}).out + "\n" + cli.run({}).out;
   const Output output =
       hook(cli, "claude",
            R"({"hook_event_name":"SessionStart","source":"startup",)"
@@ -82,7 +96,7 @@ TEST_CASE("jr hook claude answers a session start with the overview") {
   CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
         "SessionStart");
   CHECK(text_at(output, {"hookSpecificOutput", "additionalContext"}) ==
-        overview);
+        expected);
 }
 
 TEST_CASE("jr hook claude prints nothing for an event it doesn't use") {
@@ -96,7 +110,7 @@ TEST_CASE("jr hook claude prints nothing for an event it doesn't use") {
 
 TEST_CASE("jr hook jr reads and writes jr's own format") {
   TestCli cli;
-  const std::string overview = cli.run({}).out;
+  const std::string expected = cli.run({"help"}).out + "\n" + cli.run({}).out;
   const Output output = hook(
       cli, "jr",
       R"({"event":"session_start","session":"s","after_compaction":true,"cwd":)" +
@@ -104,7 +118,7 @@ TEST_CASE("jr hook jr reads and writes jr's own format") {
   CHECK(output.err.empty());
   CHECK(output.exit_code == ExitCode::success);
   CHECK(text_at(output, {"answer"}) == "add_context");
-  CHECK(text_at(output, {"text"}) == overview);
+  CHECK(text_at(output, {"text"}) == expected);
 }
 
 TEST_CASE("the jr translator reads every field") {
@@ -139,6 +153,78 @@ TEST_CASE("a hook looks for the project where the session is") {
   CAPTURE(output.out);
   CHECK(text_at(output, {"text"})
             .ends_with("this repo has no project yet; jr add registers it\n"));
+}
+
+TEST_CASE("a session start says first if jr check finds problems") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One", ":NEEDS:    Z9Z00000\n");
+  CHECK(session_start_text(cli).starts_with(
+      "jr check finds 1 problem; run it to see the fix\n\njumpring (jr) "));
+  put(cli, "B7Q00000", "TODO Two", ":NEEDS:    Z9Z00000\n");
+  CHECK(session_start_text(cli).starts_with(
+      "jr check finds 2 problems; run it to see the fixes\n\njumpring (jr) "));
+}
+
+TEST_CASE("a session start says nothing about cosmetic notes") {
+  TestCli cli;
+  std::filesystem::create_directories(cli.store());
+  // A project without items.
+  jumpring::write_file(jumpring::StoreLayout(cli.store()).projects,
+                       "- webapp :: " + std::string(40, 'a') + "\n");
+  REQUIRE(cli.run({"check"}).out.starts_with("cosmetic note"));
+  CHECK(session_start_text(cli).starts_with("jumpring (jr) "));
+}
+
+// It's slow, and jr check still does it.
+TEST_CASE("a session start doesn't run git in a repo that jr knows") {
+  TestCli cli;
+  const std::filesystem::path repo = cli.invocation.cwd / "webapp";
+  std::filesystem::create_directories(repo / ".git");
+  const jumpring::StoreLayout store(cli.store());
+  std::filesystem::create_directories(store.paths.parent_path());
+  jumpring::remember_repo(store,
+                          {.path = repo, .roots = {std::string(40, 'a')}});
+  cli.invocation.cwd = repo;
+  int calls = 0;
+  cli.invocation.root_commits = [&calls](const std::filesystem::path&) {
+    ++calls;
+    return std::vector<std::string>{std::string(40, 'a')};
+  };
+  session_start_text(cli);
+  CHECK(calls == 0);
+  cli.run({"check"});
+  CHECK(calls > 0);
+}
+
+// Above 10,000 characters, Claude Code only shows the agent the start.
+TEST_CASE("a session start's text stays short, whatever is in the items") {
+  TestCli cli;
+  const std::string long_text(5000, 'x');
+  for (char c = 'A'; c <= 'H'; ++c) {
+    for (const char* digits : {"1000000", "2000000"}) {
+      put(cli, c + std::string(digits), "TODO " + long_text,
+          ":SUMMARY:  " + long_text + "\n");
+    }
+  }
+  CHECK(session_start_text(cli).size() < 8000);
+
+  // In a repo without a project, jr also prints each line that it can't read.
+  std::string projects;
+  for (int i = 0; i < 60; ++i) {
+    projects += "- " + std::string(300, 'y') + "\n";
+  }
+  jumpring::write_file(jumpring::StoreLayout(cli.store()).projects, projects);
+  std::filesystem::create_directories(cli.invocation.cwd / ".git");
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector<std::string>{std::string(40, 'a')};
+  };
+  REQUIRE(cli.run({}).err.size() > 10'000);
+  const std::string text = session_start_text(cli);
+  CHECK(text.size() < 10'000);
+  CHECK(text.starts_with("jr check finds 60 problems"));
+  CHECK(text.find("\n\nglobal: 16 ready") != std::string::npos);
+  CHECK(text.find("  E1") != std::string::npos); // the ninth row of ten
+  CHECK(text.ends_with("\xE2\x80\xA6\n"));
 }
 
 TEST_CASE("a hook that fails prints no answer and exits with 1") {
