@@ -69,6 +69,9 @@ constexpr std::string_view ready_details =
 An item is blocked until everything it needs is done or dropped. The list is
 sorted by priority, then deadline, then age.
 
+Titles and summaries longer than 200 characters are cut off; jr show prints them
+in full.
+
 Examples:
     jr ready -n 5
     jr ready --proj all --due

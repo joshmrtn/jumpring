@@ -222,6 +222,24 @@ TEST_CASE("ls shows 20 items, and says so if there are more") {
   CHECK(listed(cli, {"-n", "1000"}).starts_with(header(24)));
 }
 
+TEST_CASE("lists cut off long titles and summaries, but show doesn't") {
+  TestCli cli;
+  const std::string fits(200, 'a');
+  const std::string cut = std::string(199, 'b') + "\xE2\x80\xA6";
+  const std::string too_long(201, 'b');
+  put(cli, "A4K00000", "TODO " + fits, ":SUMMARY:  " + too_long + "\n");
+  put(cli, "B7Q00000", "TODO " + too_long, ":SUMMARY:  " + fits + "\n");
+  for (const std::vector<std::string>& args :
+       {std::vector<std::string>{"ls"}, {"ready"}, {}}) {
+    const std::string list = cli.run(args).out;
+    CAPTURE(list);
+    CHECK(list.find("\t" + fits + "\t" + cut + "\n") != std::string::npos);
+    CHECK(list.find("\t" + cut + "\t" + fits + "\n") != std::string::npos);
+  }
+  CHECK(cli.run({"show", "A4K"}).out.find(too_long) != std::string::npos);
+  CHECK(cli.run({"show", "B7Q"}).out.find(too_long) != std::string::npos);
+}
+
 TEST_CASE("ls refuses a bad -n") {
   TestCli cli;
   for (const std::string n :

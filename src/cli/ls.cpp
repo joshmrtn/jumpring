@@ -127,6 +127,9 @@ Only one of --open, --notes, --done, --dropped and --all can be used at a time.
 TODOs are sorted by priority, then deadline, then age. Notes follow, the newest
 first.
 
+Titles and summaries longer than 200 characters are cut off; jr show prints them
+in full.
+
 Examples:
     jr ls --open -p 1
     jr ls --proj all --done -n 50

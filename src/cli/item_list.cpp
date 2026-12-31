@@ -14,6 +14,7 @@
 #include "core/prefix_table.hpp"
 #include "core/snapshot.hpp"
 #include "core/table.hpp"
+#include "core/utf8.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 
@@ -59,6 +60,9 @@ std::string project_cell(const Item& item) {
 
 std::vector<std::string> row(const Item& item, const PrefixTable& ids,
                              ListColumns columns) {
+  // In characters. Long enough for any normal title or summary, so that only a
+  // text that would flood the list is cut off. jr show prints it in full.
+  constexpr std::size_t max_text = 200;
   std::vector<std::string> cells = {ids.handle(item.id)};
   if (columns == ListColumns::all) {
     cells.emplace_back(item.kind == Kind::note ? "note" : "todo");
@@ -67,8 +71,8 @@ std::vector<std::string> row(const Item& item, const PrefixTable& ids,
   cells.push_back(item.priority ? std::to_string(*item.priority) : "");
   cells.push_back(item.deadline ? item.deadline->date.text() : "");
   cells.push_back(project_cell(item));
-  cells.push_back(item.title);
-  cells.push_back(item.summary.value_or(""));
+  cells.push_back(shorten_utf8(item.title, max_text));
+  cells.push_back(shorten_utf8(item.summary.value_or(""), max_text));
   return cells;
 }
 

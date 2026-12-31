@@ -863,7 +863,9 @@ harness integration.
   For agents it ends with the privacy reminder (see
   [[*Privacy: items never appear in public content]]).
 - *Default list limits* (=-n=, 20 by default) so a big backlog can't flood a
-  context window. A line on stderr says how many there are in all.
+  context window. A line on stderr says how many there are in all. For the same
+  reason, lists cut off a title or summary after 200 characters, with a visible
+  =…= at the end. =jr show= always prints them in full.
 - Errors name the fix ("cycle A4K → B7Q → A4K; jr dep B7Q rm A4K") and use stable
   exit codes, with "ID not found" and "ID ambiguous" kept apart so an agent
   knows whether to re-check the ID or pick from the listed matches.
