@@ -32,7 +32,9 @@ global items (those without a project). Elsewhere, both are global.
 std::string help_text(std::span<const Command> commands) {
   std::string text(before_commands);
   for (const Command& command : commands) {
-    text += command.usage;
+    if (command.listed) {
+      text += command.usage;
+    }
   }
   text += after_commands;
   return text;

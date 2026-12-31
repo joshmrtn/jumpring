@@ -18,8 +18,10 @@ namespace {
 std::string known_commands(std::span<const Command> commands) {
   std::string text = " (known: ";
   for (const Command& command : commands) {
-    text += command.name;
-    text += ", ";
+    if (command.listed) {
+      text += command.name;
+      text += ", ";
+    }
   }
   return text + "help)";
 }
@@ -91,7 +93,7 @@ Output run(const Invocation& invocation) {
   const std::array commands = {
       add_command(),    ls_command(),      ready_command(), show_command(),
       edit_command(),   comment_command(), done_command(),  drop_command(),
-      reopen_command(), dep_command(),     check_command()};
+      reopen_command(), dep_command(),     check_command(), hook_command()};
   return run(invocation, commands);
 }
 

@@ -1,0 +1,31 @@
+{
+  "session_id": "c99d2c47-0ec0-448c-941a-a67b19c3daa0",
+  "transcript_path": "C:\\Users\\alex\\.claude\\projects\\C--Users-alex-webapp\\c99d2c47-0ec0-448c-941a-a67b19c3daa0.jsonl",
+  "cwd": "C:\\Users\\alex\\webapp",
+  "prompt_id": "e2f41b8c-c9fd-418c-acff-fd72a3d41115",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "C:\\Users\\alex\\webapp\\notes.txt"
+  },
+  "tool_response": {
+    "type": "text",
+    "file": {
+      "filePath": "C:\\Users\\alex\\webapp\\notes.txt",
+      "content": "hello\n",
+      "numLines": 2,
+      "startLine": 1,
+      "totalLines": 2
+    }
+  },
+  "tool_use_id": "toolu_01YJSpHhmGt6zDPRVKgHz2Mc",
+  "duration_ms": 10
+}
