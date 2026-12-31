@@ -16,6 +16,12 @@
 #include <stdexcept>
 #include <string>
 
+// The Makefile passes the real one. Tools that read compile_commands.json, such
+// as clang-tidy, don't get it.
+#ifndef JUMPRING_VERSION
+#define JUMPRING_VERSION "unknown"
+#endif
+
 namespace {
 
 std::string read_stdin() {
@@ -54,6 +60,7 @@ jumpring::Invocation real_invocation(int argc, const char* const* argv) {
 
   std::random_device random;
   return {
+      .version = JUMPRING_VERSION,
       .args = jumpring::utf8_args(argc, argv),
       .env = jumpring::utf8_env(),
       .cwd = std::filesystem::current_path(),

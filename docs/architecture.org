@@ -267,8 +267,8 @@ Free functions:
 
 ** cli
 
-- =Invocation= — everything external, injected: args, env, cwd, home, stdin, today and
-  now, RNG seed, whether stdin and stdout are terminals (=edit='s editor
+- =Invocation= — everything external, injected: version, args, env, cwd, home, stdin,
+  today and now, RNG seed, whether stdin and stdout are terminals (=edit='s editor
   needs the first, the privacy reminder the second), and a git function
   (=root_commits(repo) → fingerprints=). =main()= builds the real one, which
   runs git; tests build their own and pass a fake, so CLI tests never spawn

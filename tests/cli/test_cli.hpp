@@ -31,6 +31,7 @@ private:
 
 public:
   jumpring::Invocation invocation{
+      .version = "abc1234",
       .args = {},
       .env = {{"JR_DIR", store().string()}},
       .cwd = dir_.path(),

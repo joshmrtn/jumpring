@@ -792,6 +792,8 @@ jr comment ID TEXT|-d TEXT|-d -     add a comment; without a text, an error
 jr check [--leaks [FILE|-]]         validate the store, or scan text for item IDs
 jr project rename OLD NEW
 jr help [COMMAND]                   also jr --help, jr COMMAND --help, and -h
+jr --version                        the last tag, if any, and the commit it was
+                                    built from; -dirty: with uncommitted changes
 #+end_example
 
 Not in =jr help=: =jumpring hook HARNESS=, called only by a harness's hooks (see

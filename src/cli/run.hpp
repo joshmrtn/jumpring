@@ -22,6 +22,7 @@ namespace jumpring {
 // world and tests by hand, so a test never depends on the clock, chance or the
 // user's own store.
 struct Invocation {
+  std::string version;           // which build this is, for jr --version
   std::vector<std::string> args; // without the program's name
   Environment env;
   std::filesystem::path cwd;
