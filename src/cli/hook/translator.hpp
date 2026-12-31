@@ -14,6 +14,7 @@ struct HookEvent {
   enum class Kind {
     other, // nothing that jr has an answer to; the other fields aren't set
     session_start,
+    subagent_start, // an agent that the session's own agent started
   };
 
   Kind kind = Kind::other;

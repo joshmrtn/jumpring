@@ -8,20 +8,28 @@ namespace jumpring {
 
 namespace {
 
-HookEvent decode(const Json& input) {
-  const std::string& event = string_field(input, "event");
+HookEvent::Kind decode_kind(const std::string& event) {
+  if (event == "session_start") {
+    return HookEvent::Kind::session_start;
+  }
+  if (event == "subagent_start") {
+    return HookEvent::Kind::subagent_start;
+  }
   // Unlike a harness, whoever writes this format sends only events that are
   // meant for jr, so another name is a mistake.
-  if (event != "session_start") {
-    throw JrError("unknown event " + event + " (known: session_start)",
-                  ExitCode::invalid);
-  }
+  throw JrError("unknown event " + event +
+                    " (known: session_start, subagent_start)",
+                ExitCode::invalid);
+}
+
+HookEvent decode(const Json& input) {
+  const HookEvent::Kind kind = decode_kind(string_field(input, "event"));
   const Json* compacted = input.find("after_compaction");
   if (compacted != nullptr && compacted->kind != Json::Kind::boolean) {
     throw JrError("after_compaction in the hook's input isn't true or false",
                   ExitCode::invalid);
   }
-  return {.kind = HookEvent::Kind::session_start,
+  return {.kind = kind,
           .session = string_field(input, "session"),
           .cwd = string_field(input, "cwd"),
           .after_compaction = compacted != nullptr && compacted->boolean};

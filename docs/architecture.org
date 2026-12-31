@@ -341,10 +341,11 @@ Free functions:
     - event: ={"event":"session_start","session":"ID","cwd":"PATH",
       "after_compaction":false}=. =after_compaction= can be left out. An
       unknown event is an error; other unknown fields are ignored.
+      =subagent_start= is the other event so far, with the same fields.
     - answer: ={"answer":"nothing"}= or ={"answer":"add_context","text":"..."}=.
   - Events and answers are added with the first handler that needs them. So far
-    that's /session start/, answered with the number of problems =check= finds,
-    the help and the overview.
+    that's /session start/ and /subagent start/, both answered with the number
+    of problems =check= finds, the help and the overview.
   - Any failure prints no answer and the reason on stderr, and exits with 1,
     whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.

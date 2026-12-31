@@ -970,10 +970,11 @@ survey, each confirmed when its translator is built:
 - *PostToolUse on Read/Edit → =about=* for =tool_input.file_path=, with
   =--once= keyed by =session_id=, plus =agent_id= inside a subagent. Returned
   as =additionalContext=.
-- *SubagentStart → overview,* returned as =additionalContext=, so a subagent
-  starts with it too. Tool hooks also fire inside subagents, with =agent_id=
-  set; their added context is documented as going next to the tool result,
-  which implies the subagent sees it (confirmed by a test when built).
+- *SubagentStart → the same text,* returned as =additionalContext=: a subagent
+  starts with an empty context, so it needs the commands as well. Tool hooks
+  also fire inside subagents, with =agent_id= set; their added context is
+  documented as going next to the tool result, which implies the subagent sees
+  it (confirmed by a test when built).
 - *PreToolUse on Edit, Write and NotebookEdit, and on Bash or PowerShell
   running =git commit= or a =gh= command that posts text (a pull request, an
   issue, a comment) → leak check* of =new_string= / =content= / the message or

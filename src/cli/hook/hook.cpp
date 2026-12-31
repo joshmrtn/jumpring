@@ -107,6 +107,7 @@ HookAnswer answer(const Context& caller, const HookEvent& event) {
   Context context{.invocation = there, .commands = caller.commands};
   switch (event.kind) {
   case HookEvent::Kind::session_start:
+  case HookEvent::Kind::subagent_start:
     return introduce(context);
   case HookEvent::Kind::other:
     break;
