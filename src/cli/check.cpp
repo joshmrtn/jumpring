@@ -1,6 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
-#include "cli/item_lines.hpp"
+#include "cli/leak_report.hpp"
 #include "cli/open_store.hpp"
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
@@ -189,26 +189,8 @@ Output check_leaks(const Invocation& invocation, const Args& args) {
   if (leaks.empty()) {
     return {.out = "no leaks\n"};
   }
-
-  Output output = {.exit_code = ExitCode::invalid};
-  std::size_t line = 1;
-  std::size_t counted = 0; // how much of `text` is in `line`
-  for (const Leak& leak : leaks) {
-    line += static_cast<std::size_t>(std::ranges::count(
-        text.substr(counted, leak.position - counted), '\n'));
-    counted = leak.position;
-    // Editors and terminals can open file:line.
-    const std::string place =
-        (name.empty() ? "line " : name + ":") + std::to_string(line);
-    for (const Id& id : leak.items) {
-      output.out += place + ": " + std::string(leak.text) + " -> " +
-                    item_line(snapshot, ids, id) + "\n";
-    }
-  }
-  output.out += count_text(leaks.size(), "leak") +
-                ": only you can look up these items, so write what they say "
-                "instead\n";
-  return output;
+  return {.out = leak_report(name, text, leaks, snapshot, ids),
+          .exit_code = ExitCode::invalid};
 }
 
 Output check(Context& context, const Args& args) {
