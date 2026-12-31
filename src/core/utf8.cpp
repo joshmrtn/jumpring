@@ -1,5 +1,6 @@
 #include "core/utf8.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace jumpring {
@@ -55,6 +56,19 @@ std::string replace_invalid_utf8(std::string_view text) {
     }
   }
   return result;
+}
+
+std::string shorten_utf8(std::string_view text, std::size_t max) {
+  std::size_t cut = 0; // where the last character that may stay starts
+  std::size_t position = 0;
+  for (std::size_t count = 0; position < text.size(); ++count) {
+    if (count == max) {
+      return std::string(text.substr(0, cut)) + "\xE2\x80\xA6"; // U+2026
+    }
+    cut = position;
+    position += std::max<std::size_t>(character_size(text.substr(position)), 1);
+  }
+  return std::string(text);
 }
 
 } // namespace jumpring
