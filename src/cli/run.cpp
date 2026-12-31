@@ -61,6 +61,9 @@ Output call(Context& context, std::span<const Command> commands) {
   if (args.empty()) {
     return overview(context);
   }
+  if (args.front() == "--version") {
+    return {.out = "jumpring " + context.invocation.version + "\n"};
+  }
   if (const auto topic = help_topic(args)) {
     return {.out = *topic == "help"
                        ? help_text(commands)

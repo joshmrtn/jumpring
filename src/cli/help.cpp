@@ -18,8 +18,8 @@ jr
 )";
 
 constexpr std::string_view after_commands =
-    R"(jr help [COMMAND], jr [COMMAND] --help
-    Show this text, or explain a command and its flags.
+    R"(jr help [COMMAND], jr [COMMAND] --help, jr --version
+    Show this text, explain a command and its flags, or print jr's version.
 
 DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
 In a repo, new items go in its project, and lists show that project and the

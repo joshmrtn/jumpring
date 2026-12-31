@@ -42,6 +42,22 @@ TEST_CASE("jr help explains every command and fits on one screen") {
   check_width(output.out);
 }
 
+TEST_CASE("jr --version prints which build it is") {
+  TestCli cli;
+  const Output output = cli.run({"--version"});
+  CHECK(output.out == "jumpring abc1234\n");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK_FALSE(std::filesystem::exists(cli.store()));
+  CHECK(cli.run({"help"}).out.find(", jr --version\n") != std::string::npos);
+}
+
+TEST_CASE("--version can be a title or the value of a flag") {
+  TestCli cli;
+  CHECK(cli.run({"add", "Title", "-s", "--version"}).err.empty());
+  CHECK(cli.run({"ls"}).out.find("Title\t--version") != std::string::npos);
+}
+
 TEST_CASE("jr help doesn't create a store") {
   TestCli cli;
   cli.run({"help"});

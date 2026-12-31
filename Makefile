@@ -43,6 +43,7 @@ ifeq ($(OS),Windows_NT)
   # headers and flags, as the g++ build does.
   COMPDB_TARGET  := --target=x86_64-w64-mingw32
   PREFIX         ?= $(subst \,/,$(USERPROFILE))/.local
+  NULL_DEVICE    := nul
   native          = $(subst /,\,$1)
   # With -j, another job can create the directory between the check and the
   # mkdir, which then fails. That's fine as long as the directory exists.
@@ -59,6 +60,7 @@ else
   PLATFORM_LDFLAGS :=
   COMPDB_TARGET  :=
   PREFIX         ?= $(HOME)/.local
+  NULL_DEVICE    := /dev/null
   native          = $1
   mkdir_p         = mkdir -p "$1"
   rm_f            = rm -f "$1"
@@ -98,6 +100,18 @@ $(call update_list,$(DEBUG_DIR)/jumpring.objs,$(DEBUG_OBJ))
 $(call update_list,$(RELEASE_DIR)/jumpring.objs,$(RELEASE_OBJ))
 $(call update_list,$(DEBUG_DIR)/jumpring_tests.objs,$(TEST_OBJ) $(LIB_DEBUG_OBJ))
 
+# --- Version ---------------------------------------------------------------
+
+# What jr --version prints: the last tag, if there is one, and the commit, with
+# "-dirty" after it if tracked files have uncommitted changes. "unknown" if git
+# can't tell, as in a source archive.
+VERSION := $(or $(shell git describe --tags --always --dirty \
+             2>$(NULL_DEVICE)),unknown)
+
+# Rewritten only when the version changes, like the object lists above.
+VERSION_FILE := build/version.txt
+$(call update_list,$(VERSION_FILE),$(VERSION))
+
 # --- Targets ---------------------------------------------------------------
 
 .PHONY: all debug release test compdb install uninstall clean
@@ -122,11 +136,18 @@ $(TEST_BIN): $(TEST_OBJ) $(LIB_DEBUG_OBJ) $(DEBUG_DIR)/jumpring_tests.objs
 
 $(DEBUG_DIR)/obj/%.o: %.cpp
 	@$(call mkdir_p,$(@D))
-	$(CXX) $(COMMON) $(DEBUG_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(COMMON) $(DEBUG_FLAGS) $(CXXFLAGS) $(VERSION_FLAG) -MMD -MP -c $< -o $@
 
 $(RELEASE_DIR)/obj/%.o: %.cpp
 	@$(call mkdir_p,$(@D))
-	$(CXX) $(COMMON) $(RELEASE_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(COMMON) $(RELEASE_FLAGS) $(CXXFLAGS) $(VERSION_FLAG) -MMD -MP -c $< -o $@
+
+# Only main.cpp gets the version, so a new commit recompiles nothing else. The
+# backslashes keep the quotes: both sh and cmd.exe pass "..." on to g++.
+MAIN_OBJ := $(call objs,$(DEBUG_DIR),$(APP_MAIN)) \
+            $(call objs,$(RELEASE_DIR),$(APP_MAIN))
+$(MAIN_OBJ): $(VERSION_FILE)
+$(MAIN_OBJ): VERSION_FLAG = -DJUMPRING_VERSION=\"$(VERSION)\"
 
 -include $(DEBUG_OBJ:.o=.d) $(RELEASE_OBJ:.o=.d) $(TEST_OBJ:.o=.d)
 
