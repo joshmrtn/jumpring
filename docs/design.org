@@ -981,7 +981,8 @@ survey, each confirmed when its translator is built:
   posted text, within the scope in
   [[*Privacy: items never appear in public content]]. On a finding it denies
   the call with the finding as =permissionDecisionReason=, which the agent
-  sees and acts on. A commit message is only visible in the command for =-m=
+  sees and acts on. It only denies an edit for leaks that the edit adds, since a
+  file that has some already must stay open to improvement. A commit message is only visible in the command for =-m=
   or a heredoc; =-F= and editor commits fall to the git hook. Git hooks never
   see what =gh= posts, so for that this is the only check.
 - *Stop → handoff comment.* Stop fires for the main agent at the end of every

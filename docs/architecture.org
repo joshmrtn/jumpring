@@ -343,11 +343,19 @@ Free functions:
     - event: ={"event":"session_start","session":"ID","cwd":"PATH",
       "after_compaction":false}=. =after_compaction= can be left out. An
       unknown event is an error; other unknown fields are ignored.
-      =subagent_start= is the other event so far, with the same fields.
-    - answer: ={"answer":"nothing"}= or ={"answer":"add_context","text":"..."}=.
+      =subagent_start= has the same fields.
+    - event before a file is written: ={"event":"before_write","session":"ID",
+      "cwd":"PATH","path":"PATH","text":"...","old_text":"..."}=. =path= has no
+      =..= in it, and is absolute or starts from =cwd=. =text= is the new text,
+      of the whole file or a part, and =old_text= is what it replaces,
+      wherever that is in the file. Without =old_text=, jr compares with the
+      whole file as it is.
+    - answer: ={"answer":"nothing"}=, ={"answer":"add_context","text":"..."}=,
+      or ={"answer":"deny","text":"..."}= with the reason.
   - Events and answers are added with the first handler that needs them. So far
     that's /session start/ and /subagent start/, both answered with the number
-    of problems =check= finds, the help and the overview.
+    of problems =check= finds, the help and the overview, and /before write/,
+    answered by the leak check.
   - Any failure prints no answer and the reason on stderr, and exits with 1,
     whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.

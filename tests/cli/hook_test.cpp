@@ -10,7 +10,9 @@
 #include "test_cli.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using jumpring::ExitCode;
@@ -61,6 +63,26 @@ std::string session_start_text(TestCli& cli) {
   return text_at(output, {"text"});
 }
 
+// A git repo called webapp, as far as jr can tell.
+std::filesystem::path make_repo(const TestCli& cli) {
+  std::filesystem::path repo = cli.invocation.cwd / "webapp";
+  std::filesystem::create_directories(repo / ".git");
+  return repo;
+}
+
+// What jr says to an agent that is about to write `text` to `path`. `more` is
+// other fields of the event.
+Output before_write(TestCli& cli, const std::filesystem::path& path,
+                    const std::string& text, const std::string& more = "") {
+  return hook(cli, "jr",
+              R"({"event":"before_write","session":"s","cwd":)" +
+                  json_string(cli.invocation.cwd.string()) + R"(,"path":)" +
+                  json_string(path.string()) + R"(,"text":)" +
+                  json_string(text) + more + "}");
+}
+
+constexpr std::string_view nothing = "{\"answer\":\"nothing\"}\n";
+
 } // namespace
 
 TEST_CASE("the claude translator reads a real session start") {
@@ -83,6 +105,28 @@ TEST_CASE("the claude translator reads a real subagent start") {
   CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
   CHECK(event.cwd == "C:\\Users\\alex\\webapp");
   CHECK_FALSE(event.after_compaction);
+}
+
+TEST_CASE("the claude translator reads real calls of the tools that write") {
+  HookEvent event = decode_claude("claude_pre_tool_use_edit.json");
+  CHECK(event.kind == HookEvent::Kind::before_write);
+  CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
+  CHECK(event.cwd == "C:\\Users\\alex\\webapp");
+  CHECK(event.path == "C:\\Users\\alex\\webapp\\config.txt");
+  CHECK(event.text == "port = 8080");
+  CHECK(event.old_text == "port = 80");
+
+  event = decode_claude("claude_pre_tool_use_write.json");
+  CHECK(event.kind == HookEvent::Kind::before_write);
+  CHECK(event.path == "C:\\Users\\alex\\webapp\\notes.txt");
+  CHECK(event.text == "hello");
+  CHECK_FALSE(event.old_text);
+
+  event = decode_claude("claude_pre_tool_use_notebook_edit.json");
+  CHECK(event.kind == HookEvent::Kind::before_write);
+  CHECK(event.path == "C:\\Users\\alex\\webapp\\plot.ipynb");
+  CHECK(event.text == "x = 2");
+  CHECK_FALSE(event.old_text);
 }
 
 TEST_CASE("the claude translator passes over events that jr doesn't use") {
@@ -264,6 +308,185 @@ TEST_CASE("a session start's text stays short, whatever is in the items") {
   CHECK(text.find("\n\nglobal: 16 ready") != std::string::npos);
   CHECK(text.find("  E1") != std::string::npos); // the ninth row of ten
   CHECK(text.ends_with("\xE2\x80\xA6\n"));
+}
+
+TEST_CASE("a write that gives away an item is denied, with the reason") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO Fix the login page");
+  const Output output =
+      before_write(cli, make_repo(cli) / "a.cpp", "int a;\n// see #A4K\n");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"answer"}) == "deny");
+  CHECK(text_at(output, {"text"}) ==
+        "jr stopped this write: others can read what's in a repo, and the new "
+        "text names private items\n"
+        "line 2: #A4K -> A4K TODO Fix the login page\n"
+        "1 leak: only you can look up these items, so write what they say "
+        "instead\n");
+}
+
+TEST_CASE("a write without leaks goes on") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  CHECK(before_write(cli, make_repo(cli) / "a.cpp", "#include #B7Q\n").out ==
+        nothing);
+}
+
+TEST_CASE("only writes to a repo are checked, and none to the store") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  CHECK(before_write(cli, cli.invocation.cwd / "a.txt", "#A4K").out == nothing);
+  // The store can be a repo itself, or be inside one.
+  std::filesystem::create_directories(cli.invocation.cwd / ".git");
+  CHECK(text_at(before_write(cli, cli.invocation.cwd / "a.txt", "#A4K"),
+                {"answer"}) == "deny");
+  CHECK(before_write(cli, cli.store() / "items" / "new.org", "#A4K").out ==
+        nothing);
+}
+
+TEST_CASE("a relative path starts where the agent works") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  make_repo(cli);
+  CHECK(text_at(before_write(cli, "webapp/new/a.txt", "#A4K"), {"answer"}) ==
+        "deny");
+}
+
+TEST_CASE("the repo of a private project may name items") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path file = make_repo(cli) / "a.txt";
+  const std::string root(40, 'a');
+  cli.invocation.root_commits = [&root](const std::filesystem::path&) {
+    return std::vector<std::string>{root};
+  };
+  const std::filesystem::path projects =
+      jumpring::StoreLayout(cli.store()).projects;
+  jumpring::write_file(projects, "- webapp :: :PRIVATE: " + root + "\n");
+  CHECK(before_write(cli, file, "#A4K").out == nothing);
+
+  jumpring::write_file(
+      projects, "- webapp :: " + root +
+                    "\n- notes :: :PRIVATE: " + std::string(40, 'b') + "\n");
+  CHECK(text_at(before_write(cli, file, "#A4K"), {"answer"}) == "deny");
+  // Forks share a root commit, and this can be the public one.
+  jumpring::write_file(projects, "- webapp :: " + root +
+                                     "\n- notes :: :PRIVATE: " + root + "\n");
+  CHECK(text_at(before_write(cli, file, "#A4K"), {"answer"}) == "deny");
+}
+
+// Else the agent couldn't improve a text that has a leak already.
+TEST_CASE("a write is only denied for leaks that it adds") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  put(cli, "B7Q00000", "TODO Two");
+  const std::filesystem::path file = make_repo(cli) / "a.txt";
+  std::string old_text = "tpyo #A4K #A4K";
+  std::string more;
+  SUBCASE("the harness says what the old text is") {
+    more = R"(,"old_text":)" + json_string(old_text);
+  }
+  SUBCASE("it doesn't: then it's what is in the file") {
+    jumpring::write_file(file, old_text);
+  }
+  CHECK(before_write(cli, file, "typo #A4K #A4K", more).out == nothing);
+  CHECK(before_write(cli, file, "typo #A4K", more).out == nothing);
+  // The same item, written in another way.
+  CHECK(before_write(cli, file, "typo a4k00000", more).out == nothing);
+
+  // Which one is new can't be told, so all of that item's are listed.
+  const std::string third =
+      text_at(before_write(cli, file, "#A4K #A4K #A4K", more), {"text"});
+  CHECK(third.find("\n3 leaks: ") != std::string::npos);
+  const std::string other =
+      text_at(before_write(cli, file, "#A4K #B7Q", more), {"text"});
+  CHECK(other.find("#A4K") == std::string::npos);
+  CHECK(other.find("line 1: #B7Q -> B7Q TODO Two\n1 leak: ") !=
+        std::string::npos);
+}
+
+// The # and the rest of the ID can be on either side of what's replaced.
+TEST_CASE("a leak that an edit completes is found, with its line in the file") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path file = make_repo(cli) / "a.txt";
+  jumpring::write_file(file, "one\nsee #TODO_ID\nand #TODO_ID\n");
+  const std::string reason = text_at(
+      before_write(cli, file, "A4K", R"(,"old_text":"TODO_ID")"), {"text"});
+  CHECK(reason.find("\nline 2: #A4K -> A4K TODO One\n"
+                    "line 3: #A4K -> A4K TODO One\n2 leaks: ") !=
+        std::string::npos);
+  CHECK(before_write(cli, file, "B7Q", R"(,"old_text":"TODO_ID")").out ==
+        nothing);
+}
+
+TEST_CASE("a repo is only private if git says so now") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path repo = make_repo(cli);
+  const std::string root(40, 'a');
+  const jumpring::StoreLayout store(cli.store());
+  std::filesystem::create_directories(store.paths.parent_path());
+  jumpring::remember_repo(store, {.path = repo, .roots = {root}});
+  jumpring::write_file(store.projects, "- notes :: :PRIVATE: " + root + "\n");
+  SUBCASE("another repo is at the path of a private one") {
+    cli.invocation.root_commits = [](const std::filesystem::path&) {
+      return std::vector<std::string>{std::string(40, 'b')};
+    };
+  }
+  SUBCASE("git fails") {
+    cli.invocation.root_commits = [](const std::filesystem::path&)
+        -> std::optional<std::vector<std::string>> {
+      throw jumpring::JrError("made up", ExitCode::failed);
+    };
+  }
+  CHECK(text_at(before_write(cli, repo / "a.txt", "#A4K"), {"answer"}) ==
+        "deny");
+}
+
+TEST_CASE("the reason for a denied write stays short") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  std::string text;
+  for (int i = 0; i < 1000; ++i) {
+    text += "#A4K\n";
+  }
+  const std::string reason =
+      text_at(before_write(cli, make_repo(cli) / "a.txt", text), {"text"});
+  CHECK(reason.size() < 10'000);
+  CHECK(reason.starts_with("jr stopped this write"));
+}
+
+TEST_CASE("jr hook claude denies each kind of edit that leaks") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::string file = json_string((make_repo(cli) / "a.ipynb").string());
+  std::string tool;
+  SUBCASE("Edit") {
+    tool = R"("Edit","tool_input":{"old_string":"","new_string":"#A4K",)"
+           R"("file_path":)";
+  }
+  SUBCASE("Write") {
+    tool = R"("Write","tool_input":{"content":"#A4K","file_path":)";
+  }
+  SUBCASE("NotebookEdit") {
+    tool = R"("NotebookEdit","tool_input":{"new_source":"#A4K",)"
+           R"("notebook_path":)";
+  }
+  const Output output =
+      hook(cli, "claude",
+           R"({"hook_event_name":"PreToolUse","session_id":"s","cwd":)" +
+               json_string(cli.invocation.cwd.string()) + R"(,"tool_name":)" +
+               tool + file + "}}");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
+        "PreToolUse");
+  CHECK(text_at(output, {"hookSpecificOutput", "permissionDecision"}) ==
+        "deny");
+  CHECK(text_at(output, {"hookSpecificOutput", "permissionDecisionReason"})
+            .find("#A4K -> A4K TODO One") != std::string::npos);
 }
 
 TEST_CASE("a hook that fails prints no answer and exits with 1") {
