@@ -1,0 +1,126 @@
+#include "cli/args.hpp"
+#include "cli/commands.hpp"
+#include "cli/hook/translator.hpp"
+#include "cli/run.hpp"
+#include "core/error.hpp"
+#include "core/json.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace jumpring {
+
+const std::string& string_field(const Json& input, std::string_view key) {
+  const Json* value = input.find(key);
+  if (value == nullptr || value->kind != Json::Kind::string) {
+    throw JrError("the hook's input has no text in " + std::string(key),
+                  ExitCode::invalid);
+  }
+  return value->text;
+}
+
+namespace {
+
+Translator find_translator(const Args& args) {
+  const std::array translators = {claude_translator(), jr_translator()};
+  std::string known = " (known: ";
+  for (const Translator& translator : translators) {
+    known += translator.harness;
+    known += &translator == &translators.back() ? ")" : ", ";
+  }
+  if (args.positionals.size() != 1) {
+    throw JrError("hook takes the name of one harness" + known,
+                  ExitCode::invalid);
+  }
+  const std::string& name = args.positionals.front();
+  const auto* const found =
+      std::ranges::find(translators, name, &Translator::harness);
+  if (found == translators.end()) {
+    throw JrError("unknown harness " + name + known, ExitCode::invalid);
+  }
+  return *found;
+}
+
+Json read_input(const Invocation& invocation) {
+  // Room for a whole file, which is what an agent's write to one sends.
+  constexpr std::size_t max_size = std::size_t{64} * 1024 * 1024;
+  constexpr std::size_t max_depth = 100;
+  if (invocation.stdin_is_terminal) {
+    throw JrError("hook is for a harness to call, with an event on stdin",
+                  ExitCode::invalid);
+  }
+  ParsedJson input = parse_json(invocation.read_stdin(),
+                                {.max_size = max_size, .max_depth = max_depth});
+  if (!input.value) {
+    throw JrError("can't read the hook's input: " + input.error,
+                  ExitCode::invalid);
+  }
+  return *input.value;
+}
+
+HookAnswer show_overview(Context& context) {
+  Output output = overview(context);
+  // With what jr says on stderr: there, the agent wouldn't see it.
+  return {.kind = HookAnswer::Kind::add_context,
+          .text = output.out + output.err};
+}
+
+HookAnswer answer(const Invocation& invocation, const HookEvent& event) {
+  // Where the agent works, which needn't be where the harness runs its hooks.
+  Invocation there = invocation;
+  // As char8_t, because Windows takes plain char for its old encoding.
+  there.cwd /=
+      std::filesystem::path(std::u8string(event.cwd.begin(), event.cwd.end()));
+  Context context{.invocation = there};
+  switch (event.kind) {
+  case HookEvent::Kind::session_start:
+    return show_overview(context);
+  case HookEvent::Kind::other:
+    break;
+  }
+  return {};
+}
+
+// Whatever goes wrong, the exit code is 1. Claude Code then shows the message
+// and goes on, but 2, which is one of jr's own codes, would block the agent.
+Output hook(Context& context, const Args& args) {
+  try {
+    const Translator translator = find_translator(args);
+    const HookEvent event = translator.decode(read_input(context.invocation));
+    return {.out = translator.encode(event, answer(context.invocation, event))};
+  } catch (const std::exception& error) {
+    return {.err = std::string("error: ") + error.what() + "\n",
+            .exit_code = ExitCode::invalid};
+  }
+}
+
+constexpr std::string_view hook_usage =
+    R"(jumpring hook HARNESS
+    Answer an event of an AI agent's harness, for the harness's hooks to call.
+)";
+
+constexpr std::string_view hook_details =
+    R"(HARNESS is claude, for Claude Code, or jr, for jr's own format. The event is
+JSON on stdin, and so is the answer on stdout.
+
+If anything goes wrong, it prints no answer and exits with 1, so that the agent
+can go on.
+)";
+
+} // namespace
+
+Command hook_command() {
+  return {.name = "hook",
+          .flags = {},
+          .handler = hook,
+          .usage = hook_usage,
+          .details = hook_details,
+          .listed = false};
+}
+
+} // namespace jumpring

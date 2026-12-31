@@ -336,8 +336,15 @@ Free functions:
     =:PRIVATE:= project) is applied here, using the tool's file path.
   - Overviews it delivers always carry the privacy reminder (unless
     =JR_PRIVACY_REMINDER=0=).
-  - Any failure returns an empty response with exit 0 and the reason on
-    stderr (fail open).
+  - =jr='s format has one object each way:
+    - event: ={"event":"session_start","session":"ID","cwd":"PATH",
+      "after_compaction":false}=. =after_compaction= can be left out. An
+      unknown event is an error; other unknown fields are ignored.
+    - answer: ={"answer":"nothing"}= or ={"answer":"add_context","text":"..."}=.
+  - Events and answers are added with the first handler that needs them. So far
+    that's /session start/, answered with the overview.
+  - Any failure prints no answer and the reason on stderr, and exits with 1,
+    whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.
 
 ** platform

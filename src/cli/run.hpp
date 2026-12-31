@@ -72,6 +72,8 @@ struct Command {
   // What jr NAME --help prints below that: every flag, and what else there is
   // to know.
   std::string_view details = {};
+  // Whether jr help shows it. Not if it's only for programs to call.
+  bool listed = true;
 };
 
 // Runs the command that the first argument names, or prints the help or,

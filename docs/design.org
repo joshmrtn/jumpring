@@ -914,8 +914,10 @@ built.
   state lives in =.cache/hooks/=. The translators are the only part of jr
   that knows any harness's protocol.
 - *Fails open.* If the input can't be read or anything goes wrong, it prints
-  the reason on stderr and answers /nothing/: a broken jr must never block
-  the user's work.
+  the reason on stderr, no answer, and exits with 1: a broken jr must never
+  block the user's work. Claude Code reports that as a hook error and goes on.
+  With 0 it would hide the message, and with 2, which is jr's code for an
+  ambiguous ID, it would block the agent.
 - *Distribution:* a Claude Code plugin in the jumpring repo bundles the hook
   settings. The repo also carries a plugin marketplace file, so setup is:
   install the binary, then =/plugin marketplace add= the repo and

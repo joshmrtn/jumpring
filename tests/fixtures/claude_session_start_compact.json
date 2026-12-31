@@ -1,0 +1,9 @@
+{
+  "session_id": "c99d2c47-0ec0-448c-941a-a67b19c3daa0",
+  "transcript_path": "C:\\Users\\alex\\.claude\\projects\\C--Users-alex-webapp\\c99d2c47-0ec0-448c-941a-a67b19c3daa0.jsonl",
+  "cwd": "C:\\Users\\alex\\webapp",
+  "prompt_id": "b25f0c51-63ed-4478-9374-3fe3632e2783",
+  "hook_event_name": "SessionStart",
+  "source": "compact",
+  "model": "claude-haiku-5-5"
+}
