@@ -957,10 +957,16 @@ survey, each confirmed when its translator is built:
   there like anywhere else.
 
 ** v1 recipes
-- *SessionStart → overview.* The bare =jumpring= output joins the agent's
-  context, so every session opens knowing the counts and the top of =ready=
-  here. With source =compact=, the seen-set is cleared first: nothing shown
-  before compaction is assumed to have survived.
+- *SessionStart → help and overview.* The output of =jumpring help= and bare
+  =jumpring= joins the agent's context, so every session opens knowing the
+  commands, the counts and the top of =ready= here. If =jumpring check= finds
+  errors or warnings, a line above that says how many, so nobody has to remember
+  to run it. That leaves out the check of the current repo's root commit, which
+  runs git and takes most of the time. After compaction the agent gets all of it
+  again. Claude Code only shows the agent the first 2,000 of a text above 10,000
+  characters, so jr stops at 9,500. The warnings on damaged files come last,
+  since only they can take that much. With source =compact=, the seen-set is
+  cleared first: nothing shown before compaction is assumed to have survived.
 - *PostToolUse on Read/Edit → =about=* for =tool_input.file_path=, with
   =--once= keyed by =session_id=, plus =agent_id= inside a subagent. Returned
   as =additionalContext=.

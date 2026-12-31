@@ -4,6 +4,7 @@
 #include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/json.hpp"
+#include "core/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace jumpring {
 
@@ -63,23 +65,49 @@ Json read_input(const Invocation& invocation) {
   return *input.value;
 }
 
-HookAnswer show_overview(Context& context) {
-  Output output = overview(context);
-  // With what jr says on stderr: there, the agent wouldn't see it.
-  return {.kind = HookAnswer::Kind::add_context,
-          .text = output.out + output.err};
+// "jr check finds 2 problems; run it to see the fixes", or empty if it finds
+// none.
+std::string problems_line(const Invocation& invocation) {
+  const std::size_t count = count_problems(invocation);
+  if (count == 0) {
+    return "";
+  }
+  return "jr check finds " + std::to_string(count) +
+         (count == 1 ? " problem; run it to see the fix\n"
+                     : " problems; run it to see the fixes\n");
 }
 
-HookAnswer answer(const Invocation& invocation, const HookEvent& event) {
+// What an agent needs to start with: how to use jr, and what's there to do.
+HookAnswer introduce(Context& context) {
+  // Of a text above 10,000 characters, Claude Code only shows the agent the
+  // first 2,000, which would be just the help.
+  constexpr std::size_t max_text = 9'500;
+  std::string text = problems_line(context.invocation);
+  if (!text.empty()) {
+    text += '\n';
+  }
+  const Output output = overview(context);
+  text += help_text(context.commands);
+  text += '\n';
+  // With what jr says on stderr: there, the agent wouldn't see it. Last, since
+  // only that can be long: it names every damaged file.
+  text += output.out + output.err;
+  if (std::string shorter = shorten_utf8(text, max_text); shorter != text) {
+    text = std::move(shorter) + '\n';
+  }
+  return {.kind = HookAnswer::Kind::add_context, .text = std::move(text)};
+}
+
+HookAnswer answer(const Context& caller, const HookEvent& event) {
   // Where the agent works, which needn't be where the harness runs its hooks.
-  Invocation there = invocation;
+  Invocation there = caller.invocation;
   // As char8_t, because Windows takes plain char for its old encoding.
   there.cwd /=
       std::filesystem::path(std::u8string(event.cwd.begin(), event.cwd.end()));
-  Context context{.invocation = there};
+  Context context{.invocation = there, .commands = caller.commands};
   switch (event.kind) {
   case HookEvent::Kind::session_start:
-    return show_overview(context);
+    return introduce(context);
   case HookEvent::Kind::other:
     break;
   }
@@ -92,7 +120,7 @@ Output hook(Context& context, const Args& args) {
   try {
     const Translator translator = find_translator(args);
     const HookEvent event = translator.decode(read_input(context.invocation));
-    return {.out = translator.encode(event, answer(context.invocation, event))};
+    return {.out = translator.encode(event, answer(context, event))};
   } catch (const std::exception& error) {
     return {.err = std::string("error: ") + error.what() + "\n",
             .exit_code = ExitCode::invalid};
