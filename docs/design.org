@@ -1067,8 +1067,9 @@ survey, each confirmed when its translator is built:
 
 - The Stop handoff's exact trigger (see [[*v1 recipes]]): when a turn has
   done enough work to deserve a handoff, without nagging every turn. The
-  alternative is no Stop hook and a user-run =/handoff= command. Decide when
-  the hook is built, by trying it.
+  alternative is no Stop hook, only the =/wrapup= skill, which the user runs
+  at the end of a session (=plugin/skills/wrapup=). Decide when the hook is
+  built, from experience with the skill.
 
 * Later (not v1)
 
