@@ -10,13 +10,19 @@ namespace jumpring {
 namespace {
 
 HookEvent decode(const Json& input) {
-  if (string_field(input, "hook_event_name") != "SessionStart") {
-    return {};
+  const std::string& name = string_field(input, "hook_event_name");
+  if (name == "SessionStart") {
+    return {.kind = HookEvent::Kind::session_start,
+            .session = string_field(input, "session_id"),
+            .cwd = string_field(input, "cwd"),
+            .after_compaction = string_field(input, "source") == "compact"};
   }
-  return {.kind = HookEvent::Kind::session_start,
-          .session = string_field(input, "session_id"),
-          .cwd = string_field(input, "cwd"),
-          .after_compaction = string_field(input, "source") == "compact"};
+  if (name == "SubagentStart") {
+    return {.kind = HookEvent::Kind::subagent_start,
+            .session = string_field(input, "session_id"),
+            .cwd = string_field(input, "cwd")};
+  }
+  return {};
 }
 
 // The answer has to repeat the event's name.
@@ -24,6 +30,8 @@ std::string_view event_name(HookEvent::Kind kind) {
   switch (kind) {
   case HookEvent::Kind::session_start:
     return "SessionStart";
+  case HookEvent::Kind::subagent_start:
+    return "SubagentStart";
   case HookEvent::Kind::other:
     break;
   }

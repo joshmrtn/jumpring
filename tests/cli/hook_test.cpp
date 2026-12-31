@@ -77,6 +77,14 @@ TEST_CASE("the claude translator sees that a session was compacted") {
   CHECK(event.after_compaction);
 }
 
+TEST_CASE("the claude translator reads a real subagent start") {
+  const HookEvent event = decode_claude("claude_subagent_start.json");
+  CHECK(event.kind == HookEvent::Kind::subagent_start);
+  CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
+  CHECK(event.cwd == "C:\\Users\\alex\\webapp");
+  CHECK_FALSE(event.after_compaction);
+}
+
 TEST_CASE("the claude translator passes over events that jr doesn't use") {
   CHECK(decode_claude("claude_post_tool_use_read.json").kind ==
         HookEvent::Kind::other);
@@ -95,6 +103,24 @@ TEST_CASE("jr hook claude answers a session start with the help and overview") {
   CHECK(output.exit_code == ExitCode::success);
   CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
         "SessionStart");
+  CHECK(text_at(output, {"hookSpecificOutput", "additionalContext"}) ==
+        expected);
+}
+
+// It starts with an empty context, so it needs all that a session gets.
+TEST_CASE("jr hook claude answers a subagent start like a session start") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO One", ":NEEDS:    Z9Z00000\n");
+  const std::string expected = session_start_text(cli);
+  const Output output =
+      hook(cli, "claude",
+           R"({"hook_event_name":"SubagentStart","session_id":"s",)"
+           R"("agent_id":"a","agent_type":"Explore","cwd":)" +
+               json_string(cli.invocation.cwd.string()) + "}");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
+        "SubagentStart");
   CHECK(text_at(output, {"hookSpecificOutput", "additionalContext"}) ==
         expected);
 }
@@ -129,6 +155,19 @@ TEST_CASE("the jr translator reads every field") {
   CHECK(event.session == "s");
   CHECK(event.cwd == "/webapp");
   CHECK(event.after_compaction);
+}
+
+TEST_CASE("jr hook jr answers a subagent start like a session start") {
+  TestCli cli;
+  const std::string expected = session_start_text(cli);
+  const Output output =
+      hook(cli, "jr",
+           R"({"event":"subagent_start","session":"s","cwd":)" +
+               json_string(cli.invocation.cwd.string()) + "}");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"answer"}) == "add_context");
+  CHECK(text_at(output, {"text"}) == expected);
 }
 
 TEST_CASE("the jr translator can answer nothing") {
