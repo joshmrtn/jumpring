@@ -1,6 +1,7 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
 #include "cli/date_value.hpp"
+#include "cli/file_values.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
 #include "cli/item_mentions.hpp"
@@ -44,6 +45,7 @@ constexpr std::array edit_flags = {
     FlagSpec{.name = "--sched", .kind = FlagKind::value},
     FlagSpec{.name = "--due", .kind = FlagKind::value},
     FlagSpec{.name = "--needs", .kind = FlagKind::list},
+    FlagSpec{.name = "--file", .kind = FlagKind::list},
     FlagSpec{.name = "--proj", .kind = FlagKind::list},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
@@ -152,10 +154,12 @@ std::vector<Id> new_needs(const Snapshot& snapshot, const PrefixTable& ids,
 // already: jr check reports those.
 //
 // Also refuses to change the item's only project if it has paths without a
-// project's name: they'd point into the other one. That's fine if no project
+// project's name: they'd point into the other one. `files` are the paths that
+// it keeps, so none if the same edit replaces them. That's fine if no project
 // has the old name, since it must be a mistake.
 void check_new_projects(const StoreLayout& store, const Item& old,
-                        const std::vector<std::string>& names) {
+                        const std::vector<std::string>& names,
+                        const std::vector<FilePath>& files) {
   if (names == old.projects) {
     return;
   }
@@ -171,9 +175,9 @@ void check_new_projects(const StoreLayout& store, const Item& old,
       !unknown_names(registry, old.projects).empty()) {
     return;
   }
-  const auto file = std::ranges::find(old.files, FilePath::Kind::repo_relative,
-                                      &FilePath::kind);
-  if (file != old.files.end()) {
+  const auto file =
+      std::ranges::find(files, FilePath::Kind::repo_relative, &FilePath::kind);
+  if (file != files.end()) {
     const std::string& project = old.projects.front();
     const FilePath named = {.kind = FilePath::Kind::project,
                             .project = project,
@@ -188,7 +192,8 @@ void check_new_projects(const StoreLayout& store, const Item& old,
 Clear cleared(const Args& args) {
   return {.scheduled = args.value("--sched") == none,
           .deadline = args.value("--due") == none,
-          .needs = args.values("--needs") == std::vector{std::string(none)}};
+          .needs = args.values("--needs") == std::vector{std::string(none)},
+          .files = args.values("--file") == std::vector{std::string(none)}};
 }
 
 // If a flag is none, a warning for each value that's still in the item's file
@@ -253,8 +258,13 @@ Output edit(Context& context, const Args& args) {
     item.needs = new_needs(before, ids, old, args);
   }
   if (projects) {
-    check_new_projects(store, old, *projects);
+    check_new_projects(store, old, *projects,
+                       args.has("--file") ? std::vector<FilePath>()
+                                          : old.files);
     item.projects = *projects;
+  }
+  if (args.has("--file")) {
+    item.files = file_values(args, invocation.home);
   }
 
   // Without a new text or another change, nothing is written, so that "already
@@ -277,7 +287,8 @@ Output edit(Context& context, const Args& args) {
 
 constexpr std::string_view edit_usage =
     R"(jr edit ID [-t TITLE] [-s SUMMARY] [-d TEXT|-] [--sched DATE] [--due DATE]
-           [-p 1-3] [--needs ID]... [--proj NAME]... [--global] [--note|--todo]
+           [-p 1-3] [--needs ID]... [--file PATH]... [--proj NAME]...
+           [--global] [--note|--todo]
     Change what the flags name. The word none clears a value: --due none.
 )";
 
@@ -293,6 +304,8 @@ constexpr std::string_view edit_details =
     -p 1-3        priority: 1 is the most urgent; or none, which counts as 2
     --needs ID    all it needs, instead of what it needed before, or none.
                   Repeat it for several. To add or remove one, use jr dep.
+    --file PATH   the files and directories it's attached to, instead of those
+                  before, or none. Repeat it for several.
     --proj NAME   the project it's in, instead of those before. Repeat it for
                   several. The project must exist: jr add makes new ones.
     --global      put it in no project, like --proj none
@@ -302,8 +315,12 @@ constexpr std::string_view edit_details =
 DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
 If the old date repeats, the new one does too.
 
-If a date or an ID in the file can't be read, none removes that too, and says
-what it was. Text after a date is kept.
+PATH starts at the top of the item's repo, such as src/auth/, wherever you are
+in it. For another project's repo it's NAME:path, and ~/path is in your home
+directory.
+
+If a date, an ID or a path in the file can't be read, none removes that too,
+and says what it was. Text after a date is kept.
 
 Examples:
     jr edit A4K -p 1 --due +1w

@@ -1,6 +1,7 @@
 #include "cli/project_names.hpp"
 #include "core/date.hpp"
 #include "core/error.hpp"
+#include "core/file_path.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/snapshot.hpp"
@@ -12,6 +13,7 @@
 #include "test_cli.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -21,6 +23,7 @@
 #include <vector>
 
 using jumpring::ExitCode;
+using jumpring::FilePath;
 using jumpring::Id;
 using jumpring::Item;
 using jumpring::Kind;
@@ -966,3 +969,178 @@ TEST_CASE("add neither refuses nor repeats problems that were there before") {
   CHECK(add_to(cli, {"add", "Title", "--needs", "A4K", "--global"}).needs ==
         std::vector{Id::parse("A4K7QZ2M").value()});
 }
+
+TEST_CASE("add --file attaches paths in the repo, in a project or at home") {
+  TestCli cli;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  const Item item = add_to(cli, {"add", "Title", "--proj", "webapp", "--file",
+                                 "src/auth/", "--file", "infra:My Docs/",
+                                 "--file", "~/.config/git/", "--file", "~"});
+  CHECK(item.files ==
+        std::vector<FilePath>{
+            {.path = "src/auth/"},
+            {.kind = FilePath::Kind::project,
+             .project = "infra",
+             .path = "My Docs/"},
+            {.kind = FilePath::Kind::home, .path = ".config/git/"},
+            {.kind = FilePath::Kind::home, .path = ""}});
+}
+
+TEST_CASE("add --file ends a project's name at the first colon") {
+  TestCli cli;
+  const Item item = add_one(cli, {"add", "Title", "--global", "--file",
+                                  "a:b.txt", "--file", "webapp:a:b.txt"});
+  constexpr auto project = FilePath::Kind::project;
+  CHECK(item.files ==
+        std::vector<FilePath>{
+            {.kind = project, .project = "a", .path = "b.txt"},
+            {.kind = project, .project = "webapp", .path = "a:b.txt"}});
+}
+
+TEST_CASE("add --file stores each path once, in its shortest form") {
+  TestCli cli;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  const Item item =
+      add_to(cli, {"add", "Title", "--proj", "webapp", "--file", "./src//auth/",
+                   "--file", "src/cli/../auth/.", "--file", "infra:./nvim/x/..",
+                   "--file", "~/./.config/git", "--file", "src/..hidden"});
+  CHECK(item.files == std::vector<FilePath>{
+                          {.path = "src/auth/"},
+                          {.kind = FilePath::Kind::project,
+                           .project = "infra",
+                           .path = "nvim/"},
+                          {.kind = FilePath::Kind::home, .path = ".config/git"},
+                          {.path = "src/..hidden"}});
+}
+
+// Shells replace an unquoted ~ before jr sees it.
+TEST_CASE("add --file turns a full path in the home directory into ~/path") {
+  TestCli cli;
+  const std::string home = cli.invocation.home.string();
+  const Item item = add_one(
+      cli, {"add", "Title", "--global", "--file", home + "/.config/git/",
+            "--file", home + "/notes.org", "--file", home + "/a/../b", "--file",
+            home, "--file", home + "/"});
+  constexpr auto kind = FilePath::Kind::home;
+  CHECK(item.files ==
+        std::vector<FilePath>{{.kind = kind, .path = ".config/git/"},
+                              {.kind = kind, .path = "notes.org"},
+                              {.kind = kind, .path = "b"},
+                              {.kind = kind, .path = ""}});
+}
+
+TEST_CASE("add --file refuses other full paths") {
+  TestCli cli;
+  const std::string home = cli.invocation.home.string();
+  const auto check = [&](const std::string& path) {
+    CAPTURE(path);
+    CHECK(refusal(cli, {"add", "Title", "--global", "--file", path}) ==
+          "error: can't attach " + path +
+              ": a full path only works on this computer; use a path from the "
+              "repo's top directory, NAME:path for another project, or "
+              "~/path\n");
+  };
+  check("/etc/hosts");
+  check("C:/Windows");
+  check("infra:/auth");
+  check(home + "-old/notes.org"); // only starts the same
+  check(home + "/../other");
+  cli.invocation.home.clear();
+  check(home + "/notes.org");
+}
+
+TEST_CASE("add --file refuses paths that can't be stored") {
+  TestCli cli;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  std::filesystem::create_directories(StoreLayout(cli.store()).items);
+  const auto message = [&](const std::string& path) {
+    return refusal(cli, {"add", "Title", "--proj", "webapp", "--file", path});
+  };
+  const std::string outside = ": it leads out of the repo; paths start at its "
+                              "top directory, not the current one\n";
+  CHECK(message("../x") == "error: can't attach ../x" + outside);
+  CHECK(message("infra:a/../../x") ==
+        "error: can't attach infra:a/../../x" + outside);
+  CHECK(message("~/../x") ==
+        "error: can't attach ~/../x: it leads out of the home directory\n");
+  const std::string nothing = ": name a file or directory in the repo\n";
+  CHECK(message(".") == "error: can't attach ." + nothing);
+  CHECK(message("infra:") == "error: can't attach infra:" + nothing);
+  CHECK(message("") == "error: the path for --file is empty\n");
+  CHECK(message(":src/") == "error: can't attach :src/: the project's name is "
+                            "missing before the colon\n");
+  const std::string characters =
+      "error: a path for --file can't have a double quote, a newline or "
+      "another control character\n";
+  CHECK(message("a\"b") == characters);
+  CHECK(message("\"src/\"") == characters);
+  CHECK(message("a\nb") == characters);
+  // Without the ./ it would be read as another kind of path.
+  CHECK(message("./~/x") ==
+        "error: can't attach ./~/x: put the project's name in front, like "
+        "NAME:~/x\n");
+}
+
+TEST_CASE("add --file needs one project for a path without a name") {
+  TestCli cli;
+  const std::string err =
+      refusal(cli, {"add", "Title", "--global", "--file", "src/"});
+  CHECK(err.find("can't tell which project src/ is in: the item has none") !=
+        std::string::npos);
+}
+
+TEST_CASE("add --file none attaches nothing") {
+  TestCli cli;
+  CHECK(add_one(cli, {"add", "Title", "--global", "--file", "none"})
+            .files.empty());
+}
+
+TEST_CASE("add --file knows the home directory however it's spelled") {
+  for (const std::string end : {"/", "//", "/x/..", "/."}) {
+    CAPTURE(end);
+    TestCli cli;
+    const std::string plain = cli.invocation.home.string();
+    cli.invocation.home += end;
+    const Item item = add_one(cli, {"add", "Title", "--global", "--file",
+                                    plain + "//.config/git/", "--file", plain});
+    constexpr auto kind = FilePath::Kind::home;
+    CHECK(item.files ==
+          std::vector<FilePath>{{.kind = kind, .path = ".config/git/"},
+                                {.kind = kind, .path = ""}});
+  }
+}
+
+TEST_CASE("add --file doesn't take a path before a colon for a project") {
+  TestCli cli;
+  const auto check = [&](const std::string& path, const std::string& named) {
+    CAPTURE(path);
+    CHECK(refusal(cli, {"add", "Title", "--global", "--file", path}) ==
+          "error: can't attach " + path +
+              ": what's before the colon isn't a project's name; if the colon "
+              "is part of the file's name, use NAME:" +
+              named + "\n");
+  };
+  check("src/main.cpp:42", "src/main.cpp:42");
+  check("./a:b.txt", "a:b.txt");
+}
+
+#ifdef _WIN32 // elsewhere, a backslash is part of a name
+TEST_CASE("add --file stores backslashes as slashes") {
+  TestCli cli;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  std::string home = cli.invocation.home.string() + R"(\.config\git\)";
+  home.front() = static_cast<char>(std::tolower(home.front()));
+  const Item item =
+      add_to(cli, {"add", "Title", "--proj", "webapp", "--file",
+                   R"(.\src\cli\)", "--file", "infra:nvim\\init.lua", "--file",
+                   "~\\x", "--file", home});
+  CHECK(item.files ==
+        std::vector<FilePath>{
+            {.path = "src/cli/"},
+            {.kind = FilePath::Kind::project,
+             .project = "infra",
+             .path = "nvim/init.lua"},
+            {.kind = FilePath::Kind::home, .path = "x"},
+            {.kind = FilePath::Kind::home, .path = ".config/git/"}});
+}
+#endif

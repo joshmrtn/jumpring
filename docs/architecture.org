@@ -315,6 +315,8 @@ Free functions:
   item is in the list. Shared by the commands that print lists.
 - =leak_report= — what to tell the writer of a text that gives away items: each
   place, the item it names, and what to write instead.
+- =file_values= — the paths that =--file= gives, in the one form that's stored.
+  Shared by the commands that set an item's paths.
 - =one_line= — trims a title or summary, and refuses one that's empty or has
   several lines.
 - =long_text= — turns a description from the command line or stdin into org

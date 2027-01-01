@@ -445,13 +445,15 @@ TEST_CASE("A new date never drops part of the old one without a note") {
 }
 
 TEST_CASE("Values that can't be read are removed only if told to") {
-  const Clear all{.scheduled = true, .deadline = true, .needs = true};
+  const Clear all{
+      .scheduled = true, .deadline = true, .needs = true, .files = true};
   // `text` without its dates and dependencies, and what was unreadable.
   const auto cleared = [&](const std::string& text) {
     Item item = parse(text);
     item.scheduled.reset();
     item.deadline.reset();
     item.needs.clear();
+    item.files.clear();
     UpdateNotes notes;
     const std::optional<std::string> result =
         update_item(text, item, all, &notes);
@@ -478,6 +480,10 @@ TEST_CASE("Values that can't be read are removed only if told to") {
                      ":NEEDS:    oops B7QM2D9X\n:NEEDS:    C2MZZZZZ\n")) ==
         std::pair(file("* TODO Title", "", ":NEEDS:\n:NEEDS:    C2MZZZZZ\n"),
                   Texts{"NEEDS oops"}));
+  CHECK(cleared(file("* TODO Title", "",
+                     ":FILES:    src/ /etc/hosts \"My Docs\n")) ==
+        std::pair(file("* TODO Title", "", ""),
+                  Texts{"FILES /etc/hosts", "FILES \"My Docs"}));
   // Empty ones aren't unreadable.
   const std::string empty =
       file("* TODO Title", "SCHEDULED: DEADLINE:\n", ":NEEDS:\n");

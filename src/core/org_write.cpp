@@ -498,26 +498,22 @@ std::string update_list(std::string_view text,
   return join(result, std::identity());
 }
 
-void update_needs(const Item& old, const Item& item, const Clear& clear,
-                  Update& update, UpdateNotes& notes) {
-  const PropertyLine* property = update.find_property("NEEDS");
-  const std::string_view text = property == nullptr ? "" : property->value;
-  if (clear.needs && item.needs.empty()) {
-    std::string_view rest = text;
-    while (!trim(rest).empty()) {
-      const std::string_view word = take_word(rest);
-      if (!Id::parse(word)) {
-        notes.removed.push_back("NEEDS " + std::string(word));
-      }
-    }
-    if (!text.empty()) {
-      set_property("NEEDS", "", update);
-    }
-  } else if (item.needs != old.needs) {
-    set_property("NEEDS",
-                 update_list(text, item.needs, take_word, Id::parse, id_text),
-                 update);
+// Removes the list `name`, and notes the entries that `read` can't read.
+template <typename Take, typename Read>
+void clear_list(const std::string& name, Take take, Read read, Update& update,
+                UpdateNotes& notes) {
+  const PropertyLine* property = update.find_property(name);
+  if (property == nullptr || property->value.empty()) {
+    return;
   }
+  std::string_view rest = property->value;
+  while (!trim(rest).empty()) {
+    const std::string_view entry = take(rest);
+    if (!read(entry)) {
+      notes.removed.push_back(name + ' ' + std::string(entry));
+    }
+  }
+  set_property(name, "", update);
 }
 
 void update_properties(const Item& old, const Item& item, const Clear& clear,
@@ -548,14 +544,23 @@ void update_properties(const Item& old, const Item& item, const Clear& clear,
   if (item.summary != old.summary) {
     set_property("SUMMARY", item.summary.value_or(""), update);
   }
-  update_needs(old, item, clear, update, notes);
+  if (clear.needs && item.needs.empty()) {
+    clear_list("NEEDS", take_word, Id::parse, update, notes);
+  } else if (item.needs != old.needs) {
+    set_property("NEEDS",
+                 update_list(old_value("NEEDS"), item.needs, take_word,
+                             Id::parse, id_text),
+                 update);
+  }
   if (item.projects != old.projects) {
     set_property("PROJECT",
                  update_list(old_value("PROJECT"), item.projects, take_entry,
                              unquote, quote),
                  update);
   }
-  if (item.files != old.files) {
+  if (clear.files && item.files.empty()) {
+    clear_list("FILES", take_entry, FilePath::parse, update, notes);
+  } else if (item.files != old.files) {
     set_property("FILES",
                  update_list(old_value("FILES"), item.files, take_entry,
                              FilePath::parse, &FilePath::text),
