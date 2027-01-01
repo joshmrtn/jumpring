@@ -18,6 +18,7 @@ struct HookEvent {
     session_start,
     subagent_start, // an agent that the session's own agent started
     before_write,   // the agent is about to change a file
+    before_command, // the agent is about to run a shell command
   };
 
   Kind kind = Kind::other;
@@ -33,6 +34,8 @@ struct HookEvent {
   // What `text` replaces, wherever it is in the file. If the harness doesn't
   // say, it's the whole file as it is now.
   std::optional<std::string> old_text = {};
+
+  std::string command = {}; // for before_command: all of it, for any shell
 };
 
 // What jr wants the harness to do.

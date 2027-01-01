@@ -18,10 +18,14 @@ HookEvent::Kind decode_kind(const std::string& event) {
   if (event == "before_write") {
     return HookEvent::Kind::before_write;
   }
+  if (event == "before_command") {
+    return HookEvent::Kind::before_command;
+  }
   // Unlike a harness, whoever writes this format sends only events that are
   // meant for jr, so another name is a mistake.
   throw JrError("unknown event " + event +
-                    " (known: session_start, subagent_start, before_write)",
+                    " (known: session_start, subagent_start, before_write, "
+                    "before_command)",
                 ExitCode::invalid);
 }
 
@@ -43,6 +47,9 @@ HookEvent decode(const Json& input) {
     if (input.find("old_text") != nullptr) {
       event.old_text = string_field(input, "old_text");
     }
+  }
+  if (kind == HookEvent::Kind::before_command) {
+    event.command = string_field(input, "command");
   }
   return event;
 }

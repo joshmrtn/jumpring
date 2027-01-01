@@ -365,6 +365,8 @@ Decision Record (ADR) in
   private (=:PRIVATE:= on its line in =projects.org=, e.g. a personal
   notes repo that links to items on purpose). The git-hook script doesn't
   read =:PRIVATE:=; there, such a repo opts out in its git config.
+  What an agent posts with =gh= is checked wherever it's run, in a private
+  project too, since it can go to any repo.
   =check --leaks= itself checks whatever text it's given.
 - *Reminder for agents:* bare =jr= ends with one line restating the rule. It is
   shown when stdout isn't a terminal (an agent's shell), and always in an
@@ -976,15 +978,20 @@ survey, each confirmed when its translator is built:
   documented as going next to the tool result, which implies the subagent sees
   it (confirmed by a test when built).
 - *PreToolUse on Edit, Write and NotebookEdit, and on Bash or PowerShell
-  running =git commit= or a =gh= command that posts text (a pull request, an
-  issue, a comment) → leak check* of =new_string= / =content= / the message or
-  posted text, within the scope in
+  running =git commit=, =git tag= or =gh= → leak check* of the file as the edit
+  would leave it, or of the command, within the scope in
   [[*Privacy: items never appear in public content]]. On a finding it denies
   the call with the finding as =permissionDecisionReason=, which the agent
-  sees and acts on. It only denies an edit for leaks that the edit adds, since a
-  file that has some already must stay open to improvement. A commit message is only visible in the command for =-m=
-  or a heredoc; =-F= and editor commits fall to the git hook. Git hooks never
-  see what =gh= posts, so for that this is the only check.
+  sees and acts on.
+  - It only denies an edit for leaks that the edit adds, since a file that has
+    some already must stay open to improvement.
+  - Commands aren't parsed, which would take a parser for each shell: if the
+    words =git= and then =commit= or =tag=, or =gh=, are anywhere in one, all of
+    it is checked. So =jr done= with a full ID and a =git commit= in one command
+    are denied, and the agent has to run them on their own.
+  - A commit message is only visible in the command for =-m= or a heredoc; =-F=
+    and editor commits fall to the git hook. Git hooks never see tag messages or
+    what =gh= posts, so for those this is the only check.
 - *Stop → handoff comment.* Stop fires for the main agent at the end of every
   turn, when control returns to the user (not on an interrupt; an API error
   fires =StopFailure= instead). Starting rule, to be tuned: ask only when the

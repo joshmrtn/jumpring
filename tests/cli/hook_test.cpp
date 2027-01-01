@@ -81,6 +81,15 @@ Output before_write(TestCli& cli, const std::filesystem::path& path,
                   json_string(text) + more + "}");
 }
 
+// What jr says to an agent that is about to run `command` in `cwd`.
+Output before_command(TestCli& cli, const std::filesystem::path& cwd,
+                      const std::string& command) {
+  return hook(cli, "jr",
+              R"({"event":"before_command","session":"s","cwd":)" +
+                  json_string(cwd.string()) + R"(,"command":)" +
+                  json_string(command) + "}");
+}
+
 constexpr std::string_view nothing = "{\"answer\":\"nothing\"}\n";
 
 } // namespace
@@ -127,6 +136,18 @@ TEST_CASE("the claude translator reads real calls of the tools that write") {
   CHECK(event.path == "C:\\Users\\alex\\webapp\\plot.ipynb");
   CHECK(event.text == "x = 2");
   CHECK_FALSE(event.old_text);
+}
+
+TEST_CASE("the claude translator reads real calls of both shells") {
+  for (const char* fixture : {"claude_pre_tool_use_bash.json",
+                              "claude_pre_tool_use_powershell.json"}) {
+    CAPTURE(fixture);
+    const HookEvent event = decode_claude(fixture);
+    CHECK(event.kind == HookEvent::Kind::before_command);
+    CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
+    CHECK(event.cwd == "C:\\Users\\alex\\webapp");
+    CHECK(event.command == "git status --short");
+  }
 }
 
 TEST_CASE("the claude translator passes over events that jr doesn't use") {
@@ -487,6 +508,99 @@ TEST_CASE("jr hook claude denies each kind of edit that leaks") {
         "deny");
   CHECK(text_at(output, {"hookSpecificOutput", "permissionDecisionReason"})
             .find("#A4K -> A4K TODO One") != std::string::npos);
+}
+
+TEST_CASE("a commit that names an item is denied, with the reason") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO Fix the login page");
+  const Output output = before_command(
+      cli, make_repo(cli), "git add a.cpp &&\n  git commit -m 'fix #A4K'");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"answer"}) == "deny");
+  CHECK(text_at(output, {"text"}) ==
+        "jr stopped this command: others can read what it commits or posts, "
+        "and it names private items. If a name is only there for jr, run that "
+        "part on its own\n"
+        "line 2: #A4K -> A4K TODO Fix the login page\n"
+        "1 leak: only you can look up these items, so write what they say "
+        "instead\n");
+}
+
+TEST_CASE("only commands that commit or post are checked") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path repo = make_repo(cli);
+  for (const char* command :
+       {"git commit -m '#A4K'", "git -C ../api -c a.b=c commit -m '#A4K'",
+        "git.exe commit -m '#A4K'", "/usr/bin/git commit -m '#A4K'",
+        "$(git commit -m a4k00000)", "git tag -a v1 -m '#A4K'",
+        "gh pr create --title '#A4K'", "cd x;gh issue comment 5 -b '#A4K'",
+        "& 'C:\\bin\\gh.exe' api repos/a/b/issues -f body='#A4K'",
+        "gh pr create --body-file - <<'EOF'\nsee #A4K\nEOF"}) {
+    CAPTURE(command);
+    CHECK(text_at(before_command(cli, repo, command), {"answer"}) == "deny");
+  }
+  for (const char* command :
+       {"jr done '#A4K'", "jr show '#A4K'; git status", "git log --grep '#A4K'",
+        "echo commit '#A4K'", "echo '#A4K' > high", "git commit -m '#B7Q'",
+        "gh pr view", ""}) {
+    CAPTURE(command);
+    CHECK(before_command(cli, repo, command).out == nothing);
+  }
+}
+
+TEST_CASE("a commit is checked like a write to the repo it's run in") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::string commit = "git commit -m '#A4K'";
+  CHECK(before_command(cli, cli.invocation.cwd, commit).out == nothing);
+  std::filesystem::create_directories(cli.store() / ".git");
+  CHECK(before_command(cli, cli.store(), commit).out == nothing);
+
+  const std::string root(40, 'a');
+  cli.invocation.root_commits = [&root](const std::filesystem::path&) {
+    return std::vector<std::string>{root};
+  };
+  jumpring::write_file(jumpring::StoreLayout(cli.store()).projects,
+                       "- webapp :: :PRIVATE: " + root + "\n");
+  CHECK(before_command(cli, make_repo(cli), commit).out == nothing);
+}
+
+// It can post anywhere, wherever it's run.
+TEST_CASE("what gh posts is checked everywhere") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::string post = "gh issue create -R alex/webapp -t '#A4K'";
+  CHECK(text_at(before_command(cli, cli.invocation.cwd, post), {"answer"}) ==
+        "deny");
+  CHECK(text_at(before_command(cli, cli.store(), post), {"answer"}) == "deny");
+}
+
+// They can't leak, so a session without a store doesn't get one for them.
+TEST_CASE("other commands don't touch the store") {
+  TestCli cli;
+  CHECK(before_command(cli, make_repo(cli), "make test").out == nothing);
+  CHECK_FALSE(std::filesystem::exists(cli.store()));
+}
+
+TEST_CASE("jr hook claude denies commands of both shells") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  std::string tool;
+  SUBCASE("Bash") { tool = "Bash"; }
+  SUBCASE("PowerShell") { tool = "PowerShell"; }
+  const Output output =
+      hook(cli, "claude",
+           R"({"hook_event_name":"PreToolUse","session_id":"s","cwd":)" +
+               json_string(cli.invocation.cwd.string()) + R"(,"tool_name":")" +
+               tool + R"(","tool_input":{"command":"gh pr edit -b '#A4K'"}})");
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
+        "PreToolUse");
+  CHECK(text_at(output, {"hookSpecificOutput", "permissionDecision"}) ==
+        "deny");
 }
 
 TEST_CASE("a hook that fails prints no answer and exits with 1") {

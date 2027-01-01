@@ -336,7 +336,8 @@ Free functions:
     as JSON, field for field). An unknown harness name is an error naming
     the known ones.
   - The leak check's scope (inside a git repo, not under =JR_DIR=, not a
-    =:PRIVATE:= project) is applied here, using the tool's file path.
+    =:PRIVATE:= project) is applied here, using the tool's file path, or the
+    agent's directory for a =git commit=. =gh= commands are always in scope.
   - Overviews it delivers always carry the privacy reminder (unless
     =JR_PRIVACY_REMINDER=0=).
   - =jr='s format has one object each way:
@@ -350,12 +351,14 @@ Free functions:
       of the whole file or a part, and =old_text= is what it replaces,
       wherever that is in the file. Without =old_text=, jr compares with the
       whole file as it is.
+    - event before a shell command is run: ={"event":"before_command",
+      "session":"ID","cwd":"PATH","command":"..."}=.
     - answer: ={"answer":"nothing"}=, ={"answer":"add_context","text":"..."}=,
       or ={"answer":"deny","text":"..."}= with the reason.
   - Events and answers are added with the first handler that needs them. So far
     that's /session start/ and /subagent start/, both answered with the number
-    of problems =check= finds, the help and the overview, and /before write/,
-    answered by the leak check.
+    of problems =check= finds, the help and the overview, and /before write/
+    and /before shell command/, answered by the leak check.
   - Any failure prints no answer and the reason on stderr, and exits with 1,
     whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.

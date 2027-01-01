@@ -10,12 +10,13 @@ namespace jumpring {
 
 namespace {
 
-// The write that a tool call will do. Kind::other if the tool isn't one that
-// writes files.
+// The write or command that a tool call will do. Kind::other if it's another
+// tool.
 HookEvent decode_tool_call(const Json& input) {
   const std::string& tool = string_field(input, "tool_name");
+  const bool is_shell = tool == "Bash" || tool == "PowerShell";
   const bool is_notebook = tool == "NotebookEdit";
-  if (tool != "Edit" && tool != "Write" && !is_notebook) {
+  if (!is_shell && tool != "Edit" && tool != "Write" && !is_notebook) {
     return {};
   }
   const Json* found = input.find("tool_input");
@@ -23,11 +24,15 @@ HookEvent decode_tool_call(const Json& input) {
     throw JrError("the hook's input has no tool_input", ExitCode::invalid);
   }
   const Json& call = *found;
-  HookEvent event = {
-      .kind = HookEvent::Kind::before_write,
-      .session = string_field(input, "session_id"),
-      .cwd = string_field(input, "cwd"),
-      .path = string_field(call, is_notebook ? "notebook_path" : "file_path")};
+  HookEvent event = {.kind = HookEvent::Kind::before_write,
+                     .session = string_field(input, "session_id"),
+                     .cwd = string_field(input, "cwd")};
+  if (is_shell) {
+    event.kind = HookEvent::Kind::before_command;
+    event.command = string_field(call, "command");
+    return event;
+  }
+  event.path = string_field(call, is_notebook ? "notebook_path" : "file_path");
   if (tool == "Edit") {
     event.text = string_field(call, "new_string");
     event.old_text = string_field(call, "old_string");
@@ -64,6 +69,7 @@ std::string_view event_name(HookEvent::Kind kind) {
   case HookEvent::Kind::subagent_start:
     return "SubagentStart";
   case HookEvent::Kind::before_write:
+  case HookEvent::Kind::before_command:
     return "PreToolUse";
   case HookEvent::Kind::other:
     break;

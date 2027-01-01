@@ -109,6 +109,8 @@ HookAnswer answer(const Context& caller, const HookEvent& event) {
     return introduce(context);
   case HookEvent::Kind::before_write:
     return check_write(there, event);
+  case HookEvent::Kind::before_command:
+    return check_command(there, event);
   case HookEvent::Kind::other:
     break;
   }
