@@ -122,6 +122,13 @@ std::string failure(TestCli& cli, std::vector<std::string> args,
   return output.err;
 }
 
+// The line for a path that was saved, though jr can't tell if it exists.
+std::string unchecked(const std::string& path, const std::string& project) {
+  return "can't check that " + path +
+         " exists: jr doesn't know where project " + project +
+         " is on this computer; to tell it, run jr in its repo\n";
+}
+
 } // namespace
 
 TEST_CASE("add creates a TODO and prints its handle") {
@@ -972,7 +979,9 @@ TEST_CASE("add neither refuses nor repeats problems that were there before") {
 
 TEST_CASE("add --file attaches paths in the repo, in a project or at home") {
   TestCli cli;
-  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  put_repo(cli, "webapp", 'a', {"src/auth/"});
+  put_repo(cli, "infra", 'b', {"My Docs/"});
+  put_files(cli.invocation.home, {".config/git/"});
   const Item item = add_to(cli, {"add", "Title", "--proj", "webapp", "--file",
                                  "src/auth/", "--file", "infra:My Docs/",
                                  "--file", "~/.config/git/", "--file", "~"});
@@ -988,8 +997,14 @@ TEST_CASE("add --file attaches paths in the repo, in a project or at home") {
 
 TEST_CASE("add --file ends a project's name at the first colon") {
   TestCli cli;
-  const Item item = add_one(cli, {"add", "Title", "--global", "--file",
-                                  "a:b.txt", "--file", "webapp:a:b.txt"});
+  put_projects(cli,
+               "- a :: " + hash('a') + "\n- webapp :: " + hash('b') + "\n");
+  // Windows has no files with a colon in their name, so the repos aren't there.
+  const Item item =
+      add_to(cli,
+             {"add", "Title", "--global", "--file", "a:b.txt", "--file",
+              "webapp:a:b.txt"},
+             unchecked("a:b.txt", "a") + unchecked("webapp:a:b.txt", "webapp"));
   constexpr auto project = FilePath::Kind::project;
   CHECK(item.files ==
         std::vector<FilePath>{
@@ -999,7 +1014,9 @@ TEST_CASE("add --file ends a project's name at the first colon") {
 
 TEST_CASE("add --file stores each path once, in its shortest form") {
   TestCli cli;
-  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  put_repo(cli, "webapp", 'a', {"src/auth/", "src/..hidden"});
+  put_repo(cli, "infra", 'b', {"nvim/"});
+  put_files(cli.invocation.home, {".config/git/"});
   const Item item =
       add_to(cli, {"add", "Title", "--proj", "webapp", "--file", "./src//auth/",
                    "--file", "src/cli/../auth/.", "--file", "infra:./nvim/x/..",
@@ -1017,6 +1034,7 @@ TEST_CASE("add --file stores each path once, in its shortest form") {
 TEST_CASE("add --file turns a full path in the home directory into ~/path") {
   TestCli cli;
   const std::string home = cli.invocation.home.string();
+  put_files(cli.invocation.home, {".config/git/", "notes.org", "b"});
   const Item item = add_one(
       cli, {"add", "Title", "--global", "--file", home + "/.config/git/",
             "--file", home + "/notes.org", "--file", home + "/a/../b", "--file",
@@ -1081,6 +1099,146 @@ TEST_CASE("add --file refuses paths that can't be stored") {
         "NAME:~/x\n");
 }
 
+TEST_CASE("add --file refuses a project that projects.org doesn't have") {
+  TestCli cli;
+  put_repo(cli, "infra", 'b', {"nvim/"});
+  const auto check = [&](const std::string& path, const std::string& name) {
+    CAPTURE(path);
+    CHECK(refusal(cli, {"add", "Title", "--global", "--file", path}) ==
+          "error: there's no project called \"" + name +
+              "\"; projects.org has these:\n  infra\n");
+  };
+  check("inrfa:nvim/", "inrfa");
+  check("main.cpp::foo", "main.cpp");
+#ifdef _WIN32
+  check(R"(C:src\auth)", "C"); // relative to the current directory on C:
+#endif
+}
+
+TEST_CASE("add --file takes a project with a slash in its name") {
+  TestCli cli;
+  put_repo(cli, "joshmrtn/infra", 'b', {"nvim/"});
+  CHECK(add_one(cli,
+                {"add", "Title", "--global", "--file", "joshmrtn/infra:nvim/"})
+            .files == std::vector<FilePath>{{.kind = FilePath::Kind::project,
+                                             .project = "joshmrtn/infra",
+                                             .path = "nvim/"}});
+}
+
+TEST_CASE("add --file refuses a path that doesn't exist") {
+  TestCli cli;
+  const std::string webapp =
+      put_repo(cli, "webapp", 'a', {"src/main.cpp"}).generic_string();
+  const std::string infra =
+      put_repo(cli, "infra", 'b', {"nvim/"}).generic_string();
+  put_files(cli.invocation.home, {"notes.org"});
+  const auto message = [&](const std::string& path) {
+    return refusal(cli, {"add", "Title", "--proj", "webapp", "--file", path});
+  };
+  const std::string top =
+      "; paths start at the repo's top directory, not the current one\n";
+  CHECK(message("main.cpp") ==
+        "error: can't attach main.cpp: it isn't in " + webapp + top);
+  CHECK(message("infra:nvmi/") ==
+        "error: can't attach infra:nvmi/: it isn't a directory in " + infra +
+            top);
+  CHECK(message("~/note.org") ==
+        "error: can't attach ~/note.org: it isn't in your home directory\n");
+  // The slash says that it's a directory.
+  CHECK(message("src/main.cpp/") ==
+        "error: can't attach src/main.cpp/: it isn't a directory in " + webapp +
+            top);
+  CHECK(message("~/notes.org/") == "error: can't attach ~/notes.org/: it isn't "
+                                   "a directory in your home directory\n");
+}
+
+TEST_CASE("add --file looks in every copy of the repo") {
+  TestCli cli;
+  const std::filesystem::path first = put_repo(cli, "webapp", 'a', {"old.txt"});
+  const std::filesystem::path second = cli.store().parent_path() / "clone";
+  std::filesystem::create_directories(second / ".git");
+  put_files(second, {"new.txt"});
+  jumpring::remember_repo(StoreLayout(cli.store()),
+                          {.path = second, .roots = {hash('a')}});
+  const auto args = [](const std::string& path) {
+    return std::vector<std::string>{"add",    "Title",  "--proj",
+                                    "webapp", "--file", path};
+  };
+  CHECK(refusal(cli, args("no.txt")) ==
+        "error: can't attach no.txt: it isn't in " + first.generic_string() +
+            " or " + second.generic_string() +
+            "; paths start at the repo's top directory, not the current one\n");
+  add_to(cli, args("old.txt"));
+  add_to(cli, args("new.txt"));
+}
+
+TEST_CASE("add --file says so if it can't tell whether a path exists") {
+  TestCli cli;
+  const std::filesystem::path repo = put_repo(cli, "webapp", 'a', {"src/"});
+  std::filesystem::remove_all(repo); // moved, say
+  add_to(cli, {"add", "Title", "--proj", "webapp", "--file", "src/"},
+         unchecked("src/", "webapp"));
+  cli.invocation.home.clear();
+  add_to(cli, {"add", "Title", "--global", "--file", "~/notes.org"},
+         "can't check that ~/notes.org exists: jr doesn't know where your home "
+         "directory is\n");
+}
+
+TEST_CASE("add --file finds the paths of a repo that it registers") {
+  TestCli cli;
+  const std::filesystem::path repo = enter_repo(cli, {{hash('a')}});
+  put_files(repo, {"src/"});
+  CHECK(refusal(cli, {"add", "Title", "--file", "scr/"})
+            .find("can't attach scr/: ") != std::string::npos);
+  CHECK(projects_text(cli).find("repo") == std::string::npos);
+  const Item item =
+      add_to(cli, {"add", "Title", "--file", "src/", "--file", "repo:src/"},
+             "registered this repo as project repo\n");
+  CHECK(item.files.size() == 2);
+}
+
+TEST_CASE("add --file looks in the current repo even if it's new to jr") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"old.txt"});
+  put_files(enter_repo(cli, {{hash('a')}}), {"new.txt"}); // a worktree, say
+  add_to(cli, {"add", "Title", "--proj", "webapp", "--file", "new.txt"});
+  CHECK(known_repos(cli).size() == 2);
+}
+
+TEST_CASE("add --file goes by the root commits that the repo has now") {
+  TestCli cli;
+  put_repo(cli, "old", 'a', {});
+  const std::filesystem::path repo = enter_repo(cli, {{hash('b')}});
+  put_files(repo, {"src/"});
+  jumpring::remember_repo(StoreLayout(cli.store()),
+                          {.path = repo, .roots = {hash('a')}});
+  SUBCASE("another repo in the same place") {
+    CHECK(refusal(cli, {"add", "Title", "--proj", "new", "--file", "scr/"})
+              .find("can't attach scr/: ") != std::string::npos);
+    add_to(cli, {"add", "Title", "--proj", "new", "--file", "src/"},
+           "registered this repo as project new\n");
+  }
+  SUBCASE("the same repo with its history rewritten") {
+    CHECK(refusal(cli, {"add", "Title", "--file", "scr/"})
+              .find("can't attach scr/: ") != std::string::npos);
+    const Output output = cli.run({"add", "Title", "--file", "src/"});
+    CHECK(output.exit_code == ExitCode::success);
+    CHECK(output.err.find("can't check") == std::string::npos);
+  }
+}
+
+#ifdef _WIN32
+TEST_CASE("add --file refuses a full path behind a name or ~") {
+  TestCli cli;
+  put_repo(cli, "infra", 'b', {});
+  for (const std::string path : {"infra:C:/Windows/", "~/C:/Windows/"}) {
+    CAPTURE(path);
+    CHECK(refusal(cli, {"add", "Title", "--global", "--file", path})
+              .find("it isn't a directory in ") != std::string::npos);
+  }
+}
+#endif
+
 TEST_CASE("add --file needs one project for a path without a name") {
   TestCli cli;
   const std::string err =
@@ -1100,6 +1258,7 @@ TEST_CASE("add --file knows the home directory however it's spelled") {
     CAPTURE(end);
     TestCli cli;
     const std::string plain = cli.invocation.home.string();
+    put_files(cli.invocation.home, {".config/git/"});
     cli.invocation.home += end;
     const Item item = add_one(cli, {"add", "Title", "--global", "--file",
                                     plain + "//.config/git/", "--file", plain});
@@ -1127,7 +1286,9 @@ TEST_CASE("add --file doesn't take a path before a colon for a project") {
 #ifdef _WIN32 // elsewhere, a backslash is part of a name
 TEST_CASE("add --file stores backslashes as slashes") {
   TestCli cli;
-  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  put_repo(cli, "webapp", 'a', {"src/cli/"});
+  put_repo(cli, "infra", 'b', {"nvim/init.lua"});
+  put_files(cli.invocation.home, {".config/git/", "x"});
   std::string home = cli.invocation.home.string() + R"(\.config\git\)";
   home.front() = static_cast<char>(std::tolower(home.front()));
   const Item item =

@@ -5,6 +5,7 @@
 #include "test_cli.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -572,6 +573,8 @@ TEST_CASE("edit -d names a second heading even if a comment has a mention") {
 
 TEST_CASE("edit --file replaces the attached paths, and none removes them") {
   TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/auth/", "docs/", "none"});
+  put_repo(cli, "infra", 'b', {"My Docs/"});
   put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  webapp\n:FILES:    src/auth/ docs/\n");
   CHECK(edited(cli, {"--file", "docs/", "--file", "infra:My Docs/"}) ==
@@ -588,6 +591,7 @@ TEST_CASE("edit --file replaces the attached paths, and none removes them") {
 
 TEST_CASE("edit --file keeps paths it can't read, and none removes them") {
   TestCli cli;
+  put_repo(cli, "webapp", 'a', {"docs/"});
   put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  webapp\n:FILES:    /etc/hosts src/\n");
   CHECK(edited(cli, {"--file", "docs/"}) ==
@@ -601,11 +605,10 @@ TEST_CASE("edit --file keeps paths it can't read, and none removes them") {
 
 TEST_CASE("edit --proj with --file takes the new paths in the new project") {
   TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/auth/"});
+  put_repo(cli, "infra", 'b', {"nvim/"});
   put(cli, "A4K7QZ2M", "TODO Ship it",
       ":PROJECT:  webapp\n:FILES:    src/auth/\n");
-  jumpring::write_file(StoreLayout(cli.store()).projects,
-                       "- webapp :: " + std::string(40, 'a') +
-                           "\n- infra :: " + std::string(40, 'b') + "\n");
   CHECK(edited(cli, {"--proj", "infra", "--file", "webapp:src/auth/", "--file",
                      "nvim/"}) ==
         item_text("TODO Ship it", "",
@@ -613,4 +616,76 @@ TEST_CASE("edit --proj with --file takes the new paths in the new project") {
   CHECK(refusal(cli, {"--global"}).find("nvim/") != std::string::npos);
   CHECK(edited(cli, {"--global", "--file", "none"}) ==
         item_text("TODO Ship it", "", ""));
+}
+
+TEST_CASE("edit --file refuses a new path that doesn't exist") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/"});
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":PROJECT:  webapp\n");
+  CHECK(refusal(cli, {"--file", "scr/"}).find("can't attach scr/: it isn't") !=
+        std::string::npos);
+  CHECK(refusal(cli, {"--file", "wepapp:src/"})
+            .find("there's no project called \"wepapp\"") != std::string::npos);
+}
+
+// Else one bad path would have to go before another can be repaired.
+TEST_CASE("edit --file takes what the item has already, even if it's wrong") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/"});
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    gone/ old:nvim/ ~/gone scr/\n");
+  CHECK(edited(cli, {"--file", "gone/", "--file", "old:nvim/", "--file",
+                     "~/gone", "--file", "src/"}) ==
+        item_text("TODO Ship it", "",
+                  ":PROJECT:  webapp\n:FILES:    gone/ old:nvim/ ~/gone "
+                  "src/\n"));
+
+  // In another project, gone/ is another path.
+  put_repo(cli, "infra", 'b', {"nvim/"});
+  CHECK(refusal(cli, {"--proj", "infra", "--file", "gone/"})
+            .find("can't attach gone/: it isn't a directory in ") !=
+        std::string::npos);
+}
+
+TEST_CASE("edit --file takes a project that only the item has") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/"});
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":PROJECT:  old\n:FILES:    older:x\n");
+  const Output output = cli.run(
+      {"edit", "A4K", "--file", "old:a", "--file", "older:b", "--file", "c"});
+  CHECK(output.exit_code == ExitCode::success);
+  for (const std::string path : {"old:a", "older:b", "c"}) {
+    CAPTURE(path);
+    CHECK(output.err.find("can't check that " + path + " exists") !=
+          std::string::npos);
+  }
+}
+
+TEST_CASE("edit --file knows a path that the item has however it's written") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"src/"});
+  put_repo(cli, "infra", 'b', {});
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    ./gone//x/ scr/\n");
+  edited(cli, {"--file", "./gone//x/", "--file", "src/"});
+  edited(cli, {"--proj", "infra", "--file", "webapp:gone/x/"});
+  edited(cli, {"--proj", "webapp", "--file", "gone/x/"});
+}
+
+TEST_CASE("edit --file looks in the current repo even if it's new to jr") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"old.txt"});
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":PROJECT:  webapp\n");
+  cli.invocation.cwd = cli.store().parent_path() / "worktree";
+  put_files(cli.invocation.cwd, {".git/", "new.txt"});
+  // Without git, it goes by the copies that jr knows.
+  cli.invocation.root_commits = [](const std::filesystem::path&)
+      -> std::optional<std::vector<std::string>> {
+    throw jumpring::JrError("no git", ExitCode::failed);
+  };
+  edited(cli, {"--file", "old.txt"});
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{std::string(40, 'a')};
+  };
+  edited(cli, {"--file", "new.txt"});
 }

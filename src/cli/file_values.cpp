@@ -1,17 +1,26 @@
 #include "cli/file_values.hpp"
 
 #include "cli/args.hpp"
+#include "cli/project_names.hpp"
+#include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/file_path.hpp"
+#include "core/item.hpp"
+#include "core/registry.hpp"
 #include "platform/platform.hpp"
+#include "store/layout.hpp"
+#include "store/path_cache.hpp"
+#include "store/repo.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -103,12 +112,6 @@ FilePath parse_path(const std::string& text,
   } else if (text.starts_with(':')) {
     refuse_path(text, "the project's name is missing before the colon");
   } else if (const auto file = FilePath::parse(generic_text(path))) {
-    // Such as src/main.cpp:42, or ./a:b.txt.
-    if (file->project.find('/') != std::string::npos) {
-      refuse_path(text, "what's before the colon isn't a project's name; if "
-                        "the colon is part of the file's name, use NAME:" +
-                            shortest(generic_text(path)).value_or("path"));
-    }
     return *file;
   }
   refuse_path(text, "a full path only works on this computer; use a path from "
@@ -151,6 +154,117 @@ FilePath file_value(const std::string& text,
   return file;
 }
 
+// The project that the path is in. Null for one in the home directory, and for
+// one without a name if the item isn't in exactly one project: validate()
+// reports that.
+std::optional<std::string> project_of(const FilePath& file, const Item& item) {
+  if (file.kind == FilePath::Kind::project) {
+    return file.project;
+  }
+  if (file.kind == FilePath::Kind::repo_relative && item.projects.size() == 1) {
+    return item.projects.front();
+  }
+  return std::nullopt;
+}
+
+// The path as file_values() would store it: by hand, it can be written in a
+// longer form.
+std::string stored_path(const FilePath& file) {
+  const std::filesystem::path path(
+      std::u8string(file.path.begin(), file.path.end()));
+  return shortest(generic_text(path)).value_or(file.path);
+}
+
+// Whether `old` has a path to the same place already, with or without the
+// project's name. `file` is one of the paths of `item`.
+bool has_path(const Item& old, const FilePath& file, const Item& item) {
+  constexpr auto home = FilePath::Kind::home;
+  return std::ranges::any_of(old.files, [&](const FilePath& other) {
+    return (other.kind == home) == (file.kind == home) &&
+           project_of(other, old) == project_of(file, item) &&
+           stored_path(other) == file.path;
+  });
+}
+
+// Whether `old` is in this project, or has a path in it.
+bool has_project(const Item& old, const std::string& name) {
+  return std::ranges::find(old.projects, name) != old.projects.end() ||
+         std::ranges::find(old.files, name, &FilePath::project) !=
+             old.files.end();
+}
+
+// Refuses a path in a project that isn't in projects.org.
+void check_project(const FilePath& file, const ParsedRegistry& registry) {
+  // Such as src/main.cpp:42, or ./a:b.txt.
+  if (file.project.find('/') != std::string::npos &&
+      !unknown_names(registry, {file.project}).empty()) {
+    const std::string text = file.project + ':' + file.path;
+    refuse_path(text, "what's before the colon isn't a project's name; if the "
+                      "colon is part of the file's name, use NAME:" +
+                          shortest(text).value_or("path"));
+  }
+  check_known(registry, {file.project});
+}
+
+// The directories on this computer with a repo of the project called `name`.
+std::vector<std::filesystem::path> repo_dirs(const std::string& name,
+                                             const KnownPlaces& places) {
+  const std::vector<Project>& projects = places.registry.projects;
+  const auto project = std::ranges::find(projects, name, &Project::name);
+  std::vector<std::filesystem::path> dirs;
+  if (project == projects.end()) {
+    return dirs;
+  }
+  for (const KnownRepo& repo : places.repos) {
+    std::error_code error;
+    if (std::ranges::find_first_of(repo.roots, project->roots) !=
+            repo.roots.end() &&
+        std::filesystem::exists(repo.path / ".git", error)) {
+      dirs.push_back(repo.path);
+    }
+  }
+  return dirs;
+}
+
+// Whether `path` exists in `dir`, as a directory if it ends in a slash. Also
+// true if the system can't tell, for lack of permission, say.
+bool is_in(const std::filesystem::path& dir, std::string path) {
+  const bool must_be_dir = path.ends_with('/');
+  if (must_be_dir) {
+    path.pop_back(); // not every system finds a directory with the slash
+  }
+  const std::filesystem::path below(std::u8string(path.begin(), path.end()));
+  if (below.has_root_name()) {
+    return false; // C:/Windows: the / below would leave out `dir`
+  }
+  const std::filesystem::path full = dir / below;
+  std::error_code error;
+  const std::filesystem::file_type type =
+      std::filesystem::status(full, error).type();
+  if (type == std::filesystem::file_type::none) { // it can't tell
+    return true;
+  }
+  return must_be_dir ? type == std::filesystem::file_type::directory
+                     : type != std::filesystem::file_type::not_found;
+}
+
+// Refuses a path that isn't in any of `dirs`, which are called `places` in the
+// message.
+void check_exists(const FilePath& file,
+                  const std::vector<std::filesystem::path>& dirs,
+                  const std::string& places) {
+  const bool found =
+      std::ranges::any_of(dirs, [&](const std::filesystem::path& dir) {
+        return is_in(dir, file.path);
+      });
+  if (!found) {
+    refuse_path(file.text(),
+                (file.path.ends_with('/') ? "it isn't a directory in "
+                                          : "it isn't in ") +
+                    places);
+  }
+}
+
 } // namespace
 
 std::vector<FilePath> file_values(const Args& args,
@@ -170,6 +284,71 @@ std::vector<FilePath> file_values(const Args& args,
     }
   }
   return files;
+}
+
+std::vector<KnownRepo> known_repos(const Invocation& invocation,
+                                   const StoreLayout& store) {
+  std::vector<KnownRepo> repos = load_path_cache(store);
+  const std::optional<std::filesystem::path> path = find_repo(invocation.cwd);
+  if (!path || known_roots(repos, *path)) {
+    return repos;
+  }
+  try {
+    const std::optional<std::vector<std::string>> roots =
+        invocation.root_commits(*path);
+    if (roots && !roots->empty()) {
+      repos.push_back({.path = *path, .roots = *roots});
+      remember_repo(store, repos.back());
+    }
+  } catch (const std::runtime_error&) { // JrError or std::system_error
+    return repos;
+  }
+  return repos;
+}
+
+std::string check_files(const Item& item, const Item* old,
+                        const KnownPlaces& places) {
+  std::string unchecked;
+  const auto cant_check = [&](const FilePath& file, const std::string& why) {
+    unchecked += "can't check that " + file.text() +
+                 " exists: jr doesn't know where " + why + "\n";
+  };
+  for (const FilePath& file : item.files) {
+    if (old != nullptr && has_path(*old, file, item)) {
+      continue;
+    }
+    if (file.kind == FilePath::Kind::home) {
+      if (places.home.empty()) {
+        cant_check(file, "your home directory is");
+      } else if (!file.path.empty()) { // else it's ~ itself
+        check_exists(file, {places.home}, "your home directory");
+      }
+      continue;
+    }
+    const std::optional<std::string> project = project_of(file, item);
+    if (!project) {
+      continue;
+    }
+    if (file.kind == FilePath::Kind::project &&
+        (old == nullptr || !has_project(*old, *project))) {
+      check_project(file, places.registry);
+    }
+    const std::vector<std::filesystem::path> dirs = repo_dirs(*project, places);
+    if (dirs.empty()) {
+      cant_check(file, "project " + *project +
+                           " is on this computer; to tell it, run jr in its "
+                           "repo");
+      continue;
+    }
+    std::string names;
+    for (const std::filesystem::path& dir : dirs) {
+      names += (names.empty() ? "" : " or ") + generic_text(dir);
+    }
+    check_exists(file, dirs,
+                 names + "; paths start at the repo's top directory, not the "
+                         "current one");
+  }
+  return unchecked;
 }
 
 } // namespace jumpring
