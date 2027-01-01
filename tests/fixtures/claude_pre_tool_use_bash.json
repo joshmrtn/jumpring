@@ -1,0 +1,21 @@
+{
+  "session_id": "c99d2c47-0ec0-448c-941a-a67b19c3daa0",
+  "transcript_path": "C:\\Users\\alex\\.claude\\projects\\C--Users-alex-webapp\\c99d2c47-0ec0-448c-941a-a67b19c3daa0.jsonl",
+  "cwd": "C:\\Users\\alex\\webapp",
+  "prompt_id": "ce7388b0-e17a-4326-a2e0-4a846d9ba860",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git status --short",
+    "description": "Show working tree status"
+  },
+  "tool_use_id": "toolu_01CrC7shPZ3g5WY4Cm5uCYgU"
+}

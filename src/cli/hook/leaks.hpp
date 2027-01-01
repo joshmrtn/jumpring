@@ -13,4 +13,12 @@ namespace jumpring {
 // change a line that has one, not even to remove another.
 HookAnswer check_write(const Invocation& there, const HookEvent& event);
 
+// Denies a before_command event if the command names items and could show them
+// to others: a git commit or tag, by the same rules as a write to the repo it's
+// run in, or anything with gh, which can post to any repo.
+//
+// The whole command counts, not just the part with the message: finding that
+// would take a parser for each shell. Text in a file isn't looked at.
+HookAnswer check_command(const Invocation& there, const HookEvent& event);
+
 } // namespace jumpring

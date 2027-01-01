@@ -6,6 +6,7 @@
 #include "cli/run.hpp"
 #include "core/id.hpp"
 #include "core/mentions.hpp"
+#include "core/org_lines.hpp"
 #include "core/prefix_table.hpp"
 #include "core/registry.hpp"
 #include "core/snapshot.hpp"
@@ -136,6 +137,41 @@ std::vector<Leak> added_leaks(std::string_view text, std::string_view old_text,
   return leaks;
 }
 
+enum class Audience {
+  none,   // the command shows nothing to others, as far as jr can tell
+  repo,   // whoever can read the repo that it's run in
+  anyone, // maybe another repo, so it doesn't matter where it's run
+};
+
+// Who gets to see what's in this shell command. Goes by the words in it: git
+// and then commit or tag, or gh. They don't have to be a command, as in
+// echo gh, but that only matters if there's a leak too.
+Audience find_audience(std::string_view command) {
+  // What programs' and subcommands' names are made of. Not / or a dot, so that
+  // /usr/bin/gh and gh.exe have gh as a word.
+  constexpr std::string_view word_characters =
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+  Audience audience = Audience::none;
+  bool after_git = false;
+  std::size_t begin = command.find_first_of(word_characters);
+  while (begin != std::string_view::npos) {
+    const std::size_t end = std::min(
+        command.find_first_not_of(word_characters, begin), command.size());
+    const std::string_view word = command.substr(begin, end - begin);
+    // Windows finds GH too.
+    if (equal_ignoring_case(word, "gh")) {
+      return Audience::anyone;
+    }
+    if (equal_ignoring_case(word, "git")) {
+      after_git = true;
+    } else if (after_git && (word == "commit" || word == "tag")) {
+      audience = Audience::repo;
+    }
+    begin = command.find_first_of(word_characters, end);
+  }
+  return audience;
+}
+
 } // namespace
 
 HookAnswer check_write(const Invocation& there, const HookEvent& event) {
@@ -159,6 +195,35 @@ HookAnswer check_write(const Invocation& there, const HookEvent& event) {
           .text = "jr stopped this write: others can read what's in a repo, "
                   "and the new text names private items\n" +
                   leak_report("", change.after, leaks, snapshot, ids)};
+}
+
+HookAnswer check_command(const Invocation& there, const HookEvent& event) {
+  const Audience audience = find_audience(event.command);
+  if (audience == Audience::none) {
+    return {};
+  }
+  std::optional<std::filesystem::path> repo; // if only its readers matter
+  if (audience == Audience::repo) {
+    repo = find_repo(there.cwd);
+    if (!repo) {
+      return {};
+    }
+  }
+  const StoreLayout store = open_store(there);
+  if (repo && is_inside(there.cwd, store.projects.parent_path())) {
+    return {};
+  }
+  const Snapshot snapshot = load_metadata(store, there.now).snapshot;
+  const PrefixTable ids = snapshot.prefix_table();
+  const std::vector<Leak> leaks = find_leaks(event.command, ids);
+  if (leaks.empty() || (repo && is_private(there, store, *repo))) {
+    return {};
+  }
+  return {.kind = HookAnswer::Kind::deny,
+          .text = "jr stopped this command: others can read what it commits or "
+                  "posts, and it names private items. If a name is only there "
+                  "for jr, run that part on its own\n" +
+                  leak_report("", event.command, leaks, snapshot, ids)};
 }
 
 } // namespace jumpring
