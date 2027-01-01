@@ -1,5 +1,6 @@
 #include "cli/hook/leaks.hpp"
 
+#include "cli/hook/command_files.hpp"
 #include "cli/hook/translator.hpp"
 #include "cli/leak_report.hpp"
 #include "cli/open_store.hpp"
@@ -10,6 +11,7 @@
 #include "core/prefix_table.hpp"
 #include "core/registry.hpp"
 #include "core/snapshot.hpp"
+#include "platform/platform.hpp"
 #include "store/fs.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
@@ -18,6 +20,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -172,6 +175,42 @@ Audience find_audience(std::string_view command) {
   return audience;
 }
 
+// The leaks in the text files that the command names, for the agent. Empty if
+// there are none.
+std::string report_files(const Invocation& there, std::string_view command,
+                         const Snapshot& snapshot, const PrefixTable& ids) {
+  // Far more than GitHub takes for a text. Not a program for a release.
+  constexpr std::uintmax_t max_size = std::uintmax_t{4} * 1024 * 1024;
+  std::string report;
+  for (const CommandFile& file : find_command_files(there, command)) {
+    std::error_code error;
+    const std::uintmax_t size = std::filesystem::file_size(file.path, error);
+    if (error || size > max_size) {
+      continue;
+    }
+    std::string text;
+    try {
+      text = read_file(file.path);
+    } catch (const std::system_error&) {
+      // The command most likely can't read it either. Failing here would let
+      // everything through, with the leaks that were found.
+      continue;
+    }
+    if (text.find('\0') != std::string::npos) { // not text, as git sees it
+      continue;
+    }
+    if (const std::vector<Leak> leaks = find_leaks(text, ids); !leaks.empty()) {
+      report += leak_report(file.name, text, leaks, snapshot, ids);
+    }
+  }
+  if (!report.empty()) {
+    report +=
+        "jr reads a file as it is before the command runs. To repair one, "
+        "change it in a command of its own, and then post it\n";
+  }
+  return report;
+}
+
 } // namespace
 
 HookAnswer check_write(const Invocation& there, const HookEvent& event) {
@@ -215,15 +254,22 @@ HookAnswer check_command(const Invocation& there, const HookEvent& event) {
   }
   const Snapshot snapshot = load_metadata(store, there.now).snapshot;
   const PrefixTable ids = snapshot.prefix_table();
-  const std::vector<Leak> leaks = find_leaks(event.command, ids);
-  if (leaks.empty() || (repo && is_private(there, store, *repo))) {
+  std::string report;
+  if (const std::vector<Leak> leaks = find_leaks(event.command, ids);
+      !leaks.empty()) {
+    report = leak_report("", event.command, leaks, snapshot, ids);
+  }
+  if (audience == Audience::anyone) {
+    report += report_files(there, event.command, snapshot, ids);
+  }
+  if (report.empty() || (repo && is_private(there, store, *repo))) {
     return {};
   }
   return {.kind = HookAnswer::Kind::deny,
           .text = "jr stopped this command: others can read what it commits or "
                   "posts, and it names private items. If a name is only there "
                   "for jr, run that part on its own\n" +
-                  leak_report("", event.command, leaks, snapshot, ids)};
+                  report};
 }
 
 } // namespace jumpring

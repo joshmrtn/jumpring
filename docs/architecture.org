@@ -337,7 +337,8 @@ Free functions:
     the known ones.
   - The leak check's scope (inside a git repo, not under =JR_DIR=, not a
     =:PRIVATE:= project) is applied here, using the tool's file path, or the
-    agent's directory for a =git commit=. =gh= commands are always in scope.
+    agent's directory for a =git commit=. =gh= commands are always in scope,
+    with the files that =find_command_files= finds in them.
   - Overviews it delivers always carry the privacy reminder (unless
     =JR_PRIVACY_REMINDER=0=).
   - =jr='s format has one object each way:
