@@ -54,6 +54,7 @@ struct Clear {
   bool scheduled = false;
   bool deadline = false;
   bool needs = false;
+  bool files = false;
 };
 
 // What update_item() did to text that isn't a value of the item.

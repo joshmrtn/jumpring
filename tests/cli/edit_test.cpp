@@ -569,3 +569,48 @@ TEST_CASE("edit -d names a second heading even if a comment has a mention") {
             .find("a new description would delete what's at line 6") !=
         std::string::npos);
 }
+
+TEST_CASE("edit --file replaces the attached paths, and none removes them") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    src/auth/ docs/\n");
+  CHECK(edited(cli, {"--file", "docs/", "--file", "infra:My Docs/"}) ==
+        item_text("TODO Ship it", "",
+                  ":PROJECT:  webapp\n:FILES:    docs/ \"infra:My Docs/\"\n"));
+  CHECK(refusal(cli, {"--file", "none", "--file", "src/"}) ==
+        "error: --file none means no paths, so it can't be used with a path\n");
+  CHECK(edited(cli, {"--file", "none"}) ==
+        item_text("TODO Ship it", "", ":PROJECT:  webapp\n"));
+  // A file that's really called that.
+  CHECK(edited(cli, {"--file", "./none"}) ==
+        item_text("TODO Ship it", "", ":PROJECT:  webapp\n:FILES:    none\n"));
+}
+
+TEST_CASE("edit --file keeps paths it can't read, and none removes them") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    /etc/hosts src/\n");
+  CHECK(edited(cli, {"--file", "docs/"}) ==
+        item_text("TODO Ship it", "",
+                  ":PROJECT:  webapp\n:FILES:    docs/ /etc/hosts\n"));
+  CHECK(cli.run({"edit", "A4K", "--file", "none"}).err ==
+        "removed FILES /etc/hosts, which jr couldn't read\n");
+  CHECK(file_text(cli, "A4K7QZ2M") ==
+        item_text("TODO Ship it", "", ":PROJECT:  webapp\n"));
+}
+
+TEST_CASE("edit --proj with --file takes the new paths in the new project") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    src/auth/\n");
+  jumpring::write_file(StoreLayout(cli.store()).projects,
+                       "- webapp :: " + std::string(40, 'a') +
+                           "\n- infra :: " + std::string(40, 'b') + "\n");
+  CHECK(edited(cli, {"--proj", "infra", "--file", "webapp:src/auth/", "--file",
+                     "nvim/"}) ==
+        item_text("TODO Ship it", "",
+                  ":PROJECT:  infra\n:FILES:    webapp:src/auth/ nvim/\n"));
+  CHECK(refusal(cli, {"--global"}).find("nvim/") != std::string::npos);
+  CHECK(edited(cli, {"--global", "--file", "none"}) ==
+        item_text("TODO Ship it", "", ""));
+}

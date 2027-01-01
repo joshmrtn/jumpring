@@ -13,8 +13,7 @@ constexpr std::string_view before_commands =
     R"(jumpring (jr) keeps TODOs and notes for people and AI agents, outside the repo.
 Each is an item with an ID, such as A4K.
 
-jr
-    Count the open items and show the first TODOs that are ready.
+jr              Count the open items and show the first TODOs that are ready.
 )";
 
 constexpr std::string_view after_commands =

@@ -314,7 +314,8 @@ void parse_properties(std::vector<PropertyLine> properties, Parse& parse) {
       } else {
         parse.bad_value(files->line, "FILES", entry,
                         "write path, project:path or ~/path, with "
-                        "quotes around the whole entry if it has spaces");
+                        "quotes around the whole entry if it has spaces" +
+                            or_remove(item, "them all", "--file"));
       }
     }
   }

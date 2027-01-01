@@ -2,6 +2,7 @@
 #include "cli/author.hpp"
 #include "cli/commands.hpp"
 #include "cli/date_value.hpp"
+#include "cli/file_values.hpp"
 #include "cli/findings.hpp"
 #include "cli/item_lines.hpp"
 #include "cli/item_mentions.hpp"
@@ -44,6 +45,7 @@ constexpr std::array add_flags = {
     FlagSpec{.name = "--sched", .kind = FlagKind::value},
     FlagSpec{.name = "--due", .kind = FlagKind::value},
     FlagSpec{.name = "--needs", .kind = FlagKind::list},
+    FlagSpec{.name = "--file", .kind = FlagKind::list},
     FlagSpec{.name = "--proj", .kind = FlagKind::list},
     FlagSpec{.name = "--note", .kind = FlagKind::toggle},
     FlagSpec{.name = "--global", .kind = FlagKind::toggle},
@@ -143,6 +145,7 @@ Output add(Context& context, const Args& args) {
   Item item = new_item(id, invocation, args, std::move(text));
   item.needs = find_ids(snapshot, ids, args.values("--needs"));
   item.projects = std::move(*projects);
+  item.files = file_values(args, invocation.home);
   const std::string mentions = expand_item_mentions(snapshot, ids, item);
 
   const std::string warnings = check_change(snapshot, snapshot.with(item), id);
@@ -174,7 +177,7 @@ Output add(Context& context, const Args& args) {
 
 constexpr std::string_view add_usage =
     R"(jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
-             [--needs ID]... [--proj NAME]... [--global] [--note]
+           [--needs ID]... [--file PATH]... [--proj NAME]... [--global] [--note]
     Save a TODO, or a note with --note, and print its ID.
 )";
 
@@ -188,17 +191,24 @@ constexpr std::string_view add_details =
     --due DATE    the deadline
     --needs ID    blocked until that item is done or dropped; not for notes.
                   Repeat it for several.
+    --file PATH   attach it to a file, or to a directory and all that's in it.
+                  Repeat it for several.
     --proj NAME   put it in this project, not the current repo's. Repeat it for
                   several. A new name registers the current repo under it.
     --global      put it in no project
     --note        save a note: something to know, not to do
 
 DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
+PATH starts at the top of the item's repo, such as src/auth/, wherever you are
+in it. For another project's repo it's NAME:path, and ~/path is in your home
+directory.
+
 The first item in a repo registers it as a project, named after its folder.
 
 Examples:
     jr add "Fix the login page" -p 1 -s "Session cookie expires too early"
     jr add "Write release notes" --needs A4K --due +2w
+    jr add "Tokens are cached for an hour" --note --file src/auth/
     git log -5 | jr add "Recent changes" --note -d -
 )";
 

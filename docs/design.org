@@ -304,6 +304,15 @@ Decision Record (ADR) in
   way, since a project is named after its folder.
 - Absolute paths are rejected: they don't survive moving to another machine.
   (This also keeps a drive letter like =C:= from reading as a project name.)
+  The exception is a full path in the home directory given to =--file=, which is
+  stored as =~/…=: bash and PowerShell 7 replace an unquoted =~= before jr sees
+  it.
+- =--file= stores paths in one form: without =.= and =..=, and with forward
+  slashes on Windows, where tab completion gives =.\src\auth\=. A bare path
+  always starts at the repo's top directory, not the current one. One that leads
+  out of there is refused.
+- The first colon ends the project's name, so a file in the repo with a colon in
+  its name needs the project in front: =webapp:a:b.txt=.
 - =jr about PATH= lists open TODOs and notes attached to PATH or any parent
   directory, one line each (handle, kind, summary or title). DONE/DROPPED items
   are excluded. No matches = no output at all.
@@ -822,11 +831,11 @@ harness integration.
   whose paths have no project's name in front, since they'd point into the other
   project.
 - On =edit=, =none= clears a value: a list, a date, the priority, the summary or
-  the description. Only the title can't be cleared. A date, or a word in
-  =:NEEDS:=, that jr can't read is removed too, and shown: the item doesn't have
-  it, so it would otherwise stay in the file, and only a hand edit could fix it.
-  Text after the date is kept, if need be in the description. Where a date
-  without brackets ends isn't known, so only its first word is removed.
+  the description. Only the title can't be cleared. A date, or an entry in
+  =:NEEDS:= or =:FILES:=, that jr can't read is removed too, and shown: the item
+  doesn't have it, so it would otherwise stay in the file, and only a hand edit
+  could fix it. Text after the date is kept, if need be in the description. Where
+  a date without brackets ends isn't known, so only its first word is removed.
 - A date is never replaced or removed in silence. Text after it is kept, and so
   are words in its brackets that can't be a weekday (=<2026-12-22 ask Bob>=).
   What does go with the date is shown if jr can't read it: the date itself, the

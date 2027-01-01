@@ -1,0 +1,175 @@
+#include "cli/file_values.hpp"
+
+#include "cli/args.hpp"
+#include "core/error.hpp"
+#include "core/file_path.hpp"
+#include "platform/platform.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace jumpring {
+
+namespace {
+
+[[noreturn]] void refuse(const std::string& message) {
+  throw JrError(message, ExitCode::invalid);
+}
+
+[[noreturn]] void refuse_path(const std::string& text, const std::string& why) {
+  refuse("can't attach " + text + ": " + why);
+}
+
+// With forward slashes. On POSIX, a backslash is part of a name and stays.
+std::string generic_text(const std::filesystem::path& path) {
+  const std::u8string text = path.generic_u8string();
+  return {text.begin(), text.end()};
+}
+
+// What comes after `home` in the full path `path`: empty for `home` itself, and
+// null if `path` is somewhere else.
+std::optional<std::string> below_home(const std::filesystem::path& path,
+                                      const std::filesystem::path& home) {
+  if (home.empty()) {
+    return std::nullopt;
+  }
+  // Else ~/../x would count as being in ~.
+  const std::filesystem::path full = path.lexically_normal();
+  std::filesystem::path top = home.lexically_normal();
+  if (!top.has_filename()) {
+    top = top.parent_path(); // a slash at the end counts as another part
+  }
+  const auto top_parts = std::distance(top.begin(), top.end());
+  std::filesystem::path start;
+  auto part = full.begin();
+  for (; part != full.end() && std::distance(full.begin(), part) < top_parts;
+       ++part) {
+    start /= *part;
+  }
+  if (!same_path(start, top)) {
+    return std::nullopt;
+  }
+  std::filesystem::path rest;
+  for (; part != full.end(); ++part) {
+    // After a slash at the end, the last one is empty, and adds that slash.
+    rest /= *part;
+  }
+  return generic_text(rest);
+}
+
+// `path` without ".", ".." and double slashes. A slash at the end stays. Null
+// if a ".." leads out of the directory that the path starts from.
+std::optional<std::string> shortest(std::string_view path) {
+  std::vector<std::string_view> names;
+  bool is_dir = false; // whether the last part says so
+  while (!path.empty()) {
+    const std::size_t end = std::min(path.find('/'), path.size());
+    const std::string_view name = path.substr(0, end);
+    is_dir = end < path.size() || name == "." || name == "..";
+    path.remove_prefix(std::min(end + 1, path.size()));
+    if (name == "..") {
+      if (names.empty()) {
+        return std::nullopt;
+      }
+      names.pop_back();
+    } else if (!name.empty() && name != ".") {
+      names.push_back(name);
+    }
+  }
+  std::string result;
+  for (const std::string_view name : names) {
+    result += result.empty() ? "" : "/";
+    result += name;
+  }
+  return is_dir && !names.empty() ? result + '/' : result;
+}
+
+// The path that `text` names, as it's typed or as the shell passes it on.
+FilePath parse_path(const std::string& text,
+                    const std::filesystem::path& home) {
+  // As char8_t, because Windows takes plain char for its old encoding.
+  const std::filesystem::path path(std::u8string(text.begin(), text.end()));
+  if (path.is_absolute()) {
+    if (const std::optional<std::string> rest = below_home(path, home)) {
+      return {.kind = FilePath::Kind::home, .path = *rest};
+    }
+  } else if (text.starts_with(':')) {
+    refuse_path(text, "the project's name is missing before the colon");
+  } else if (const auto file = FilePath::parse(generic_text(path))) {
+    // Such as src/main.cpp:42, or ./a:b.txt.
+    if (file->project.find('/') != std::string::npos) {
+      refuse_path(text, "what's before the colon isn't a project's name; if "
+                        "the colon is part of the file's name, use NAME:" +
+                            shortest(generic_text(path)).value_or("path"));
+    }
+    return *file;
+  }
+  refuse_path(text, "a full path only works on this computer; use a path from "
+                    "the repo's top directory, NAME:path for another project, "
+                    "or ~/path");
+}
+
+FilePath file_value(const std::string& text,
+                    const std::filesystem::path& home) {
+  if (text.empty()) {
+    refuse("the path for --file is empty");
+  }
+  const bool has_control = std::ranges::any_of(text, [](char c) {
+    return static_cast<unsigned char>(c) < ' ' || c == '\x7F';
+  });
+  if (has_control || text.find('"') != std::string::npos) {
+    refuse("a path for --file can't have a double quote, a newline or another "
+           "control character");
+  }
+
+  FilePath file = parse_path(text, home);
+  const bool in_home = file.kind == FilePath::Kind::home;
+  const std::optional<std::string> path = shortest(file.path);
+  if (!path) {
+    refuse_path(text, in_home
+                          ? "it leads out of the home directory"
+                          : "it leads out of the repo; paths start at its top "
+                            "directory, not the current one");
+  }
+  file.path = *path;
+  if (file.path.empty() && !in_home) {
+    refuse_path(text, "name a file or directory in the repo");
+  }
+  // Without its ./ in front, ./~/x would be read as a path in the home
+  // directory.
+  if (FilePath::parse(file.text()) != file) {
+    refuse_path(text,
+                "put the project's name in front, like NAME:" + file.path);
+  }
+  return file;
+}
+
+} // namespace
+
+std::vector<FilePath> file_values(const Args& args,
+                                  const std::filesystem::path& home) {
+  const std::vector<std::string> texts = args.values("--file");
+  if (std::ranges::find(texts, "none") != texts.end()) {
+    if (texts.size() > 1) {
+      refuse("--file none means no paths, so it can't be used with a path");
+    }
+    return {};
+  }
+  std::vector<FilePath> files;
+  for (const std::string& text : texts) {
+    FilePath file = file_value(text, home);
+    if (std::ranges::find(files, file) == files.end()) {
+      files.push_back(std::move(file));
+    }
+  }
+  return files;
+}
+
+} // namespace jumpring
