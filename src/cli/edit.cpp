@@ -24,6 +24,7 @@
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
+#include "store/path_cache.hpp"
 #include "store/registry.hpp"
 
 #include <algorithm>
@@ -225,6 +226,10 @@ Output edit(Context& context, const Args& args) {
   const std::optional<std::string> text = description(invocation, args);
 
   const StoreLayout store = open_store(invocation);
+  // Before taking the lock too, since it may run git.
+  const std::vector<KnownRepo> repos = args.has("--file")
+                                           ? known_repos(invocation, store)
+                                           : std::vector<KnownRepo>();
   const WriteLock lock(store.lock);
   const Snapshot before = load_metadata(store, invocation.now).snapshot;
   const PrefixTable ids = before.prefix_table();
@@ -274,6 +279,12 @@ Output edit(Context& context, const Args& args) {
 
   const Snapshot after = before.with(item);
   messages += check_change(before, after, id);
+  if (args.has("--file") && !item.files.empty()) {
+    messages += check_files(item, &old,
+                            {.registry = load_registry(store),
+                             .repos = repos,
+                             .home = invocation.home});
+  }
   // Even if the item is the same: a value to clear may be one that jr can't
   // read, so that the item doesn't have it.
   const SavedItem saved = save_item(store, old, item, lock, cleared(args));
@@ -317,7 +328,7 @@ If the old date repeats, the new one does too.
 
 PATH starts at the top of the item's repo, such as src/auth/, wherever you are
 in it. For another project's repo it's NAME:path, and ~/path is in your home
-directory.
+directory. It must exist: for a new file, name the directory it will be in.
 
 If a date, an ID or a path in the file can't be read, none removes that too,
 and says what it was. Text after a date is kept.

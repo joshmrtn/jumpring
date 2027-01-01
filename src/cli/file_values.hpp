@@ -1,9 +1,15 @@
 #pragma once
 
 #include "cli/args.hpp"
+#include "cli/run.hpp"
 #include "core/file_path.hpp"
+#include "core/item.hpp"
+#include "core/registry.hpp"
+#include "store/layout.hpp"
+#include "store/path_cache.hpp"
 
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace jumpring {
@@ -15,9 +21,35 @@ namespace jumpring {
 // "..", with forward slashes on Windows, and with ~/ for a full path in `home`,
 // since shells replace the ~ themselves.
 //
-// Throws JrError for a path that can't be stored. Doesn't check that it exists,
-// or that its project does.
+// Throws JrError for a path that can't be stored. Whether it exists, and its
+// project does, is for check_files() to say.
 std::vector<FilePath> file_values(const Args& args,
                                   const std::filesystem::path& home);
+
+// The repos in the path cache, and the one that jr was started in. If the cache
+// doesn't have that one, this runs git and remembers it, so call this before
+// taking the lock. If git fails, it's left out: the change may not need it.
+std::vector<KnownRepo> known_repos(const Invocation& invocation,
+                                   const StoreLayout& store);
+
+// What check_files() goes by.
+struct KnownPlaces {
+  ParsedRegistry registry;
+  std::vector<KnownRepo> repos; // on this computer
+  std::filesystem::path home;   // empty if it isn't known
+};
+
+// Throws JrError if one of the item's paths doesn't exist, or is in a project
+// that projects.org doesn't have. A path in a repo only has to be in one of the
+// copies on this computer: another may have another branch checked out.
+//
+// `old` is the item before the change, or null for a new one. The paths and
+// projects it has already, however they're written, are fine, even if they're
+// wrong: that's no reason to refuse a change that repairs something else.
+//
+// Returns a line for stderr for each path that can't be checked, since the repo
+// isn't on this computer or jr hasn't seen it there.
+std::string check_files(const Item& item, const Item* old,
+                        const KnownPlaces& places);
 
 } // namespace jumpring

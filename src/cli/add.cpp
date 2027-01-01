@@ -20,12 +20,14 @@
 #include "core/registry.hpp"
 #include "core/snapshot.hpp"
 #include "core/timestamp.hpp"
+#include "platform/platform.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/lock.hpp"
 #include "store/path_cache.hpp"
 #include "store/registry.hpp"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <random>
@@ -106,6 +108,14 @@ Item new_item(const Id& id, const Invocation& invocation, const Args& args,
   };
 }
 
+// Puts `repo` in `repos`, instead of what was known about its path.
+void update_repo(std::vector<KnownRepo>& repos, const KnownRepo& repo) {
+  std::erase_if(repos, [&](const KnownRepo& other) {
+    return same_path(other.path, repo.path);
+  });
+  repos.push_back(repo);
+}
+
 Output add(Context& context, const Args& args) {
   const Invocation& invocation = context.invocation;
   std::optional<std::vector<std::string>> projects = project_names(args);
@@ -119,6 +129,11 @@ Output add(Context& context, const Args& args) {
   std::optional<CurrentRepo> repo;
   if (!projects || !unknown_names(load_registry(store), *projects).empty()) {
     repo = current_repo(invocation, store);
+  }
+  std::vector<KnownRepo> repos;
+  if (args.has("--file")) {
+    // current_repo() has run git already, and that's newer than the cache.
+    repos = repo ? load_path_cache(store) : known_repos(invocation, store);
   }
 
   // Taken before loading, so that no other jr can add the same ID in between.
@@ -148,7 +163,27 @@ Output add(Context& context, const Args& args) {
   item.files = file_values(args, invocation.home);
   const std::string mentions = expand_item_mentions(snapshot, ids, item);
 
-  const std::string warnings = check_change(snapshot, snapshot.with(item), id);
+  std::string warnings = check_change(snapshot, snapshot.with(item), id);
+  if (!item.files.empty()) {
+    // As they will be after this command.
+    ParsedRegistry places = registry;
+    if (project) {
+      places.projects.push_back(*project);
+    } else if (new_roots) {
+      std::vector<std::string>& known =
+          std::ranges::find(places.projects, item.projects.front(),
+                            &Project::name)
+              ->roots;
+      known.insert(known.end(), roots.begin(), roots.end());
+    }
+    if (repo) {
+      update_repo(repos, {.path = repo->path, .roots = roots});
+    }
+    warnings += check_files(item, nullptr,
+                            {.registry = std::move(places),
+                             .repos = std::move(repos),
+                             .home = invocation.home});
+  }
   if (project || (repo && new_roots)) {
     // The project goes first, so that no item is ever in an unknown one. If the
     // item can't be saved, the project shouldn't be either.
@@ -201,7 +236,7 @@ constexpr std::string_view add_details =
 DATE is a day such as 2027-01-04, or counted from today: +3d, +2w, +1m, +1y.
 PATH starts at the top of the item's repo, such as src/auth/, wherever you are
 in it. For another project's repo it's NAME:path, and ~/path is in your home
-directory.
+directory. It must exist: for a new file, name the directory it will be in.
 
 The first item in a repo registers it as a project, named after its folder.
 

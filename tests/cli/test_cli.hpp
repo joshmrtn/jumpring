@@ -4,6 +4,7 @@
 #include "cli/run.hpp"
 #include "platform/platform.hpp"
 #include "store/layout.hpp"
+#include "store/path_cache.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -61,4 +62,36 @@ inline std::string put(const TestCli& cli, const std::string& id,
                      ":END:\n";
   jumpring::write_file(items / (id + ".org"), text);
   return text;
+}
+
+// Creates `paths` in `dir`: directories if they end in a slash, else files.
+inline void put_files(const std::filesystem::path& dir,
+                      const std::vector<std::string>& paths) {
+  for (const std::string& path : paths) {
+    std::filesystem::create_directories((dir / path).parent_path());
+    if (!path.ends_with('/')) {
+      jumpring::write_file(dir / path, "");
+    }
+  }
+}
+
+// Adds a project to projects.org, with a repo that jr has seen and that has
+// `paths` in it. Returns the repo's directory. `digit` makes up the hash of its
+// root commit, so give each project its own.
+inline std::filesystem::path put_repo(const TestCli& cli,
+                                      const std::string& name, char digit,
+                                      const std::vector<std::string>& paths) {
+  const jumpring::StoreLayout store(cli.store());
+  std::filesystem::create_directories(store.cache);
+  const std::string root(40, digit);
+  const std::string projects = std::filesystem::exists(store.projects)
+                                   ? jumpring::read_file(store.projects)
+                                   : "";
+  jumpring::write_file(store.projects,
+                       projects + "- " + name + " :: " + root + "\n");
+  std::filesystem::path repo = cli.store().parent_path() / name;
+  std::filesystem::create_directories(repo / ".git");
+  put_files(repo, paths);
+  jumpring::remember_repo(store, {.path = repo, .roots = {root}});
+  return repo;
 }

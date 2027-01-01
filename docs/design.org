@@ -311,6 +311,14 @@ Decision Record (ADR) in
   slashes on Windows, where tab completion gives =.\src\auth\=. A bare path
   always starts at the repo's top directory, not the current one. One that leads
   out of there is refused.
+- =--file= refuses a path that doesn't exist, and a project that isn't in
+  =projects.org=: a typo would hide the item from =jr about=. For a file that
+  isn't there yet, attach its directory. Any copy of the repo on this computer
+  will do, since another branch can be checked out in each.
+  - If the path cache has no copy of the repo, jr saves the path and says on
+    stderr that it couldn't check it.
+  - On =edit=, paths and projects that the item has already are taken as they
+    are. Otherwise one bad path would have to go before another can be repaired.
 - The first colon ends the project's name, so a file in the repo with a colon in
   its name needs the project in front: =webapp:a:b.txt=.
 - =jr about PATH= lists open TODOs and notes attached to PATH or any parent
