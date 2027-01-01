@@ -577,6 +577,149 @@ TEST_CASE("what gh posts is checked everywhere") {
   CHECK(text_at(before_command(cli, cli.store(), post), {"answer"}) == "deny");
 }
 
+TEST_CASE("the files that a gh command names are checked") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path dir = cli.invocation.cwd / "my drafts";
+  std::filesystem::create_directories(dir);
+  jumpring::write_file(dir / "body.md", "Fixes the login.\nSee #A4K\n");
+  jumpring::write_file(cli.invocation.cwd / "body.md", "See #A4K\n");
+  cli.invocation.env.emplace("DRAFTS", dir.string());
+  cli.invocation.env.emplace("HERE", cli.invocation.cwd.string());
+  const std::string path = (dir / "body.md").string();
+  for (const std::string& command : std::vector<std::string>{
+           "gh pr create -t x --body-file body.md",
+           "gh pr create --body-file=body.md",
+           "gh pr edit 5 -F 'body.md'",
+           "gh pr create --body \"$(cat \"body.md\")\"",
+           "gh issue create --body-file - < body.md",
+           "cat body.md | gh issue create --body-file -",
+           "gh api repos/a/b/issues -F body=@body.md",
+           "gh pr create --body (Get-Content -Raw body.md)",
+           "gh pr create --body-file '" + path + "'",
+           "gh pr create --body-file \"" + path + "\"",
+           "gh pr create --body-file $HERE/body.md",
+           "gh pr create --body-file \"$HERE\"/body.md",
+           "gh pr create --body-file \"${DRAFTS}/body.md\"",
+           R"(gh pr create --body-file "$env:DRAFTS\body.md")",
+           "S=$HERE; gh pr create --body-file $S/body.md",
+           "S=\"" + dir.string() + "\"\ngh pr edit 5 -F \"$S/body.md\"",
+           "$S = '" + dir.string() + "'; gh pr edit 5 -F \"$S/body.md\"",
+           R"(S="$HERE" && T="$S/my drafts" && gh pr edit -F "$T/body.md")",
+       }) {
+    CAPTURE(command);
+#ifndef _WIN32
+    if (command.find('\\') != std::string::npos) {
+      continue; // it's PowerShell with a path of Windows
+    }
+#endif
+    CHECK(text_at(before_command(cli, cli.invocation.cwd, command),
+                  {"answer"}) == "deny");
+  }
+  const std::string reason =
+      text_at(before_command(cli, cli.invocation.cwd,
+                             "gh pr create --body-file 'my drafts/body.md'"),
+              {"text"});
+  CHECK(reason.find("my drafts/body.md:2: #A4K -> A4K TODO One\n") !=
+        std::string::npos);
+}
+
+// Each of these hides the path in a way that a shell still understands.
+TEST_CASE("the files of a gh command are found however their path is written") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path cwd = cli.invocation.cwd;
+  cli.invocation.home = cwd / "home";
+  cli.invocation.env.emplace("DRAFTS", (cwd / "my drafts").string());
+  cli.invocation.env.emplace("HERE", cwd.string());
+  for (const char* dir : {"my drafts", "home/drafts", "packages/@scope"}) {
+    std::filesystem::create_directories(cwd / dir);
+    jumpring::write_file(cwd / dir / "leak.md", "See #A4K\n");
+  }
+  jumpring::write_file(cwd / "bad.md", "See #A4K\n");
+  jumpring::write_file(cwd / "ok.md", "Fixes the login.\n");
+  for (const std::string& command : std::vector<std::string>{
+           R"(gh api repos/a/b/issues -F "body=@my drafts/leak.md")",
+           "gh pr create --body-file packages/@scope/leak.md",
+           "gh pr create --body-file=packages/@scope/leak.md",
+           R"(gh pr create -F my\ drafts/leak.md)",
+           "gh pr create -F my` drafts/leak.md",
+           "gh pr create --body (Get-Content -Raw bad.md,ok.md)",
+           "if ($ok) {gh pr create --body-file bad.md}",
+           "if ($ok) {gh pr create --body-file ${HERE}/bad.md}",
+           "gh pr create --body-file \"$env:drafts/leak.md\"",
+           "$Dir = 'my drafts'; gh pr create -F \"$dir/leak.md\"",
+           "F=bad.md; gh pr edit 1 -F $F; F=ok.md; gh pr edit 2 -F $F",
+           "F=bad.md; [ $F = x ] || gh pr edit 1 -F $F",
+           R"(S="$HERE"/home; gh pr create -F "$S/drafts/leak.md")",
+           R"(S=$HERE/"my drafts"; gh pr create -F "$S/leak.md")",
+           R"(S=my\ drafts; gh pr create -F "$S/leak.md")",
+           "gh pr create --body-file ~/drafts/leak.md",
+           R"(gh pr create --body (Get-Content -Raw ~\drafts/leak.md))",
+           "gh pr create --body-file $HOME/drafts/leak.md",
+       }) {
+    CAPTURE(command);
+    CHECK(text_at(before_command(cli, cwd, command), {"answer"}) == "deny");
+  }
+}
+
+TEST_CASE("a file that can't be read doesn't hide the other leaks") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path cwd = cli.invocation.cwd;
+  jumpring::write_file(cwd / "locked.md", "text");
+  // On Windows, nobody else can read it now. Elsewhere, this changes nothing.
+  const auto lock = jumpring::try_lock_file(cwd / "locked.md");
+  REQUIRE(lock);
+  CHECK(text_at(
+            before_command(cli, cwd, "gh pr create --body '#A4K' 2> locked.md"),
+            {"answer"}) == "deny");
+}
+
+// Otherwise, an agent that repairs it and posts it in one command is stuck.
+TEST_CASE("the denial says to repair a file in a command of its own") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path cwd = cli.invocation.cwd;
+  jumpring::write_file(cwd / "body.md", "#A4K");
+  const std::string advice = "change it in a command of its own";
+  CHECK(text_at(before_command(cli, cwd, "gh pr create -F body.md"), {"text"})
+            .find(advice) != std::string::npos);
+  CHECK(text_at(before_command(cli, cwd, "gh pr create -b '#A4K'"), {"text"})
+            .find(advice) == std::string::npos);
+}
+
+// It mounts the user's directory for temporary files there.
+TEST_CASE("a file in Git Bash's /tmp is found on Windows") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  jumpring::write_file(cli.invocation.cwd / "jr-test-body.md", "#A4K");
+  const std::string command = "gh pr create --body-file /tmp/jr-test-body.md";
+  CHECK(before_command(cli, cli.invocation.cwd, command).out == nothing);
+  cli.invocation.env.emplace("TEMP", cli.invocation.cwd.string());
+  CHECK(text_at(before_command(cli, cli.invocation.cwd, command), {"answer"}) ==
+        "deny");
+}
+
+TEST_CASE("files of a gh command that can't leak are passed over") {
+  TestCli cli;
+  put(cli, "A4K00000", "TODO One");
+  const std::filesystem::path cwd = cli.invocation.cwd;
+  std::filesystem::create_directories(cwd / "docs");
+  jumpring::write_file(cwd / "ok.md", "Fixes the login.\n");
+  jumpring::write_file(cwd / "jr.exe", std::string("\0 #A4K ", 7));
+  jumpring::write_file(cwd / "body.md", "#A4K");
+  for (const char* command :
+       {"gh pr create --body-file ok.md", "gh pr create --body-file gone.md",
+        "gh pr create --body-file $NOPE/body.md", "gh pr view docs",
+        "gh release upload v1 jr.exe",
+        // Git commits are for the git hook: it sees the message in any case.
+        "git commit -F body.md"}) {
+    CAPTURE(command);
+    CHECK(before_command(cli, cwd, command).out == nothing);
+  }
+}
+
 // They can't leak, so a session without a store doesn't get one for them.
 TEST_CASE("other commands don't touch the store") {
   TestCli cli;

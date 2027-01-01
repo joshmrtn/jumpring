@@ -18,7 +18,8 @@ HookAnswer check_write(const Invocation& there, const HookEvent& event);
 // run in, or anything with gh, which can post to any repo.
 //
 // The whole command counts, not just the part with the message: finding that
-// would take a parser for each shell. Text in a file isn't looked at.
+// would take a parser for each shell. With gh, so does the text in the files
+// that the command names. Not for a commit: the git hook sees its message.
 HookAnswer check_command(const Invocation& there, const HookEvent& event);
 
 } // namespace jumpring

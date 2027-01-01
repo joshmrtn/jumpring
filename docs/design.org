@@ -989,6 +989,13 @@ survey, each confirmed when its translator is built:
     words =git= and then =commit= or =tag=, or =gh=, are anywhere in one, all of
     it is checked. So =jr done= with a full ID and a =git commit= in one command
     are denied, and the agent has to run them on their own.
+  - With =gh=, the text is often in a file (=--body-file x=, ="$(cat x)"=). So
+    every word of the command is tried as a path, after filling in variables
+    that the command or the environment sets, and the text files that exist are
+    checked too. Programs' flags aren't needed for that. A file is missed if the
+    command makes its path in another way, such as with a wildcard, or changes
+    the directory first. Files over 4 MiB and those with NUL bytes, such as
+    UTF-16 text, are passed over as not being text.
   - A commit message is only visible in the command for =-m= or a heredoc; =-F=
     and editor commits fall to the git hook. Git hooks never see tag messages or
     what =gh= posts, so for those this is the only check.
