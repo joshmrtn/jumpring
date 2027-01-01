@@ -1258,7 +1258,8 @@ TEST_CASE("add --file knows the home directory however it's spelled") {
     CAPTURE(end);
     TestCli cli;
     const std::string plain = cli.invocation.home.string();
-    put_files(cli.invocation.home, {".config/git/"});
+    // Linux only finds ~/x/.. if x is there.
+    put_files(cli.invocation.home, {".config/git/", "x/"});
     cli.invocation.home += end;
     const Item item = add_one(cli, {"add", "Title", "--global", "--file",
                                     plain + "//.config/git/", "--file", plain});
