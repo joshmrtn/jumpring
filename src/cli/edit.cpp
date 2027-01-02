@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/comment_value.hpp"
 #include "cli/date_value.hpp"
 #include "cli/file_values.hpp"
 #include "cli/findings.hpp"
@@ -43,6 +44,7 @@ constexpr std::array edit_flags = {
     FlagSpec{.name = "-t", .kind = FlagKind::value},
     FlagSpec{.name = "-s", .kind = FlagKind::value},
     FlagSpec{.name = "-d", .kind = FlagKind::value},
+    FlagSpec{.name = "-c", .kind = FlagKind::value},
     FlagSpec{.name = "-p", .kind = FlagKind::value},
     FlagSpec{.name = "--sched", .kind = FlagKind::value},
     FlagSpec{.name = "--due", .kind = FlagKind::value},
@@ -68,6 +70,9 @@ void check_flags(const Args& args) {
   }
   if (args.has("--note") && args.has("--todo")) {
     refuse("--note and --todo can't be used together");
+  }
+  if (args.value("-d") == "-" && args.value("-c") == "-") {
+    refuse("only one of -d and -c can read stdin");
   }
 }
 
@@ -225,6 +230,7 @@ Output edit(Context& context, const Args& args) {
   const std::optional<std::vector<std::string>> projects = project_names(args);
   // Before taking the lock, since it may wait for stdin.
   const std::optional<std::string> text = description(invocation, args);
+  const std::optional<std::string> comment = comment_value(invocation, args);
 
   const StoreLayout store = open_store(invocation);
   // Before taking the lock too, since it may run git.
@@ -273,6 +279,11 @@ Output edit(Context& context, const Args& args) {
     item.files = file_values(args, invocation.home);
   }
 
+  if (comment) {
+    check_mentions(before, ids, *comment, "the comment");
+    add_comment(item, invocation, *comment);
+  }
+
   // Without a new text or another change, nothing is written, so that "already
   // like that" is true.
   std::string messages =
@@ -301,7 +312,7 @@ Output edit(Context& context, const Args& args) {
 constexpr std::string_view edit_usage =
     R"(jr edit ID [-t TITLE] [-s SUMMARY] [-d TEXT|-] [--sched DATE] [--due DATE]
            [-p 1-3] [--needs ID]... [--file PATH]... [--proj NAME]...
-           [--global] [--note|--todo]
+           [--global] [--note|--todo] [-c COMMENT]
     Change what the flags name. The word none clears a value: --due none.
 )";
 
@@ -312,6 +323,7 @@ constexpr std::string_view edit_details =
     -d TEXT       the whole description, or none; -d - reads it from stdin.
                   The old one is gone, but comments stay. #A4K in it mentions
                   that item.
+    -c TEXT       also add a comment, like jr comment; -c - reads it from stdin
     --sched DATE  the day to start, or none
     --due DATE    the deadline, or none
     -p 1-3        priority: 1 is the most urgent; or none, which counts as 2
