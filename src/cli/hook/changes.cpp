@@ -29,12 +29,13 @@ HookAnswer tell_changes(const Invocation& there, const HookEvent& event) {
     return {};
   }
   const LoadedItems loaded = load_metadata(store, there.now);
-  SeenItems changed;
-  for (const auto& [id, old_hash] : seen) {
+  NewVersions changed;
+  for (const auto& [id, old] : seen) {
     // Not there if the item's file is gone or can't be read.
     const auto hash = loaded.hashes.find(id);
-    if (hash != loaded.hashes.end() && hash->second != old_hash) {
-      changed.emplace(id, hash->second);
+    if (hash != loaded.hashes.end() && hash->second != old.hash) {
+      changed.emplace(
+          id, NewVersion{.old_hash = old.hash, .new_hash = hash->second});
     }
   }
   if (changed.empty()) {
@@ -45,8 +46,8 @@ HookAnswer tell_changes(const Invocation& there, const HookEvent& event) {
   std::string text = "Changed since you last saw ";
   text += changed.size() == 1 ? "it" : "them";
   text += "; jr show has the details:\n";
-  SeenItems listed; // the others come with the next message
-  for (const auto& [id, hash] : changed) {
+  NewVersions listed; // the others come with the next message
+  for (const auto& [id, version] : changed) {
     if (listed.size() == max_items) {
       text +=
           "  and " + std::to_string(changed.size() - listed.size()) + " more\n";
@@ -54,13 +55,15 @@ HookAnswer tell_changes(const Invocation& there, const HookEvent& event) {
     }
     text += "  " + shorten_utf8(item_line(loaded.snapshot, ids, id), max_line) +
             "\n";
-    listed.emplace(id, hash);
+    listed.emplace(id, version);
   }
   return {
       .kind = HookAnswer::Kind::add_context,
       .text = std::move(text),
       .after_print = [store, key, listed = std::move(listed), now = there.now] {
-        add_seen(store, key, listed, now);
+        // Not add_seen(): after a compaction, the title alone doesn't bring an
+        // item back into the context.
+        update_seen(store, key, listed, now);
       }};
 }
 

@@ -3,10 +3,13 @@
 #include "cli/hook/changes.hpp"
 #include "cli/hook/leaks.hpp"
 #include "cli/hook/translator.hpp"
+#include "cli/open_store.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/json.hpp"
 #include "core/utf8.hpp"
+#include "store/seen.hpp"
 
 #include <algorithm>
 #include <array>
@@ -106,6 +109,11 @@ HookAnswer answer(const Context& caller, const HookEvent& event) {
   Context context{.invocation = there, .commands = caller.commands};
   switch (event.kind) {
   case HookEvent::Kind::session_start:
+    if (event.after_compaction) {
+      forget_context(open_store(there), session_key(there, event.session),
+                     there.now);
+    }
+    return introduce(context);
   case HookEvent::Kind::subagent_start:
     return introduce(context);
   case HookEvent::Kind::user_message:
