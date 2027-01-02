@@ -4,9 +4,11 @@
 #include "cli/item_lines.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/finding.hpp"
 #include "core/graph.hpp"
+#include "core/hash.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/prefix_table.hpp"
@@ -83,6 +85,9 @@ Output show(Context& context, const Args& args) {
   }
   const std::string neighbors = neighbor_lines(loaded.snapshot, ids, id);
   output.out = neighbors.empty() ? file : neighbors + "\n" + file;
+  output.after_print = [invocation, store, id, hash = content_hash(file)] {
+    note_seen(invocation, store, id, hash);
+  };
   return output;
 }
 

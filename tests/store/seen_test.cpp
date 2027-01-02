@@ -14,7 +14,13 @@
 #include <limits>
 #include <string>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
+using jumpring::add_seen;
 using jumpring::Id;
 using jumpring::load_seen;
 using jumpring::read_file;
@@ -100,6 +106,31 @@ TEST_CASE("load_seen finds nothing in a damaged file") {
   write_file(file, header + "A4K7QZ2M 1\n");
   CHECK(load_seen(store.layout, "key").size() == 1);
 }
+
+TEST_CASE("add_seen keeps what was seen before") {
+  const TestStore store;
+  add_seen(store.layout, "key", {{a(), 1}}, now());
+  add_seen(store.layout, "key", {{b(), 2}}, now());
+  add_seen(store.layout, "key", {{a(), 3}}, now());
+  CHECK(load_seen(store.layout, "key") == SeenItems{{a(), 3}, {b(), 2}});
+}
+
+#ifdef _WIN32
+TEST_CASE("add_seen leaves a file alone that it can't read") {
+  const TestStore store;
+  save_seen(store.layout, "key", {{a(), 1}}, now());
+  // Locked by a program that would let the file be replaced.
+  HANDLE file =
+      CreateFileW(store.file().c_str(), GENERIC_READ,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(file != INVALID_HANDLE_VALUE);
+  REQUIRE(LockFile(file, 0, 0, 1, 0) != 0);
+  add_seen(store.layout, "key", {{b(), 2}}, now());
+  CloseHandle(file);
+  CHECK(load_seen(store.layout, "key") == SeenItems{{a(), 1}});
+}
+#endif
 
 TEST_CASE("save_seen forgets keys that weren't used for 30 days") {
   const TestStore store;

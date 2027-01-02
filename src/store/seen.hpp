@@ -28,4 +28,9 @@ void save_seen(const StoreLayout& store, std::string_view key,
                const SeenItems& items,
                std::chrono::system_clock::time_point now);
 
+// Adds `shown` to what was shown under `key`, with save_seen().
+void add_seen(const StoreLayout& store, std::string_view key,
+              const SeenItems& shown,
+              std::chrono::system_clock::time_point now);
+
 } // namespace jumpring

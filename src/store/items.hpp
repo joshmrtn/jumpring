@@ -72,9 +72,10 @@ Item read_item(const StoreLayout& store, const Id& id);
 // save something else first.
 void check_new_item(const Item& item);
 
-// Creates the item's file. Throws JrError with ExitCode::busy if it exists.
-void save_new_item(const StoreLayout& store, const Item& item,
-                   const WriteLock& lock);
+// Creates the item's file, and returns the content_hash() of its text. Throws
+// JrError with ExitCode::busy if it exists.
+std::uint64_t save_new_item(const StoreLayout& store, const Item& item,
+                            const WriteLock& lock);
 
 struct SavedItem {
   // The values that couldn't be read and are now gone, such as
@@ -82,6 +83,9 @@ struct SavedItem {
   std::vector<std::string> removed = {};
   // What's wrong with the file as it is now.
   std::vector<Finding> findings = {};
+  // content_hash() of the file's text before and after.
+  std::uint64_t old_hash = 0;
+  std::uint64_t hash = 0;
 };
 
 // Changes the item's file from `old`, the item as it was loaded, to `item`.
