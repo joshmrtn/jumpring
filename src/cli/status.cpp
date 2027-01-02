@@ -5,6 +5,7 @@
 #include "cli/item_mentions.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
@@ -99,6 +100,7 @@ Output set_status(Context& context, const Args& args,
   const Snapshot after = before.with(item);
   const std::string warnings = check_change(before, after, id);
   const SavedItem saved = save_item(store, old, item, lock);
+  note_change(invocation, store, id, saved);
   return {.out = item_line(after, ids, id) + "\n",
           .err = mentions + warnings + removed_lines(saved.removed)};
 }

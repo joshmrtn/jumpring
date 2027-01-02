@@ -11,6 +11,7 @@
 #include "cli/priority_value.hpp"
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/file_path.hpp"
 #include "core/finding.hpp"
@@ -288,6 +289,7 @@ Output edit(Context& context, const Args& args) {
   // Even if the item is the same: a value to clear may be one that jr can't
   // read, so that the item doesn't have it.
   const SavedItem saved = save_item(store, old, item, lock, cleared(args));
+  note_change(invocation, store, id, saved);
   messages += removed_lines(saved.removed);
   if (item == old && saved.removed.empty()) {
     messages += ids.handle(id) + " is already like that\n";

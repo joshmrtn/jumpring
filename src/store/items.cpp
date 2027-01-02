@@ -379,8 +379,8 @@ void check_new_item(const Item& item) {
   check_new_text(write_item(item), item, {});
 }
 
-void save_new_item(const StoreLayout& store, const Item& item,
-                   const WriteLock& /*lock*/) {
+std::uint64_t save_new_item(const StoreLayout& store, const Item& item,
+                            const WriteLock& /*lock*/) {
   const std::filesystem::path path = item_path(store, item.id);
   if (std::filesystem::exists(path)) {
     throw JrError("the file of " + std::string(item.id.text()) +
@@ -390,6 +390,7 @@ void save_new_item(const StoreLayout& store, const Item& item,
   const std::string text = write_item(item);
   check_new_text(text, item, {});
   atomic_write(path, text, store.cache);
+  return content_hash(text);
 }
 
 SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
@@ -447,7 +448,10 @@ SavedItem save_item(const StoreLayout& store, const Item& old, const Item& item,
       }
     });
   }
-  return {.removed = std::move(notes.removed), .findings = std::move(findings)};
+  return {.removed = std::move(notes.removed),
+          .findings = std::move(findings),
+          .old_hash = content_hash(old_text),
+          .hash = content_hash(*text)};
 }
 
 } // namespace jumpring

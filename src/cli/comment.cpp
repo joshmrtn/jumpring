@@ -6,6 +6,7 @@
 #include "cli/long_text.hpp"
 #include "cli/open_store.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
@@ -85,7 +86,7 @@ Output comment(Context& context, const Args& args) {
                            .body = text});
   const std::string mentions = expand_item_mentions(snapshot, ids, item);
   // No check_change(): a comment can't break a dependency.
-  save_item(store, old, item, lock);
+  note_change(invocation, store, id, save_item(store, old, item, lock));
   return {.out = item_line(snapshot, ids, id) + "\n", .err = mentions};
 }
 

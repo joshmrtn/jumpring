@@ -273,8 +273,9 @@ Free functions:
   paths, on write commands and in =check= (never on a read of a known path).
 - Seen items — what was shown under a =--once= key: each item's ID, with the
   =content_hash()= its file had then.
-  - =load_seen(layout, key)=, =save_seen(layout, key, items, now)=. As with the
-    index, neither fails because of the file, and no lock is needed.
+  - =load_seen(layout, key)=, =save_seen(layout, key, items, now)=,
+    =add_seen(layout, key, shown, now)=. As with the index, none of these fail
+    because of the file, and no lock is needed.
   - format: a file per key in =.cache/seen/=, with a line for the version, then
     one line per item. It's named after the key's hash, since a key can have
     characters that a file name can't. Saving a new key deletes the files that
@@ -299,6 +300,10 @@ Free functions:
 - =Output= — ={out, err, exit_code, after_print}=. =main()= calls =after_print=
   once stdout was written, so that =--once= never counts an item as shown if
   printing it failed.
+- =session_key(invocation)= — the key of the session that runs jr, if any.
+  =note_seen()= and =note_change()= use it to note what the session was shown or
+  changed itself. =save_item()= and =save_new_item()= return the file's hash for
+  that.
 - =Context= — per run: =Invocation=, the table of commands (for the help), and
   notices about changes already made, which are printed even if the command then
   fails.

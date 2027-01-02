@@ -359,6 +359,20 @@ Decision Record (ADR) in
     clone, or a branch switch or rebase that passes through other content and
     back, rewrites a file whose content ends up unchanged, which would
     resurface notes for no reason.
+  - =jr add= and =jr show= count as shown too, and so does a session's own change
+    to an item, but only if it had seen the item as it was before. So an agent
+    isn't shown what it just did, but never misses what someone else changed.
+    These commands get the key from =JR_SESSION=, or else from the variable that
+    the harness sets in the agent's shell (=CLAUDE_CODE_SESSION_ID=). Without
+    either, as in a person's own shell, nothing is kept.
+  - Every program that an agent starts inherits the harness's variable, also one
+    that the user then works in. So jr ignores it at a terminal. That doesn't
+    help in a program that runs jr without one, such as Emacs: if an agent
+    starts that, it should unset the variable.
+  - In Claude Code, a subagent's shell has the main session's ID and nothing
+    that tells the two apart. So what a subagent changes, or reads with =jr
+    show=, counts as seen by the main agent. What =jr about= showed is still
+    kept apart, since hooks do get the agent's ID.
   - Only the rows that were printed count as shown. If there are more than =-n=
     allows, the next call shows the next ones.
   - Seen-sets live in =.cache/seen/=, a file per key. One that had nothing new

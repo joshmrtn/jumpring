@@ -178,18 +178,6 @@ SeenItems keep_unseen(std::vector<const Item*>& items, const ListSource& source,
   return shown;
 }
 
-// Adds `shown` to what was shown under `key`.
-void add_seen(const StoreLayout& store, const std::string& key,
-              const SeenItems& shown,
-              std::chrono::system_clock::time_point now) {
-  // Loaded again, since another process may have saved some in the meantime.
-  SeenItems seen = load_seen(store, key);
-  for (const auto& [id, hash] : shown) {
-    seen.insert_or_assign(id, hash);
-  }
-  save_seen(store, key, seen, now);
-}
-
 Output about(Context& context, const Args& args) {
   if (args.positionals.size() != 1 || args.positionals.front().empty()) {
     throw JrError("about needs one path, such as jr about src/main.cpp",

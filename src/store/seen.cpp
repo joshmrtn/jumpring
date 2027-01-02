@@ -97,4 +97,23 @@ void save_seen(const StoreLayout& store, std::string_view key,
   }
 }
 
+void add_seen(const StoreLayout& store, std::string_view key,
+              const SeenItems& shown,
+              std::chrono::system_clock::time_point now) {
+  // Loaded right before it's saved, since other processes save some too.
+  SeenItems seen;
+  try {
+    // Empty if it's missing or damaged. If it can't be read just now, leave it
+    // alone: writing it would lose the other items.
+    seen =
+        parse_seen(read_if_exists(seen_file(store, key))).value_or(SeenItems());
+  } catch (const std::system_error&) {
+    return; // these items are shown once more
+  }
+  for (const auto& [id, hash] : shown) {
+    seen.insert_or_assign(id, hash);
+  }
+  save_seen(store, key, seen, now);
+}
+
 } // namespace jumpring

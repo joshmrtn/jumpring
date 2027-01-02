@@ -12,6 +12,7 @@
 #include "cli/priority_value.hpp"
 #include "cli/project_names.hpp"
 #include "cli/run.hpp"
+#include "cli/session.hpp"
 #include "core/error.hpp"
 #include "core/finding.hpp"
 #include "core/id.hpp"
@@ -29,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <random>
 #include <string>
@@ -201,7 +203,8 @@ Output add(Context& context, const Args& args) {
       context.notices += warning_line(finding);
     }
   }
-  save_new_item(store, item, lock);
+  const std::uint64_t hash = save_new_item(store, item, lock);
+  note_seen(invocation, store, id, hash);
   // Not if --proj named a project that another jr added in the meantime: this
   // repo may not be in it, and its last roots would be lost.
   if (repo && (by_default || project)) {
