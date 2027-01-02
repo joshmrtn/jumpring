@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -22,8 +23,11 @@ namespace {
 
 // The IDs that `about` lists, in order. It must work, with this on stderr.
 std::string ids(TestCli& cli, const std::string& path,
-                const std::string& err = "") {
-  const Output output = cli.run({"about", path});
+                const std::string& err = "",
+                const std::vector<std::string>& flags = {}) {
+  std::vector<std::string> args = {"about", path};
+  args.insert(args.end(), flags.begin(), flags.end());
+  const Output output = cli.run(args);
   CHECK(output.err == err);
   CHECK(output.exit_code == ExitCode::success);
   std::string result;
@@ -264,6 +268,102 @@ TEST_CASE("about takes -n") {
   const Output output = cli.run({"about", "a", "-n", "1"});
   CHECK(output.err == "1 of 2 shown; use -n for more\n");
   CHECK(std::ranges::count(output.out, '\n') == 2);
+}
+
+TEST_CASE("about --once shows an item once per key") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"src/a", "src/b"});
+  put_attached(cli, "A1000000", "webapp", "src/");
+  put_attached(cli, "B1000000", "webapp", "src/b");
+  CHECK(ids(cli, "src/a", "", {"--once", "one"}) == "A10");
+  CHECK(ids(cli, "src/a", "", {"--once", "one"}) == "");
+  CHECK(ids(cli, "src/b", "", {"--once", "one"}) == "B10");
+  CHECK(ids(cli, "src/b", "", {"--once", "two"}) == "A10 B10");
+  // Without the flag, it shows all of them, and they don't count as seen.
+  CHECK(ids(cli, "src/b") == "A10 B10");
+  CHECK(ids(cli, "src/b", "", {"--once", "three"}) == "A10 B10");
+}
+
+TEST_CASE("about --once shows an item again after any change to its file") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a"});
+  put_attached(cli, "A1000000", "webapp", "a");
+  put_attached(cli, "B1000000", "webapp", "a");
+  const std::vector<std::string> once = {"--once", "key"};
+  CHECK(ids(cli, "a", "", once) == "A10 B10");
+  // Not in the table, but still a change.
+  CHECK(cli.run({"comment", "B10", "Hello"}).exit_code == ExitCode::success);
+  CHECK(ids(cli, "a", "", once) == "B10");
+  CHECK(ids(cli, "a", "", once) == "");
+
+  // Another time, but the same text.
+  const std::filesystem::path file =
+      StoreLayout(cli.store()).items / "A1000000.org";
+  std::filesystem::last_write_time(
+      file, std::filesystem::last_write_time(file) - std::chrono::hours(1));
+  CHECK(ids(cli, "a", "", once) == "");
+}
+
+TEST_CASE("about --once only counts the items it printed as seen") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a"});
+  put_attached(cli, "A1000000", "webapp", "a");
+  put(cli, "B1000000", "TODO [#A] Title", ":PROJECT:  webapp\n:FILES:    a\n");
+  put_attached(cli, "C1000000", "webapp", "a");
+  const std::vector<std::string> once = {"--once", "key", "-n", "1"};
+  CHECK(ids(cli, "a", "1 of 3 shown; use -n for more\n", once) == "B10");
+  CHECK(ids(cli, "a", "1 of 2 shown; use -n for more\n", once) == "A10");
+  CHECK(ids(cli, "a", "", once) == "C10");
+  CHECK(ids(cli, "a", "", once) == "");
+}
+
+TEST_CASE("about --once doesn't count items as seen if printing failed") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a"});
+  put_attached(cli, "A1000000", "webapp", "a");
+  CHECK_FALSE(cli.run_unprinted({"about", "a", "--once", "key"}).out.empty());
+  CHECK(ids(cli, "a", "", {"--once", "key"}) == "A10");
+  CHECK(ids(cli, "a", "", {"--once", "key"}) == "");
+}
+
+TEST_CASE("about --once keeps what another process saved meanwhile") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a", "b"});
+  put_attached(cli, "A1000000", "webapp", "a");
+  put_attached(cli, "B1000000", "webapp", "b");
+  const Output output = cli.run_unprinted({"about", "a", "--once", "key"});
+  CHECK(ids(cli, "b", "", {"--once", "key"}) == "B10");
+  REQUIRE(output.after_print);
+  output.after_print();
+  CHECK(ids(cli, "a", "", {"--once", "key"}) == "");
+  CHECK(ids(cli, "b", "", {"--once", "key"}) == "");
+}
+
+TEST_CASE("about --once still shows items if it can't remember them") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a"});
+  put_attached(cli, "A1000000", "webapp", "a");
+  // A file where the directory should be.
+  jumpring::write_file(StoreLayout(cli.store()).seen, "");
+  CHECK(ids(cli, "a", "", {"--once", "key"}) == "A10");
+  CHECK(ids(cli, "a", "", {"--once", "key"}) == "A10");
+}
+
+TEST_CASE("about --once only mentions a missing path if nothing is attached") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"a"});
+  put_attached(cli, "A1000000", "webapp", "gone");
+  CHECK(ids(cli, "gone", "", {"--once", "key"}) == "A10");
+  CHECK(ids(cli, "gone", "", {"--once", "key"}) == "");
+  CHECK(ids(cli, "typo", "typo doesn't exist\n", {"--once", "key"}) == "");
+}
+
+TEST_CASE("about refuses an empty key") {
+  TestCli cli;
+  const Output output = cli.run({"about", "a", "--once", ""});
+  CHECK(output.out.empty());
+  CHECK(output.err == "error: --once needs a key, such as a session's ID\n");
+  CHECK(output.exit_code == ExitCode::invalid);
 }
 
 TEST_CASE("about needs one path") {

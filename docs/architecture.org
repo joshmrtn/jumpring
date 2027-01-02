@@ -219,10 +219,10 @@ Free functions:
     =about=, =ls=, =ready= and neighbor lines.
   - not the descriptions and comments: =find= reads the item files (see
     [[file:adr/0007-find-reads-the-item-files.org][ADR 0007]]).
-  - =load_metadata(layout, now) → {Snapshot, findings, hashes}= — what most commands use
-    instead of =load_items=. Loads the index, lists the directory once, reads
-    only the files whose time or size changed, and saves the index if it's
-    different now. The items have only their metadata, so a command that
+  - =load_metadata(layout, now) → {Snapshot, findings, hashes}= — what most
+    commands use instead of =load_items=. Loads the index, lists the directory
+    once, reads only the files whose time or size changed, and saves the index
+    if it's different now. The items have only their metadata, so a command that
     changes one reads its whole file first. The index doesn't keep findings:
     a file that has some stays out of it, and is read every time.
   - format of the metadata: =write_index(entries)= / =parse_index(text)=. A
@@ -271,8 +271,14 @@ Free functions:
   the closest =.git= (directory, or file for worktrees/submodules), without
   running git. Fingerprints come from the injected git function, for unseen
   paths, on write commands and in =check= (never on a read of a known path).
-- =SeenSet= — items already shown under a =--once= key, with each item's
-  version (content hash from the index). Pruned by age.
+- Seen items — what was shown under a =--once= key: each item's ID, with the
+  =content_hash()= its file had then.
+  - =load_seen(layout, key)=, =save_seen(layout, key, items, now)=. As with the
+    index, neither fails because of the file, and no lock is needed.
+  - format: a file per key in =.cache/seen/=, with a line for the version, then
+    one line per item. It's named after the key's hash, since a key can have
+    characters that a file name can't. Saving a new key deletes the files that
+    weren't written for 30 days.
 - =HookState= — per hook key, the little the hook handlers remember (e.g.
   whether the handoff was asked for since the last edit), in =.cache/hooks/=.
 
@@ -290,7 +296,9 @@ Free functions:
   programs, and hides the variables that git sets for hooks. For a shallow
   clone it returns null; git says so in the call that checks the repo, which
   saves jr from finding the =shallow= file of a worktree or submodule itself.
-- =Output= — ={out, err, exit_code}=.
+- =Output= — ={out, err, exit_code, after_print}=. =main()= calls =after_print=
+  once stdout was written, so that =--once= never counts an item as shown if
+  printing it failed.
 - =Context= — per run: =Invocation=, the table of commands (for the help), and
   notices about changes already made, which are printed even if the command then
   fails.

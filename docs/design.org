@@ -359,7 +359,10 @@ Decision Record (ADR) in
     clone, or a branch switch or rebase that passes through other content and
     back, rewrites a file whose content ends up unchanged, which would
     resurface notes for no reason.
-  - Seen-sets live in =.cache/seen/KEY= and are pruned by age.
+  - Only the rows that were printed count as shown. If there are more than =-n=
+    allows, the next call shows the next ones.
+  - Seen-sets live in =.cache/seen/=, a file per key. One that had nothing new
+    for 30 days is deleted.
   - After context compaction, assume nothing survived: the seen-set is
     cleared (on =SessionStart= with source =compact=, or =PostCompact=), and
     =SessionStart= shows the overview again (=PostCompact= can't add context).

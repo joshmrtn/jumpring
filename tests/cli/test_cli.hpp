@@ -18,6 +18,15 @@
 class TestCli {
 public:
   jumpring::Output run(std::vector<std::string> args) {
+    jumpring::Output output = run_unprinted(std::move(args));
+    if (output.after_print) {
+      output.after_print();
+    }
+    return output;
+  }
+
+  // As if printing the output failed.
+  jumpring::Output run_unprinted(std::vector<std::string> args) {
     invocation.args = std::move(args);
     return jumpring::run(invocation);
   }
