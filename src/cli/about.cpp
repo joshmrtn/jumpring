@@ -98,7 +98,8 @@ std::filesystem::path full_path(const std::string& text,
 std::vector<std::filesystem::path> repos_around(std::filesystem::path path) {
   std::vector<std::filesystem::path> repos;
   while (true) {
-    if (std::filesystem::exists(path / ".git")) {
+    std::error_code error;
+    if (std::filesystem::exists(path / ".git", error)) {
       repos.push_back(path);
     }
     std::filesystem::path parent = path.parent_path();
