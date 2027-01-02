@@ -34,6 +34,20 @@ std::vector<FilePath> file_values(const Args& args,
 std::vector<KnownRepo> known_repos(const Invocation& invocation,
                                    const StoreLayout& store);
 
+// Where a path on this computer is, for is_attached().
+struct PathPlace {
+  struct Repo {
+    std::filesystem::path dir;
+    std::vector<std::string> projects;
+  };
+  std::filesystem::path path; // absolute
+  std::filesystem::path home; // empty if it isn't known
+  std::vector<Repo> repos;    // those that `path` is in
+};
+
+// Whether the item is attached to the path, or to a directory above it.
+bool is_attached(const Item& item, const PathPlace& place);
+
 // What check_files() goes by.
 struct KnownPlaces {
   ParsedRegistry registry;

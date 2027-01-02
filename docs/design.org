@@ -322,11 +322,19 @@ Decision Record (ADR) in
 - The first colon ends the project's name, so a file in the repo with a colon in
   its name needs the project in front: =webapp:a:b.txt=.
 - =jr about PATH= lists open TODOs and notes attached to PATH or any parent
-  directory, one line each (handle, kind, summary or title). DONE/DROPPED items
-  are excluded. No matches = no output at all.
+  directory, in the same table as =ls=. DONE/DROPPED items are excluded. No
+  matches = no output at all, except that stderr says so if PATH doesn't exist:
+  it may be a typo.
 - =jr about= locates the repo from PATH, not from the cwd: agents read files in
   other repos all the time. It matches all three forms: repo-relative and
-  project-qualified paths of PATH's repo, and PATH's home-relative form.
+  project-qualified paths of PATH's repo, and PATH's home-relative form. If it
+  can't tell which project the repo is, because git fails or it's a shallow
+  clone, it says so and still shows what the home-relative form finds.
+- In a submodule, or another repo inside a repo, =jr about= also finds what the
+  outer repo's items attach to it, or to a directory above it.
+- =jr about= doesn't follow symlinks yet: PATH only matches as it's spelled. The
+  plan is to look up the resolved path as well, not instead: an item can be
+  attached to either one.
 - =jr about= answers from the index; it is called on every file an agent touches,
   so it must be effectively instantaneous.
 - =jr check= warns about attached paths that no longer exist (only possible on a
@@ -809,7 +817,7 @@ jr find TEXT... [--local] [--proj NAME|all]... [-n N]
                                     full text: title, summary, description,
                                     comments; done and dropped items too
 jr show ID                          org file + blocked-by / blocks / mentioned-in
-jr about PATH [--once KEY]          open items attached to PATH or a parent dir
+jr about PATH [-n N] [--once KEY]   open items attached to PATH or a parent dir
 jr comment ID TEXT|-d TEXT|-d -     add a comment; without a text, an error
 jr check [--leaks [FILE|-]]         validate the store, or scan text for item IDs
 jr project rename OLD NEW

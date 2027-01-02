@@ -31,6 +31,9 @@ struct ListSource {
   PrefixTable ids;
 };
 
+// For a command that has loaded the items and made the scope itself.
+ListSource list_source(Scope scope, LoadedItems loaded);
+
 // Loads the items, without their descriptions and comments. Throws JrError if
 // the scope can't be used: see read_scope().
 ListSource load_list(const Invocation& invocation, const Args& args);

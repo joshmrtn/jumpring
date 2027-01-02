@@ -10,6 +10,7 @@
 // the table in run.cpp. Only done, drop and reopen share one: status.cpp.
 namespace jumpring {
 
+Command about_command();
 Command add_command();
 Command check_command();
 Command comment_command();
