@@ -2,6 +2,7 @@
 
 #include "../temp_dir.hpp"
 #include "core/error.hpp"
+#include "core/hash.hpp"
 #include "core/item.hpp"
 #include "core/org.hpp"
 #include "doctest/doctest.h"
@@ -11,15 +12,18 @@
 #include "store/lock.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace fs = std::filesystem;
+using jumpring::content_hash;
 using jumpring::ExitCode;
 using jumpring::Finding;
 using jumpring::Id;
@@ -268,6 +272,43 @@ TEST_CASE("load_metadata gives the same with and without an index") {
     CHECK(keys(*loaded) == keys(load_items(store.layout.items)));
   }
   CHECK(load_index(store.layout).size() == 1);
+}
+
+TEST_CASE("loading items gives the hash of each file's text") {
+  const TestStore store;
+  const std::string text = todo("A4K7QZ2M", "Title");
+  write_file(store.file, text);
+  // Has a finding, so it never gets into the index.
+  const std::string damaged = todo("B7QM2D9X", "Other") + "* Second heading\n";
+  write_file(store.layout.items / "B7QM2D9X.org", damaged);
+  write_file(store.layout.items / "C0000000.org", "not an item\n");
+
+  const std::unordered_map<Id, std::uint64_t> expected = {
+      {a(), content_hash(text)}, {b(), content_hash(damaged)}};
+  CHECK(load_items(store.layout.items).hashes == expected);
+  CHECK(load_metadata(store.layout, later()).hashes == expected);
+  REQUIRE(load_index(store.layout).size() == 1);
+  CHECK(load_metadata(store.layout, later()).hashes == expected);
+}
+
+TEST_CASE("an item's hash changes with its text, not with its file's time") {
+  const TestStore store;
+  const std::string text = todo("A4K7QZ2M", "Title");
+  write_file(store.file, text);
+  const auto hash = [&] {
+    return load_metadata(store.layout, later()).hashes.at(a());
+  };
+  const std::uint64_t old = hash();
+
+  // As when git switches to another branch and back.
+  fs::last_write_time(store.file,
+                      fs::last_write_time(store.file) - std::chrono::hours(1));
+  CHECK(hash() == old);
+
+  // The index doesn't keep comments, but they count as well.
+  write_file(store.file,
+             text + "** Comments\n*** [2026-12-20 Sun 09:12]\nHi\n");
+  CHECK(hash() != old);
 }
 
 TEST_CASE("load_metadata only opens a file that changed") {

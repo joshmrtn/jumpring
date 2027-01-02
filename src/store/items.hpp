@@ -9,8 +9,10 @@
 #include "store/lock.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace jumpring {
@@ -23,6 +25,8 @@ struct LoadedItems {
   // What layout_notes() says about the files, in the same order. Only from
   // load_items(): the others have no use for it.
   std::vector<Finding> notes = {};
+  // content_hash() of each item's file. Not for unreadable files.
+  std::unordered_map<Id, std::uint64_t> hashes = {};
 };
 
 // Reads every item file in `dir`. One bad file never stops the others from

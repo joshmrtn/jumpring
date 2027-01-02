@@ -60,7 +60,8 @@ Item full_item() {
 }
 
 constexpr std::string_view full_line =
-    "A4K7QZ2M\t-5\t321\ttodo\ttodo\t1\t[2026-12-20 Sun 09:12]\t"
+    "A4K7QZ2M\t-5\t321\t18446744073709551615\ttodo\ttodo\t1\t[2026-12-20 Sun "
+    "09:12]\t"
     "<2026-12-22 Tue 09:00-10:30 +1w -3d>\t<2026-12-24 Thu>\t"
     "[2026-12-23 Wed 10:00]\t[2026-12-21 Mon 08:00]\tclaude\t"
     "B7QM2D9X C0000000\tjumpring \"my notes\"\t"
@@ -68,9 +69,9 @@ constexpr std::string_view full_line =
     "It drops the last line\n";
 
 constexpr std::string_view small_line =
-    "B7QM2D9X\t7\t60\tnone\tnote\t\t\t\t\t\t\t\t\t\t\tA note\t\n";
+    "B7QM2D9X\t7\t60\t88\tnone\tnote\t\t\t\t\t\t\t\t\t\t\tA note\t\n";
 
-constexpr std::string_view header = "jumpring index 2\n";
+constexpr std::string_view header = "jumpring index 3\n";
 
 // An index with these lines.
 std::string index_with(const std::vector<std::string_view>& lines) {
@@ -101,9 +102,14 @@ Item read_back(const Item& item) {
 } // namespace
 
 TEST_CASE("write_index writes one line per item") {
-  const Entries entries{
-      {.mtime = -5, .size = 321, .item = full_item()},
-      {.mtime = 7, .size = 60, .item = {.id = b(), .title = "A note"}}};
+  const Entries entries{{.mtime = -5,
+                         .size = 321,
+                         .hash = std::numeric_limits<std::uint64_t>::max(),
+                         .item = full_item()},
+                        {.mtime = 7,
+                         .size = 60,
+                         .hash = 88,
+                         .item = {.id = b(), .title = "A note"}}};
   CHECK(write_index(entries) == index_with({full_line, small_line}));
   CHECK(write_index({}) == header);
 }
@@ -115,9 +121,11 @@ TEST_CASE("parse_index reads what write_index wrote") {
   REQUIRE(entries->size() == 2);
   CHECK(entries->at(0).mtime == -5);
   CHECK(entries->at(0).size == 321);
+  CHECK(entries->at(0).hash == std::numeric_limits<std::uint64_t>::max());
   CHECK(entries->at(0).item == full_item());
   CHECK(entries->at(1).mtime == 7);
   CHECK(entries->at(1).size == 60);
+  CHECK(entries->at(1).hash == 88);
   CHECK(entries->at(1).item == Item{.id = b(), .title = "A note"});
 
   const std::optional<Entries> none = parse_index(header);
@@ -177,9 +185,9 @@ TEST_CASE("write_index leaves out what an entry doesn't have") {
 TEST_CASE("parse_index rejects another version") {
   CHECK_FALSE(parse_index(""));
   CHECK_FALSE(
-      parse_index(replaced(index_with({small_line}), "index 2", "index 1")));
+      parse_index(replaced(index_with({small_line}), "index 3", "index 2")));
   CHECK_FALSE(
-      parse_index(replaced(index_with({small_line}), "index 2", "index 20")));
+      parse_index(replaced(index_with({small_line}), "index 3", "index 30")));
   CHECK_FALSE(parse_index(small_line));
 }
 
@@ -205,6 +213,8 @@ TEST_CASE("parse_index rejects damaged lines") {
            {.from = "-5", .to = "5x"},
            {.from = "321", .to = "-1"},
            {.from = "321", .to = "99999999999999999999"},
+           {.from = "18446744073709551615", .to = ""},
+           {.from = "18446744073709551615", .to = "18446744073709551616"},
            {.from = "todo", .to = "TODO"},
            {.from = "todo\ttodo", .to = "todo\t"},
            {.from = "\t1\t", .to = "\t0\t"},

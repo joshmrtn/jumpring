@@ -22,7 +22,7 @@ namespace {
 // Raise the number with every change to the format, and with every change to
 // parse_item() that makes it read a file differently: the entries of files that
 // haven't changed would keep the old values.
-constexpr std::string_view header = "jumpring index 2\n";
+constexpr std::string_view header = "jumpring index 3\n";
 
 // In the order of the enums.
 constexpr std::array<std::string_view, 4> status_names{"none", "todo", "done",
@@ -84,6 +84,7 @@ void write_entry(const IndexEntry& entry, std::string& out) {
   line.field(item.id.text());
   line.field(std::to_string(entry.mtime));
   line.field(std::to_string(entry.size));
+  line.field(std::to_string(entry.hash));
   line.field(status_names.at(static_cast<std::size_t>(item.status)));
   line.field(kind_names.at(static_cast<std::size_t>(item.kind)));
   line.field(item.priority ? std::to_string(*item.priority) : "");
@@ -231,6 +232,7 @@ std::optional<IndexEntry> parse_entry(std::string_view text) {
   Item& item = entry.item;
   entry.mtime = line.number<std::int64_t>();
   entry.size = line.number<std::uint64_t>();
+  entry.hash = line.number<std::uint64_t>();
   item.status = line.name<Status>(status_names);
   item.kind = line.name<Kind>(kind_names);
   item.priority = line.priority();

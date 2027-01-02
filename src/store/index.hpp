@@ -18,6 +18,9 @@ struct IndexEntry {
   // changed since.
   std::int64_t mtime = 0;
   std::uint64_t size = 0;
+  // content_hash() of the file's text. Says whether the text itself changed:
+  // git can give a file a new time with the same text in it.
+  std::uint64_t hash = 0;
   // Only what lists and checks need. The tags, other properties, logbook,
   // description and comments are always empty here, whatever the file has:
   // read the file before showing or changing the item.
