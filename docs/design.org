@@ -330,7 +330,9 @@ Decision Record (ADR) in
 - =jr about= answers from the index; it is called on every file an agent touches,
   so it must be effectively instantaneous.
 - =jr check= warns about attached paths that no longer exist (only possible on a
-  machine whose path cache knows where the repo is checked out).
+  machine whose path cache knows where the repo is checked out). As with =--file=,
+  any copy of the repo will do. Items that are DONE or DROPPED are left out: files
+  come and go, and =jr about= doesn't show those items.
 
 ** Surfacing: triggers live outside jr
 - jr is a passive CLI; something else has to call =jr about=. For agents: a
@@ -747,7 +749,7 @@ Warnings:
   the full hash to add to the project's line, and says that a plain =jr add= there
   does it too. =check= itself adds nothing, and leaves the path cache alone: the
   old root in there is the only sign of the change;
-- an attached path that no longer exists;
+- an attached path that no longer exists, unless the item is DONE or DROPPED;
 - duplicate properties (e.g. after a union merge);
 - text after a date on the planning line, or in its brackets, which org ignores;
 - a date in brackets that org's agenda doesn't look for: SCHEDULED and

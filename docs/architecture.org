@@ -169,8 +169,9 @@ Free functions:
 - =validate(const Snapshot&) → vector<Finding>= — the rules for items that
   could be read, alone and together. What =parse_item()= reports isn't repeated.
 - =unknown_projects(snapshot, registry)=, =unused_projects(snapshot, projects)=
-  — compare the items with =projects.org=, for =jr check=. Not part of
-  =validate()=, because commands that write refuse an unknown name themselves.
+  — compare the items and their paths with =projects.org=, for =jr check=. Not
+  part of =validate()=, because commands that write refuse an unknown name
+  themselves.
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
 ** store
@@ -317,7 +318,8 @@ Free functions:
   place, the item it names, and what to write instead.
 - =file_values= — the paths that =--file= gives, in the one form that's stored.
   =check_files= then refuses those that don't exist, and finds the repos in the
-  path cache. Shared by the commands that set an item's paths.
+  path cache. Shared by the commands that set an item's paths. =missing_paths=
+  looks for the stored ones in the same places, for =jr check=.
 - =one_line= — trims a title or summary, and refuses one that's empty or has
   several lines.
 - =long_text= — turns a description from the command line or stdin into org

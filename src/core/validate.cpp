@@ -188,11 +188,20 @@ std::vector<Finding> validate(const Snapshot& snapshot) {
 
 std::vector<Finding> unknown_projects(const Snapshot& snapshot,
                                       const ParsedRegistry& registry) {
-  const std::vector<Project>& projects = registry.projects;
+  const auto is_unknown = [&](const std::string& name) {
+    return std::ranges::find(registry.projects, name, &Project::name) ==
+           registry.projects.end();
+  };
+  // A second line could lack the :PRIVATE: of the damaged one.
+  const std::string fix_lines_first =
+      registry.findings.empty()
+          ? ""
+          : "first fix the lines in projects.org that jr can't read: the "
+            "project may be on one of them";
   std::map<std::string, std::set<Id>> unknown; // the items in each
   for (const Item& item : snapshot.items()) {
     for (const std::string& name : item.projects) {
-      if (std::ranges::find(projects, name, &Project::name) == projects.end()) {
+      if (is_unknown(name)) {
         unknown[name].insert(item.id);
       }
     }
@@ -213,17 +222,45 @@ std::vector<Finding> unknown_projects(const Snapshot& snapshot,
          .key = "unknown-project " + name,
          .message = std::move(message),
          .fix =
-             registry.findings.empty()
+             fix_lines_first.empty()
                  ? "if it was renamed in projects.org, change the name back, "
                    "or move each item with: jr edit ID --proj NAME (repeat "
                    "--proj to keep it in several); if its line is gone, add "
                    "one like \"- " +
                        quote(name) + " :: HASH\", with the repo's root commit"
-                 // A second line could lack the :PRIVATE: of the damaged one.
-                 : "first fix the lines in projects.org that jr can't read: "
-                   "the project may be on one of them"});
+                 : fix_lines_first});
+  }
+
+  for (const Item& item : snapshot.items()) {
+    std::map<std::string, std::string> paths; // by unknown project
+    for (const FilePath& file : item.files) {
+      if (file.kind == FilePath::Kind::project && is_unknown(file.project)) {
+        std::string& list = paths[file.project];
+        list += (list.empty() ? "" : ", ") + file.text();
+      }
+    }
+    for (const auto& [name, list] : paths) {
+      std::string message = "has paths in project " + name;
+      message += ", which isn't in projects.org: " + list;
+      findings.push_back(
+          {.severity = Severity::error,
+           .key = "unknown-file-project " + text(item.id) + ' ' + name,
+           .item = item.id,
+           .message = std::move(message),
+           .fix = fix_lines_first.empty()
+                      ? "if it was renamed in projects.org, change the name "
+                        "back; else run: " +
+                            replace_files_command(item.id)
+                      : fix_lines_first});
+    }
   }
   return findings;
+}
+
+std::string replace_files_command(const Id& item) {
+  const std::string command = "jr edit " + text(item) + " --file ";
+  return command + "PATH, with a --file for each path to keep, or: " + command +
+         "none";
 }
 
 std::vector<Finding> unused_projects(const Snapshot& snapshot,

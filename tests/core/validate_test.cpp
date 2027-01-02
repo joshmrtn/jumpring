@@ -318,6 +318,33 @@ TEST_CASE("unknown_projects doesn't suggest a line that may be there") {
                            "read: the project may be on one of them");
 }
 
+TEST_CASE("unknown_projects has an error for each item with paths in one") {
+  Item item = in_projects(todo(id("A")), {"webapp"});
+  item.files = {
+      {.kind = FilePath::Kind::project, .project = "infra", .path = "b"},
+      {.kind = FilePath::Kind::project, .project = "webapp", .path = "b"},
+      {.kind = FilePath::Kind::project, .project = "My Docs", .path = "b"},
+      {.kind = FilePath::Kind::project, .project = "infra", .path = "a"},
+      {.kind = FilePath::Kind::repo_relative, .path = "a"},
+      {.kind = FilePath::Kind::home, .path = "a"}};
+  Item other = item;
+  other.id = id("B");
+  const std::vector<Finding> findings = unknown_projects(
+      Snapshot({item, other}, {}), {.projects = {Project{.name = "webapp"}}});
+  CHECK(keys(findings, Severity::error) ==
+        Keys{"unknown-file-project A0000000 My Docs",
+             "unknown-file-project A0000000 infra",
+             "unknown-file-project B0000000 My Docs",
+             "unknown-file-project B0000000 infra"});
+  CHECK(findings.at(0).item == id("A"));
+
+  // The project may be on the line that can't be read.
+  const std::vector<Finding> unsure = unknown_projects(
+      Snapshot({item}, {}), jumpring::parse_registry("- infra : abc\n"
+                                                     "- webapp ::\n"));
+  CHECK(unsure.at(0).fix.starts_with("first fix the lines in projects.org"));
+}
+
 TEST_CASE("unused_projects leaves out projects that attached files are in") {
   Item item = in_projects(todo(id("A")), {"webapp"});
   item.files = {

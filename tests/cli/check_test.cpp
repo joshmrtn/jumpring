@@ -302,6 +302,112 @@ TEST_CASE("check reports a project that projects.org doesn't have once") {
   CHECK(output.exit_code == ExitCode::success);
 }
 
+TEST_CASE("check warns about attached paths that don't exist") {
+  TestCli cli;
+  const std::filesystem::path repo =
+      put_repo(cli, "webapp", 'a', {"src/main.cpp", "docs/"});
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n"
+      ":FILES:    src/main.cpp src/old.cpp docs/ src/main.cpp/\n");
+  const std::string fix =
+      "    run: jr edit A4K7QZ2M --file PATH, with a --file for each path to "
+      "keep, or: jr edit A4K7QZ2M --file none; harmless if it's on a branch "
+      "that isn't checked out\n";
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "warning: A4K7QZ2M: attached path src/old.cpp isn't in " +
+                          repo.generic_string() + "\n" + fix +
+                          "warning: A4K7QZ2M: attached path src/main.cpp/ "
+                          "isn't a directory in " +
+                          repo.generic_string() + "\n" + fix +
+                          totals(cli, "2 warnings"));
+  CHECK(output.exit_code == ExitCode::success);
+
+  // The fix works.
+  CHECK(cli.run({"edit", "A4K7QZ2M", "--file", "docs/"}).exit_code ==
+        ExitCode::success);
+  CHECK(cli.run({"check"}).out == "no problems in 1 item\n");
+}
+
+TEST_CASE("check looks for attached paths in the project they name") {
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {"a.cpp"});
+  const std::filesystem::path infra = put_repo(cli, "infra", 'b', {"b.cpp"});
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    a.cpp infra:b.cpp infra:a.cpp\n");
+  const Output output = cli.run({"check"});
+  CHECK(output.out.starts_with("warning: A4K7QZ2M: attached path infra:a.cpp "
+                               "isn't in " +
+                               infra.generic_string() + "\n"));
+  CHECK(output.out.ends_with("\n" + totals(cli, "1 warning")));
+}
+
+TEST_CASE("check is fine with a path that's in any copy of the repo") {
+  TestCli cli;
+  const std::filesystem::path repo = put_repo(cli, "webapp", 'a', {"a.cpp"});
+  const std::filesystem::path copy = repo.parent_path() / "copy";
+  put_files(copy, {".git/", "b.cpp"});
+  jumpring::remember_repo(StoreLayout(cli.store()),
+                          {.path = copy, .roots = {hash('a')}});
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    a.cpp b.cpp\n");
+  CHECK(cli.run({"check"}).out == "no problems in 1 item\n");
+}
+
+TEST_CASE("check can't tell if a path exists without a copy of the repo") {
+  TestCli cli;
+  put_projects(cli, "- webapp :: " + hash('a') + "\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":PROJECT:  webapp\n:FILES:    a.cpp\n");
+  const Output output = cli.run({"check"});
+  CHECK(output.out == "no problems in 1 item\n");
+  CHECK(output.err.empty()); // it would say so on every other computer
+}
+
+TEST_CASE("check looks for attached paths in the home directory") {
+  TestCli cli;
+  put_files(cli.invocation.home, {".gitconfig"});
+  put(cli, "A4K7QZ2M", "TODO Ship it", ":FILES:    ~/ ~/.gitconfig ~/.vimrc\n");
+  SUBCASE("known") {
+    const Output output = cli.run({"check"});
+    CHECK(output.out.starts_with("warning: A4K7QZ2M: attached path ~/.vimrc "
+                                 "isn't in your home directory\n"));
+    CHECK(output.out.ends_with("\n" + totals(cli, "1 warning")));
+  }
+  SUBCASE("unknown") {
+    cli.invocation.home.clear();
+    CHECK(cli.run({"check"}).out == "no problems in 1 item\n");
+  }
+}
+
+TEST_CASE("check ignores missing paths of items that are done or dropped") {
+  // Files come and go. That's no reason to change a finished item.
+  TestCli cli;
+  put_repo(cli, "webapp", 'a', {});
+  const std::string properties = ":PROJECT:  webapp\n:FILES:    gone.cpp\n";
+  put(cli, "A4K7QZ2M", "DONE Ship it", properties);
+  put(cli, "B7QM2D9X", "DROPPED Set up mail", properties);
+  CHECK(cli.run({"check"}).out == "no problems in 2 items\n");
+
+  put(cli, "C2MZZZZZ", "A note", ":KIND:     note\n" + properties);
+  CHECK(cli.run({"check"}).out.starts_with("warning: C2MZZZZZ: attached path"));
+}
+
+TEST_CASE("check reports a path in a project that projects.org doesn't have") {
+  TestCli cli;
+  put_projects(cli, "- webapp ::\n");
+  put(cli, "A4K7QZ2M", "TODO Ship it",
+      ":PROJECT:  webapp\n:FILES:    infra:auth/ infra:b.cpp\n");
+  const Output output = cli.run({"check"});
+  CHECK(
+      output.out ==
+      "error: A4K7QZ2M: has paths in project infra, which isn't in "
+      "projects.org: infra:auth/, infra:b.cpp\n"
+      "    if it was renamed in projects.org, change the name back; else run: "
+      "jr edit A4K7QZ2M --file PATH, with a --file for each path to keep, "
+      "or: jr edit A4K7QZ2M --file none\n" +
+          totals(cli, "1 error"));
+  CHECK(output.exit_code == ExitCode::invalid);
+}
+
 TEST_CASE("check still checks the items if it can't read projects.org") {
   TestCli cli;
   put(cli, "A4K7QZ2M", "TODO [#Z] Ship it", ":PROJECT:  webapp\n");
