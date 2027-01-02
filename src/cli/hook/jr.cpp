@@ -15,6 +15,9 @@ HookEvent::Kind decode_kind(const std::string& event) {
   if (event == "subagent_start") {
     return HookEvent::Kind::subagent_start;
   }
+  if (event == "user_message") {
+    return HookEvent::Kind::user_message;
+  }
   if (event == "before_write") {
     return HookEvent::Kind::before_write;
   }
@@ -24,8 +27,8 @@ HookEvent::Kind decode_kind(const std::string& event) {
   // Unlike a harness, whoever writes this format sends only events that are
   // meant for jr, so another name is a mistake.
   throw JrError("unknown event " + event +
-                    " (known: session_start, subagent_start, before_write, "
-                    "before_command)",
+                    " (known: session_start, subagent_start, user_message, "
+                    "before_write, before_command)",
                 ExitCode::invalid);
 }
 

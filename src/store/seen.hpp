@@ -22,13 +22,17 @@ SeenItems load_seen(const StoreLayout& store, std::string_view key);
 // Replaces what was shown under `key`. For a new key, also deletes what's kept
 // under keys that weren't saved in the 30 days before `now`.
 //
-// Needs no lock: if two processes do this at once, the last one wins, and the
-// other's items are shown once more. Does nothing if the file can't be written.
+// If two processes do this at once, the last one wins: use add_seen() to keep
+// what others saved. Does nothing if the file can't be written.
 void save_seen(const StoreLayout& store, std::string_view key,
                const SeenItems& items,
                std::chrono::system_clock::time_point now);
 
-// Adds `shown` to what was shown under `key`, with save_seen().
+// Adds `shown` to what was shown under `key`, with save_seen(). Takes a lock of
+// its own, so that several processes can do this at once without losing any. An
+// item that's lost here is shown once more, but its changes aren't reported.
+//
+// The lock isn't the store's WriteLock, which the caller may have already.
 void add_seen(const StoreLayout& store, std::string_view key,
               const SeenItems& shown,
               std::chrono::system_clock::time_point now);

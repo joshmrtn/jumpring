@@ -6,14 +6,21 @@
 
 namespace jumpring {
 
+namespace {
+
+// An environment variable, or nothing if it's empty or not set.
+std::optional<std::string> variable(const Invocation& invocation,
+                                    std::string_view name) {
+  const auto found = invocation.env.find(name);
+  return found == invocation.env.end() || found->second.empty()
+             ? std::nullopt
+             : std::optional(found->second);
+}
+
+} // namespace
+
 std::optional<std::string> session_key(const Invocation& invocation) {
-  const auto value = [&](std::string_view name) {
-    const auto found = invocation.env.find(name);
-    return found == invocation.env.end() || found->second.empty()
-               ? std::nullopt
-               : std::optional(found->second);
-  };
-  if (std::optional<std::string> key = value("JR_SESSION")) {
+  if (std::optional<std::string> key = variable(invocation, "JR_SESSION")) {
     return key;
   }
   // Every program that an agent starts gets its variables, such as a terminal
@@ -21,7 +28,13 @@ std::optional<std::string> session_key(const Invocation& invocation) {
   if (invocation.stdin_is_terminal || invocation.stdout_is_terminal) {
     return std::nullopt;
   }
-  return value("CLAUDE_CODE_SESSION_ID"); // in the shells of Claude Code
+  // In the shells of Claude Code.
+  return variable(invocation, "CLAUDE_CODE_SESSION_ID");
+}
+
+std::string session_key(const Invocation& invocation,
+                        const std::string& harness_id) {
+  return variable(invocation, "JR_SESSION").value_or(harness_id);
 }
 
 void note_seen(const Invocation& invocation, const StoreLayout& store,

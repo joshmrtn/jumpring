@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/hook/changes.hpp"
 #include "cli/hook/leaks.hpp"
 #include "cli/hook/translator.hpp"
 #include "cli/run.hpp"
@@ -107,6 +108,8 @@ HookAnswer answer(const Context& caller, const HookEvent& event) {
   case HookEvent::Kind::session_start:
   case HookEvent::Kind::subagent_start:
     return introduce(context);
+  case HookEvent::Kind::user_message:
+    return tell_changes(there, event);
   case HookEvent::Kind::before_write:
     return check_write(there, event);
   case HookEvent::Kind::before_command:
@@ -135,7 +138,9 @@ Output hook(Context& context, const Args& args) {
   try {
     const Translator translator = find_translator(args);
     const HookEvent event = translator.decode(read_input(context.invocation));
-    return {.out = translator.encode(event, shortened(answer(context, event)))};
+    const HookAnswer reply = shortened(answer(context, event));
+    return {.out = translator.encode(event, reply),
+            .after_print = reply.after_print};
   } catch (const std::exception& error) {
     return {.err = std::string("error: ") + error.what() + "\n",
             .exit_code = ExitCode::invalid};

@@ -946,9 +946,9 @@ built.
 - *Translators around one core.* jr's hook logic (overview, =about=, leak
   check, handoff) is written once, against jr's own events: /session start/
   (with an "after compaction" flag), /after read or edit/ (a path), /before
-  write/ (text), /before shell command/ (a command), /subagent start/, /turn
-  end/. A translator per harness maps its event names and fields to those,
-  and jr's answer back to its response format. An answer is one of:
+  write/ (text), /before shell command/ (a command), /subagent start/, /user
+  message/, /turn end/. A translator per harness maps its event names and fields
+  to those, and jr's answer back to its response format. An answer is one of:
   /nothing/, /add context/ (text), /deny/ (with a reason the agent sees), or
   /continue/ (an instruction that keeps the agent working instead of
   stopping). Adding a harness means adding one translator.
@@ -1024,6 +1024,12 @@ survey, each confirmed when its translator is built:
   also fire inside subagents, with =agent_id= set; their added context is
   documented as going next to the tool result, which implies the subagent sees
   it (confirmed by a test when built).
+- *UserPromptSubmit → what changed.* =jr about= only brings up items that are
+  attached to a file. So when the user sends a message, jr also names the items
+  that this session has seen and that changed since, such as one the user just
+  commented on. Each change is named once, and the session's own changes never
+  are. Nothing changed = no output at all. It lists at most 10 items and counts
+  the rest, which come with the next message.
 - *PreToolUse on Edit, Write and NotebookEdit, and on Bash or PowerShell
   running =git commit=, =git tag= or =gh= → leak check* of the file as the edit
   would leave it, or of the command, within the scope in

@@ -3,12 +3,15 @@
 #include "core/hash.hpp"
 #include "platform/platform.hpp"
 #include "store/fs.hpp"
+#include "store/lock.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 
@@ -67,6 +70,15 @@ void forget_old_keys(const StoreLayout& store,
   }
 }
 
+// Null if the lock can't be had.
+std::unique_ptr<WriteLock> lock_if_possible(const std::filesystem::path& file) {
+  try {
+    return std::make_unique<WriteLock>(file);
+  } catch (const std::runtime_error&) { // JrError or std::system_error
+    return nullptr;
+  }
+}
+
 } // namespace
 
 SeenItems load_seen(const StoreLayout& store, std::string_view key) {
@@ -100,7 +112,8 @@ void save_seen(const StoreLayout& store, std::string_view key,
 void add_seen(const StoreLayout& store, std::string_view key,
               const SeenItems& shown,
               std::chrono::system_clock::time_point now) {
-  // Loaded right before it's saved, since other processes save some too.
+  // Goes on without one if need be: most likely, nobody else is saving now.
+  const std::unique_ptr<WriteLock> lock = lock_if_possible(store.seen_lock);
   SeenItems seen;
   try {
     // Empty if it's missing or damaged. If it can't be read just now, leave it

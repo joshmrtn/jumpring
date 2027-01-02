@@ -9,6 +9,7 @@
 #include "store/path_cache.hpp"
 #include "test_cli.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -20,6 +21,7 @@ using jumpring::HookEvent;
 using jumpring::Json;
 using jumpring::json_string;
 using jumpring::Output;
+using jumpring::StoreLayout;
 
 namespace {
 
@@ -92,6 +94,31 @@ Output before_command(TestCli& cli, const std::filesystem::path& cwd,
 
 constexpr std::string_view nothing = "{\"answer\":\"nothing\"}\n";
 
+// The event of a message that the user sends to session "s".
+std::string user_message(const TestCli& cli) {
+  return R"({"event":"user_message","session":"s","cwd":)" +
+         json_string(cli.invocation.cwd.string()) + "}";
+}
+
+// What jr tells the agent then. Empty if that's nothing.
+std::string changes_text(TestCli& cli) {
+  const Output output = hook(cli, "jr", user_message(cli));
+  CHECK(output.err.empty());
+  CHECK(output.exit_code == ExitCode::success);
+  return output.out == nothing ? "" : text_at(output, {"text"});
+}
+
+// Runs jr in session "s", or outside of any.
+void run_in_session(TestCli& cli, const std::vector<std::string>& args) {
+  cli.invocation.env["JR_SESSION"] = "s";
+  CHECK(cli.run(args).exit_code == ExitCode::success);
+  cli.invocation.env.erase("JR_SESSION");
+}
+
+void run_as_user(TestCli& cli, const std::vector<std::string>& args) {
+  CHECK(cli.run(args).exit_code == ExitCode::success);
+}
+
 } // namespace
 
 TEST_CASE("the claude translator reads a real session start") {
@@ -114,6 +141,13 @@ TEST_CASE("the claude translator reads a real subagent start") {
   CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
   CHECK(event.cwd == "C:\\Users\\alex\\webapp");
   CHECK_FALSE(event.after_compaction);
+}
+
+TEST_CASE("the claude translator reads a real message from the user") {
+  const HookEvent event = decode_claude("claude_user_prompt_submit.json");
+  CHECK(event.kind == HookEvent::Kind::user_message);
+  CHECK(event.session == "c99d2c47-0ec0-448c-941a-a67b19c3daa0");
+  CHECK(event.cwd == "C:\\Users\\alex\\webapp");
 }
 
 TEST_CASE("the claude translator reads real calls of the tools that write") {
@@ -793,4 +827,131 @@ TEST_CASE("jr help doesn't list hook, but explains it if asked") {
   CHECK(cli.run({"help"}).out.find("hook") == std::string::npos);
   CHECK(cli.run({"nope"}).err.find("hook") == std::string::npos);
   CHECK(cli.run({"hook", "--help"}).out.starts_with("jumpring hook HARNESS\n"));
+}
+
+TEST_CASE("a user's message tells the agent which seen items changed") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO First");
+  put(cli, "B1000000", "TODO Second");
+  put(cli, "C1000000", "TODO Never seen");
+  put(cli, "D1000000", "TODO Unchanged");
+  for (const std::string id : {"A10", "B10", "D10"}) {
+    run_in_session(cli, {"show", id});
+  }
+  CHECK(changes_text(cli).empty());
+
+  run_as_user(cli, {"comment", "A10", "Have a look"});
+  run_as_user(cli, {"done", "B10"});
+  run_as_user(cli, {"edit", "C10", "-p", "1"});
+  CHECK(changes_text(cli) ==
+        "Changed since you last saw them; jr show has the details:\n"
+        "  A10 TODO First\n"
+        "  B10 DONE Second\n");
+  CHECK(changes_text(cli).empty()); // only once
+
+  run_as_user(cli, {"edit", "A10", "-p", "1"});
+  CHECK(changes_text(cli) ==
+        "Changed since you last saw it; jr show has the details:\n"
+        "  A10 TODO First\n");
+}
+
+TEST_CASE("a user's message doesn't bring up the agent's own changes") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO First");
+  run_in_session(cli, {"show", "A10"});
+  run_in_session(cli, {"comment", "A10", "Started"});
+  run_in_session(cli, {"add", "New", "--global"});
+  CHECK(changes_text(cli).empty());
+}
+
+TEST_CASE("changes come up again if jr couldn't print them") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO First");
+  run_in_session(cli, {"show", "A10"});
+  run_as_user(cli, {"comment", "A10", "Hello"});
+  cli.invocation.read_stdin = [&] { return user_message(cli); };
+  CHECK(cli.run_unprinted({"hook", "jr"}).out != nothing);
+  CHECK_FALSE(changes_text(cli).empty());
+  CHECK(changes_text(cli).empty());
+}
+
+TEST_CASE("many changes at once are counted, not all listed") {
+  TestCli cli;
+  const std::string digits = "ABCDEFGHJKMN";
+  for (const char digit : digits) {
+    put(cli, digit + std::string("1000000"), "TODO Title");
+    run_in_session(cli, {"show", digit + std::string("10")});
+    run_as_user(cli, {"edit", digit + std::string("10"), "-p", "1"});
+  }
+  const std::string text = changes_text(cli);
+  CHECK(std::ranges::count(text, '\n') == 12);
+  CHECK(text.ends_with("  and 2 more\n"));
+  // Those weren't named yet, so they come with the next message.
+  CHECK(changes_text(cli) ==
+        "Changed since you last saw them; jr show has the details:\n"
+        "  M10 TODO Title\n"
+        "  N10 TODO Title\n");
+  CHECK(changes_text(cli).empty());
+}
+
+TEST_CASE("changed items with long titles don't push out the others") {
+  TestCli cli;
+  for (const std::string id : {"A1", "B1", "C1", "D1", "E1"}) {
+    put(cli, id + "000000", "TODO " + std::string(3000, 'x'));
+    run_in_session(cli, {"show", id + "0"});
+    run_as_user(cli, {"edit", id + "0", "-p", "1"});
+  }
+  const std::string text = changes_text(cli);
+  CHECK(std::ranges::count(text, '\n') == 6);
+  CHECK(text.find("  E10 TODO xxx") != std::string::npos);
+  CHECK(text.size() < 1200);
+}
+
+TEST_CASE("the hook uses JR_SESSION if it's set, like the other commands") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO First");
+  cli.invocation.env["JR_SESSION"] = "mine";
+  CHECK(cli.run({"show", "A10"}).exit_code == ExitCode::success);
+  cli.invocation.env.erase("JR_SESSION");
+  run_as_user(cli, {"comment", "A10", "Hello"});
+  CHECK(changes_text(cli).empty()); // session "s" never saw it
+
+  cli.invocation.env["JR_SESSION"] = "mine";
+  CHECK_FALSE(changes_text(cli).empty());
+  CHECK(changes_text(cli).empty());
+}
+
+TEST_CASE("items that are gone or can't be read don't count as changed") {
+  TestCli cli;
+  const std::filesystem::path items = StoreLayout(cli.store()).items;
+  put(cli, "A1000000", "TODO First");
+  put(cli, "B1000000", "TODO Second");
+  run_in_session(cli, {"show", "A10"});
+  run_in_session(cli, {"show", "B10"});
+  std::filesystem::remove(items / "A1000000.org");
+  jumpring::write_file(items / "B1000000.org", "not an item\n");
+  CHECK(changes_text(cli).empty());
+}
+
+TEST_CASE("a user's message in a session that saw nothing makes no store") {
+  TestCli cli;
+  CHECK(changes_text(cli).empty());
+  CHECK_FALSE(std::filesystem::exists(StoreLayout(cli.store()).seen));
+}
+
+TEST_CASE("the claude translator tells Claude what changed") {
+  TestCli cli;
+  put(cli, "A1000000", "TODO First");
+  run_in_session(cli, {"show", "A10"});
+  run_as_user(cli, {"comment", "A10", "Hello"});
+  const std::string input =
+      R"({"hook_event_name":"UserPromptSubmit","session_id":"s","prompt":"Hi",)"
+      R"("cwd":)" +
+      json_string(cli.invocation.cwd.string()) + "}";
+  const Output output = hook(cli, "claude", input);
+  CHECK(text_at(output, {"hookSpecificOutput", "hookEventName"}) ==
+        "UserPromptSubmit");
+  CHECK(text_at(output, {"hookSpecificOutput", "additionalContext"})
+            .ends_with("  A10 TODO First\n"));
+  CHECK(hook(cli, "claude", input).out.empty());
 }

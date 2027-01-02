@@ -17,6 +17,11 @@ namespace jumpring {
 // that an agent's harness gives its shells. Nothing outside of a session.
 std::optional<std::string> session_key(const Invocation& invocation);
 
+// The same for a hook, which knows the harness's ID for the session from its
+// input: JR_SESSION, or else `harness_id`.
+std::string session_key(const Invocation& invocation,
+                        const std::string& harness_id);
+
 // Notes that the session has seen the item when its file had this hash.
 void note_seen(const Invocation& invocation, const StoreLayout& store,
                const Id& id, std::uint64_t hash);

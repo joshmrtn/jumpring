@@ -55,6 +55,11 @@ HookEvent decode(const Json& input) {
             .session = string_field(input, "session_id"),
             .cwd = string_field(input, "cwd")};
   }
+  if (name == "UserPromptSubmit") {
+    return {.kind = HookEvent::Kind::user_message,
+            .session = string_field(input, "session_id"),
+            .cwd = string_field(input, "cwd")};
+  }
   if (name == "PreToolUse") {
     return decode_tool_call(input);
   }
@@ -68,6 +73,8 @@ std::string_view event_name(HookEvent::Kind kind) {
     return "SessionStart";
   case HookEvent::Kind::subagent_start:
     return "SubagentStart";
+  case HookEvent::Kind::user_message:
+    return "UserPromptSubmit";
   case HookEvent::Kind::before_write:
   case HookEvent::Kind::before_command:
     return "PreToolUse";

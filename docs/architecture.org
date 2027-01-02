@@ -275,7 +275,11 @@ Free functions:
   =content_hash()= its file had then.
   - =load_seen(layout, key)=, =save_seen(layout, key, items, now)=,
     =add_seen(layout, key, shown, now)=. As with the index, none of these fail
-    because of the file, and no lock is needed.
+    because of the file. =add_seen= takes a lock of its own,
+    =.cache/seen-lock=, since an agent often runs several commands at once: an
+    item lost from the list would be shown again, but the hook for changed items
+    would never mention it. It can't be the =WriteLock=, which commands that
+    change an item already have then.
   - format: a file per key in =.cache/seen/=, with a line for the version, then
     one line per item. It's named after the key's hash, since a key can have
     characters that a file name can't. Saving a new key deletes the files that
@@ -372,7 +376,7 @@ Free functions:
     - event: ={"event":"session_start","session":"ID","cwd":"PATH",
       "after_compaction":false}=. =after_compaction= can be left out. An
       unknown event is an error; other unknown fields are ignored.
-      =subagent_start= has the same fields.
+      =subagent_start= and =user_message= have the same fields.
     - event before a file is written: ={"event":"before_write","session":"ID",
       "cwd":"PATH","path":"PATH","text":"...","old_text":"..."}=. =path= has no
       =..= in it, and is absolute or starts from =cwd=. =text= is the new text,
@@ -385,8 +389,9 @@ Free functions:
       or ={"answer":"deny","text":"..."}= with the reason.
   - Events and answers are added with the first handler that needs them. So far
     that's /session start/ and /subagent start/, both answered with the number
-    of problems =check= finds, the help and the overview, and /before write/
-    and /before shell command/, answered by the leak check.
+    of problems =check= finds, the help and the overview, /user message/,
+    answered with the seen items that changed, and /before write/ and /before
+    shell command/, answered by the leak check.
   - Any failure prints no answer and the reason on stderr, and exits with 1,
     whatever the error's own code is (fail open).
   - Registered as a command, but =help= doesn't list it.
