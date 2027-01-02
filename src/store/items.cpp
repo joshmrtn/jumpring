@@ -2,6 +2,7 @@
 
 #include "core/error.hpp"
 #include "core/finding.hpp"
+#include "core/hash.hpp"
 #include "core/id.hpp"
 #include "core/item.hpp"
 #include "core/org.hpp"
@@ -25,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -163,6 +165,7 @@ std::vector<Finding> check_new_text(std::string_view text, const Item& item,
 // What load_items() gets from one file. All empty if the file is ignored.
 struct LoadedFile {
   std::optional<Item> item = {};
+  std::uint64_t hash = 0; // of the text that `item` was read from
   std::optional<Id> unreadable = {};
   std::vector<Finding> findings = {};
   std::vector<Finding> notes = {};
@@ -201,6 +204,7 @@ LoadedFile load_file(const std::filesystem::path& dir, const std::string& name,
   }
   const std::optional<Id> unreadable = parsed.item ? std::nullopt : id;
   return {.item = std::move(parsed.item),
+          .hash = content_hash(text),
           .unreadable = unreadable,
           .findings = std::move(parsed.findings),
           .notes = std::move(notes)};
@@ -254,8 +258,10 @@ LoadedItems combine(std::vector<LoadedFile> files) {
   std::vector<Id> unreadable;
   std::vector<Finding> findings;
   std::vector<Finding> notes;
+  std::unordered_map<Id, std::uint64_t> hashes;
   for (LoadedFile& file : files) {
     if (file.item) {
+      hashes.emplace(file.item->id, file.hash);
       items.push_back(std::move(*file.item));
     }
     if (file.unreadable) {
@@ -266,7 +272,8 @@ LoadedItems combine(std::vector<LoadedFile> files) {
   }
   return {.snapshot = Snapshot(std::move(items), std::move(unreadable)),
           .findings = std::move(findings),
-          .notes = std::move(notes)};
+          .notes = std::move(notes),
+          .hashes = std::move(hashes)};
 }
 
 const Id& entry_id(const IndexEntry& entry) { return entry.item.id; }
@@ -336,6 +343,7 @@ LoadedItems load_metadata(const StoreLayout& store,
     if (files[i].findings.empty() && to_read[i].mtime < recent) {
       index.push_back({.mtime = to_read[i].mtime,
                        .size = to_read[i].size,
+                       .hash = files[i].hash,
                        .item = std::move(*item)});
       item.reset(); // it comes back from `index` below
       index_changed = true;
@@ -347,7 +355,7 @@ LoadedItems load_metadata(const StoreLayout& store,
   }
 
   for (IndexEntry& entry : index) {
-    files.push_back({.item = std::move(entry.item)});
+    files.push_back({.item = std::move(entry.item), .hash = entry.hash});
   }
   return combine(std::move(files));
 }
