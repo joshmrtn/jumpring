@@ -154,9 +154,9 @@ PathPlace find_place(std::filesystem::path path, const Invocation& invocation,
   return place;
 }
 
-// Leaves out the items that were shown under `key` before and haven't changed
-// since. Returns the first `max_rows` of the others: the ones that write_list()
-// prints.
+// Leaves out the items that were shown under `key` before, unless they changed
+// since, or the agent's context was compacted. Returns the first `max_rows` of
+// the others: the ones that write_list() prints.
 SeenItems keep_unseen(std::vector<const Item*>& items, const ListSource& source,
                       const StoreLayout& store, const std::string& key,
                       std::size_t max_rows) {
@@ -166,14 +166,16 @@ SeenItems keep_unseen(std::vector<const Item*>& items, const ListSource& source,
   };
   std::erase_if(items, [&](const Item* item) {
     const auto found = seen.find(item->id);
-    return found != seen.end() && found->second == hash(*item);
+    return found != seen.end() &&
+           found->second == SeenItem{.hash = hash(*item), .in_context = true};
   });
   // In the order of write_list().
   std::ranges::sort(
       items, [](const Item* a, const Item* b) { return goes_above(*a, *b); });
   SeenItems shown;
   for (std::size_t i = 0; i < std::min(items.size(), max_rows); ++i) {
-    shown.emplace(items[i]->id, hash(*items[i]));
+    shown.emplace(items[i]->id,
+                  SeenItem{.hash = hash(*items[i]), .in_context = true});
   }
   return shown;
 }

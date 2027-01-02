@@ -40,20 +40,18 @@ std::string session_key(const Invocation& invocation,
 void note_seen(const Invocation& invocation, const StoreLayout& store,
                const Id& id, std::uint64_t hash) {
   if (const std::optional<std::string> key = session_key(invocation)) {
-    add_seen(store, *key, {{id, hash}}, invocation.now);
+    add_seen(store, *key, {{id, {.hash = hash, .in_context = true}}},
+             invocation.now);
   }
 }
 
 void note_change(const Invocation& invocation, const StoreLayout& store,
                  const Id& id, const SavedItem& saved) {
   const std::optional<std::string> key = session_key(invocation);
-  if (!key || saved.hash == saved.old_hash) {
-    return;
-  }
-  const SeenItems seen = load_seen(store, *key);
-  const auto found = seen.find(id);
-  if (found != seen.end() && found->second == saved.old_hash) {
-    add_seen(store, *key, {{id, saved.hash}}, invocation.now);
+  if (key && saved.hash != saved.old_hash) {
+    update_seen(store, *key,
+                {{id, {.old_hash = saved.old_hash, .new_hash = saved.hash}}},
+                invocation.now);
   }
 }
 

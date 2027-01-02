@@ -45,6 +45,21 @@ struct Session {
     cli.invocation.env = env;
   }
 
+  // What the hook tells the session when something happens to it.
+  std::string hook(const std::string& event, bool prints = true) {
+    const std::string cwd = cli.invocation.cwd.generic_string();
+    cli.invocation.read_stdin = [event, cwd] {
+      return R"({"event":")" + event + R"(","session":"mine","cwd":")" + cwd +
+             R"(","after_compaction":true})";
+    };
+    if (!prints) {
+      unprinted = cli.run_unprinted({"hook", "jr"});
+      return unprinted.out;
+    }
+    return run({"hook", "jr"});
+  }
+  Output unprinted; // of the last hook that didn't print
+
   // Whether the session is shown what's attached to "a".
   bool is_shown(const std::string& key = "mine") {
     return !run({"about", "a", "--once", key}).empty();
@@ -162,4 +177,60 @@ TEST_CASE("a change is saved even if the session can't be updated") {
   jumpring::write_file(StoreLayout(session.cli.store()).seen, "");
   session.run({"comment", "A10", "Hello"});
   CHECK(session.run({"show", "A10"}).find("Hello") != std::string::npos);
+}
+
+TEST_CASE("after a compaction, a session is shown items again") {
+  Session session;
+  session.run({"add", "New", "--file", "a"});
+  session.run({"show", "A10"});
+  REQUIRE_FALSE(session.is_shown());
+  session.hook("session_start");
+  const std::string again = session.run({"about", "a", "--once", "mine"});
+  CHECK(again.find("Title") != std::string::npos);
+  CHECK(again.find("New") != std::string::npos);
+  CHECK_FALSE(session.is_shown());
+}
+
+TEST_CASE("after a compaction, a session's own change doesn't hide the item") {
+  Session session;
+  REQUIRE(session.is_shown());
+  session.hook("session_start");
+  session.run({"comment", "A10", "Hello"});
+  CHECK(session.is_shown());
+}
+
+TEST_CASE("after a compaction, a session is still told what others change") {
+  Session session;
+  REQUIRE(session.is_shown());
+  session.run({"show", "B10"});
+  session.hook("session_start");
+  CHECK(session.hook("user_message") == "{\"answer\":\"nothing\"}\n");
+  session.run({"comment", "B10", "Hello"}); // its own change
+  session.run_as_user({"comment", "A10", "Hello"});
+  const std::string told = session.hook("user_message");
+  CHECK(told.find("A10 TODO Title") != std::string::npos);
+  CHECK(told.find("B10") == std::string::npos);
+  // That was only its title, so it's still shown with the file.
+  CHECK(session.is_shown());
+}
+
+TEST_CASE("a change that's told during a compaction doesn't undo it") {
+  Session session;
+  REQUIRE(session.is_shown());
+  session.run_as_user({"comment", "A10", "Hello"});
+  session.hook("user_message", false);
+  const auto after_print = session.unprinted.after_print;
+  REQUIRE(after_print);
+  session.hook("session_start");
+  after_print();
+  CHECK(session.hook("user_message") == "{\"answer\":\"nothing\"}\n");
+  CHECK(session.is_shown());
+}
+
+TEST_CASE("without a compaction, a change that was told isn't shown again") {
+  Session session;
+  REQUIRE(session.is_shown());
+  session.run_as_user({"comment", "A10", "Hello"});
+  CHECK(session.hook("user_message").find("A10") != std::string::npos);
+  CHECK_FALSE(session.is_shown());
 }

@@ -381,9 +381,11 @@ Decision Record (ADR) in
     allows, the next call shows the next ones.
   - Seen-sets live in =.cache/seen/=, a file per key. One that had nothing new
     for 30 days is deleted.
-  - After context compaction, assume nothing survived: the seen-set is
-    cleared (on =SessionStart= with source =compact=, or =PostCompact=), and
-    =SessionStart= shows the overview again (=PostCompact= can't add context).
+  - After context compaction, assume that nothing jr showed is still in the
+    agent's context: =SessionStart= with source =compact= removes that mark from
+    each entry, so =jr about= shows the items again, and shows the overview
+    again too. The entries themselves stay. The agent can go on working from a
+    summary of an item, so it still has to hear when someone changes it.
 
 ** Privacy: items never appear in public content
 - Items are private: =~/.jr= is the user's, and an item ID means nothing to
@@ -1019,8 +1021,8 @@ survey, each confirmed when its translator is built:
   runs git and takes most of the time. After compaction the agent gets all of it
   again. Claude Code only shows the agent the first 2,000 of a text above 10,000
   characters, so jr stops at 9,500. The warnings on damaged files come last,
-  since only they can take that much. With source =compact=, the seen-set is
-  cleared first: nothing shown before compaction is assumed to have survived.
+  since only they can take that much. With source =compact=, it also notes that
+  the items shown so far are no longer in the agent's context.
 - *PostToolUse on Read/Edit → =about=* for =tool_input.file_path=, with
   =--once= keyed by =session_id=, plus =agent_id= inside a subagent. Returned
   as =additionalContext=.

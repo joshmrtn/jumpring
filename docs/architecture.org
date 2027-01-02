@@ -272,14 +272,18 @@ Free functions:
   running git. Fingerprints come from the injected git function, for unseen
   paths, on write commands and in =check= (never on a read of a known path).
 - Seen items — what was shown under a =--once= key: each item's ID, with the
-  =content_hash()= its file had then.
+  =content_hash()= its file had then, and whether it's still in the agent's
+  context. =--once= leaves out an item only if it is; the hook for changed items
+  goes by all of them.
   - =load_seen(layout, key)=, =save_seen(layout, key, items, now)=,
-    =add_seen(layout, key, shown, now)=. As with the index, none of these fail
-    because of the file. =add_seen= takes a lock of its own,
-    =.cache/seen-lock=, since an agent often runs several commands at once: an
-    item lost from the list would be shown again, but the hook for changed items
-    would never mention it. It can't be the =WriteLock=, which commands that
-    change an item already have then.
+    =add_seen(layout, key, shown, now)=, =update_seen(layout, key, versions,
+    now)= for changes that the agent made or was told about, and
+    =forget_context(layout, key, now)= for after a compaction. As with the
+    index, none of these fail because of the file. The last three take a lock of
+    their own, =.cache/seen-lock=, since an agent often runs several commands at
+    once: an item lost from the list would be shown again, but the hook for
+    changed items would never mention it. It can't be the =WriteLock=, which
+    commands that change an item already have then.
   - format: a file per key in =.cache/seen/=, with a line for the version, then
     one line per item. It's named after the key's hash, since a key can have
     characters that a file name can't. Saving a new key deletes the files that
