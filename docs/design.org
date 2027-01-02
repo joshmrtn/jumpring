@@ -319,6 +319,10 @@ Decision Record (ADR) in
     stderr that it couldn't check it.
   - On =edit=, paths and projects that the item has already are taken as they
     are. Otherwise one bad path would have to go before another can be repaired.
+- =jr add= without =--file= says how to attach the item if its text names a file
+  or directory that exists in the repo. It's on stderr, and only then: a
+  reminder after every =add= would be noise. jr doesn't attach such a file by
+  itself, since an item can name a file without being about it.
 - The first colon ends the project's name, so a file in the repo with a colon in
   its name needs the project in front: =webapp:a:b.txt=.
 - =jr about PATH= lists open TODOs and notes attached to PATH or any parent

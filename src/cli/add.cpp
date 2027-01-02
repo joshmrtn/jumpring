@@ -30,7 +30,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <random>
 #include <string>
@@ -116,6 +118,45 @@ void update_repo(std::vector<KnownRepo>& repos, const KnownRepo& repo) {
     return same_path(other.path, repo.path);
   });
   repos.push_back(repo);
+}
+
+// The path as an argument that bash and PowerShell both take as it is. It can't
+// have a single quote in it.
+std::string shell_argument(const std::string& path) {
+  const bool plain = std::ranges::all_of(path, [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '_' ||
+           c == '-';
+  });
+  return plain ? path : "'" + path + "'";
+}
+
+// Says how to attach the item to the files that its text names, if any: an item
+// with files comes up when someone works on them. Only a hint, since naming a
+// file isn't the same as being about it.
+std::string attach_hint(const Item& item, const std::string& handle,
+                        const std::filesystem::path& repo) {
+  constexpr std::size_t max_files = 3; // more is probably a list of examples
+  std::vector<std::string> files = named_files(
+      item.title + "\n" + item.summary.value_or("") + "\n" + item.description,
+      repo);
+  // The shells have no common way to write those.
+  std::erase_if(files, [](const std::string& file) {
+    return file.find('\'') != file.npos;
+  });
+  if (files.empty()) {
+    return "";
+  }
+  files.resize(std::min(files.size(), max_files));
+  std::string names;
+  std::string flags;
+  for (const std::string& file : files) {
+    names += (names.empty() ? "" : ", ") + file;
+    flags += " --file " + shell_argument(file);
+  }
+  return "names " + names + "; if it's about " +
+         (files.size() == 1 ? "that" : "those") + ": jr edit " + handle +
+         flags + "\n";
 }
 
 Output add(Context& context, const Args& args) {
@@ -210,13 +251,16 @@ Output add(Context& context, const Args& args) {
   if (repo && (by_default || project)) {
     remember_repo(store, {.path = repo->path, .roots = roots});
   }
+  if (repo && by_default && !args.has("--file")) {
+    warnings += attach_hint(item, ids.handle(id), repo->path);
+  }
   return {.out = ids.handle(id) + "\n", .err = mentions + warnings};
 }
 
 constexpr std::string_view add_usage =
     R"(jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
            [--needs ID]... [--file PATH]... [--proj NAME]... [--global] [--note]
-    Save a TODO, or a note with --note, and print its ID.
+    Save a TODO (or --note) and print its ID. Attach the files it's about.
 )";
 
 constexpr std::string_view add_details =
