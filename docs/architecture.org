@@ -120,10 +120,10 @@ Nothing in =core= includes anything from another layer.
   created).
 - =Snapshot= — *the central object*: every =Item=, sorted by ID, and the IDs
   of the files that can't be read, plus derived lookups — =PrefixTable=,
-  =Graph=, mention map (id → items that mention it), files map (path → items),
-  word document frequencies. Built once per run; every command
-  queries it. Derived lookups are built lazily on first use: =jr about= runs on
-  every file an agent touches and needs only the files map.
+  =Graph=, mention map (id → items that mention it), word document frequencies.
+  Built once per run; every command queries it. Derived lookups are built lazily
+  on first use: =jr about= runs on every file an agent touches and needs none of
+  them.
 - =Json= — a parsed value: null, bool, number (kept as its source text),
   string, array, object (keys in order). =parse_json(text, limits) →
   ParsedJson= — a =Json=, or an error that says what's wrong and where; limits
@@ -323,7 +323,8 @@ Free functions:
 - =file_values= — the paths that =--file= gives, in the one form that's stored.
   =check_files= then refuses those that don't exist, and finds the repos in the
   path cache. Shared by the commands that set an item's paths. =missing_paths=
-  looks for the stored ones in the same places, for =jr check=.
+  looks for the stored ones in the same places, for =jr check=. =is_attached=
+  says if an item has a path, or a directory above it, for =jr about=.
 - =one_line= — trims a title or summary, and refuses one that's empty or has
   several lines.
 - =long_text= — turns a description from the command line or stdin into org

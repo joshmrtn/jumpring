@@ -71,6 +71,23 @@ std::string changed_root_line(const Invocation& invocation,
                               const CurrentRepo& repo,
                               const std::string& project);
 
+// `path` with forward slashes, and with ~ for the home directory.
+std::string shown_path(const std::filesystem::path& path,
+                       const std::filesystem::path& home);
+
+// The root commits of the repo at `repo`, which find_repo() found. From the
+// path cache if it has them. Else this runs git, and remembers them. Null for a
+// shallow clone, empty without commits.
+//
+// Throws JrError if git is needed but fails.
+std::optional<std::vector<std::string>>
+repo_roots(const Invocation& invocation, const StoreLayout& store,
+           const std::filesystem::path& repo);
+
+// The projects that have one of these root commits. Several for forks.
+std::vector<std::string> projects_with(const ParsedRegistry& registry,
+                                       const std::vector<std::string>& roots);
+
 // The projects of the repo that jr was started in, for commands that only read.
 struct CurrentProjects {
   // Empty outside a repo. Several if they share a root commit, as forks do:

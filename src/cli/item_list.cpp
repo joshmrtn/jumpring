@@ -121,13 +121,6 @@ std::string problem_lines(const LoadedItems& loaded, const PrefixTable& ids) {
   return lines;
 }
 
-ListSource list_source(Scope scope, LoadedItems loaded) {
-  PrefixTable ids = loaded.snapshot.prefix_table();
-  return {.scope = std::move(scope),
-          .loaded = std::move(loaded),
-          .ids = std::move(ids)};
-}
-
 } // namespace
 
 void refuse_positionals(const Args& args, const std::string& command) {
@@ -153,6 +146,13 @@ std::size_t row_limit(const Args& args) {
                   ExitCode::invalid);
   }
   return result;
+}
+
+ListSource list_source(Scope scope, LoadedItems loaded) {
+  PrefixTable ids = loaded.snapshot.prefix_table();
+  return {.scope = std::move(scope),
+          .loaded = std::move(loaded),
+          .ids = std::move(ids)};
 }
 
 ListSource load_list(const Invocation& invocation, const Args& args) {

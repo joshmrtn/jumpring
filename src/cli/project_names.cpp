@@ -47,19 +47,6 @@ std::string unknown_project(const ParsedRegistry& registry,
   return message;
 }
 
-// The names of the projects that have one of `roots`.
-std::vector<std::string> projects_with(const ParsedRegistry& registry,
-                                       const std::vector<std::string>& roots) {
-  std::vector<std::string> names;
-  for (const Project& project : registry.projects) {
-    if (std::ranges::find_first_of(project.roots, roots) !=
-        project.roots.end()) {
-      names.push_back(project.name);
-    }
-  }
-  return names;
-}
-
 // "project webapp", or "projects webapp, fork" if there are several.
 std::string listed(const std::vector<std::string>& names) {
   std::string result = names.size() > 1 ? "projects " : "project ";
@@ -93,22 +80,6 @@ std::string name_problem(const std::string& name) {
 std::string folder_name(const CurrentRepo& repo) {
   const std::u8string name = repo.path.filename().u8string();
   return std::string(trim(std::string(name.begin(), name.end())));
-}
-
-// `path` with forward slashes, and with ~ for the home directory.
-std::string shown_path(const std::filesystem::path& path,
-                       const std::filesystem::path& home) {
-  std::filesystem::path shown = path;
-  if (!home.empty()) {
-    const std::filesystem::path below = path.lexically_relative(home);
-    if (below == ".") {
-      shown = "~";
-    } else if (!below.empty() && *below.begin() != "..") {
-      shown = "~" / below;
-    }
-  }
-  const std::u8string text = shown.generic_u8string();
-  return {text.begin(), text.end()};
 }
 
 // Why a repo can't be recognized, if root_commits() gave none.
@@ -155,6 +126,33 @@ Finding changed_root(const Invocation& invocation,
 }
 
 } // namespace
+
+std::vector<std::string> projects_with(const ParsedRegistry& registry,
+                                       const std::vector<std::string>& roots) {
+  std::vector<std::string> names;
+  for (const Project& project : registry.projects) {
+    if (std::ranges::find_first_of(project.roots, roots) !=
+        project.roots.end()) {
+      names.push_back(project.name);
+    }
+  }
+  return names;
+}
+
+std::string shown_path(const std::filesystem::path& path,
+                       const std::filesystem::path& home) {
+  std::filesystem::path shown = path;
+  if (!home.empty()) {
+    const std::filesystem::path below = path.lexically_relative(home);
+    if (below == ".") {
+      shown = "~";
+    } else if (!below.empty() && *below.begin() != "..") {
+      shown = "~" / below;
+    }
+  }
+  const std::u8string text = shown.generic_u8string();
+  return {text.begin(), text.end()};
+}
 
 std::optional<std::vector<std::string>> project_names(const Args& args) {
   if (!args.has("--proj") && !args.has("--global")) {
@@ -291,6 +289,21 @@ std::string changed_root_line(const Invocation& invocation,
          "; added to project " + project + "\n";
 }
 
+std::optional<std::vector<std::string>>
+repo_roots(const Invocation& invocation, const StoreLayout& store,
+           const std::filesystem::path& repo) {
+  std::optional<std::vector<std::string>> roots =
+      known_roots(load_path_cache(store), repo);
+  if (roots && !roots->empty()) {
+    return roots;
+  }
+  roots = invocation.root_commits(repo);
+  if (roots && !roots->empty()) {
+    remember_repo(store, {.path = repo, .roots = *roots});
+  }
+  return roots;
+}
+
 CurrentProjects current_projects(const Invocation& invocation,
                                  const StoreLayout& store,
                                  const ParsedRegistry& registry) {
@@ -298,17 +311,13 @@ CurrentProjects current_projects(const Invocation& invocation,
   if (!repo) {
     return {};
   }
-  std::optional<std::vector<std::string>> roots =
-      known_roots(load_path_cache(store), *repo);
+  const std::optional<std::vector<std::string>> roots =
+      repo_roots(invocation, store, *repo);
   if (!roots || roots->empty()) {
-    roots = invocation.root_commits(*repo);
-    if (!roots || roots->empty()) {
-      return {.names = {},
-              .hint = "jr can't recognize this repo yet: " +
-                      std::string(no_roots_reason(roots)) +
-                      "; use --proj NAME to see a project\n"};
-    }
-    remember_repo(store, {.path = *repo, .roots = *roots});
+    return {.names = {},
+            .hint = "jr can't recognize this repo yet: " +
+                    std::string(no_roots_reason(roots)) +
+                    "; use --proj NAME to see a project\n"};
   }
   std::vector<std::string> names = projects_with(registry, *roots);
   if (names.empty()) {

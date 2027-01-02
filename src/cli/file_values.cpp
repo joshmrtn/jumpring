@@ -45,16 +45,16 @@ std::string generic_text(const std::filesystem::path& path) {
   return {text.begin(), text.end()};
 }
 
-// What comes after `home` in the full path `path`: empty for `home` itself, and
-// null if `path` is somewhere else.
-std::optional<std::string> below_home(const std::filesystem::path& path,
-                                      const std::filesystem::path& home) {
-  if (home.empty()) {
+// What comes after `dir` in `path`, both full paths: empty for `dir` itself,
+// and null if `path` is somewhere else, or `dir` is empty.
+std::optional<std::string> path_below(const std::filesystem::path& path,
+                                      const std::filesystem::path& dir) {
+  if (dir.empty()) {
     return std::nullopt;
   }
   // Else ~/../x would count as being in ~.
   const std::filesystem::path full = path.lexically_normal();
-  std::filesystem::path top = home.lexically_normal();
+  std::filesystem::path top = dir.lexically_normal();
   if (!top.has_filename()) {
     top = top.parent_path(); // a slash at the end counts as another part
   }
@@ -109,7 +109,7 @@ FilePath parse_path(const std::string& text,
   // As char8_t, because Windows takes plain char for its old encoding.
   const std::filesystem::path path(std::u8string(text.begin(), text.end()));
   if (path.is_absolute()) {
-    if (const std::optional<std::string> rest = below_home(path, home)) {
+    if (const std::optional<std::string> rest = path_below(path, home)) {
       return {.kind = FilePath::Kind::home, .path = *rest};
     }
   } else if (text.starts_with(':')) {
@@ -337,6 +337,26 @@ std::vector<KnownRepo> known_repos(const Invocation& invocation,
     return repos;
   }
   return repos;
+}
+
+bool is_attached(const Item& item, const PathPlace& place) {
+  return std::ranges::any_of(item.files, [&](const FilePath& file) {
+    const std::string text = stored_path(file);
+    const std::filesystem::path path(std::u8string(text.begin(), text.end()));
+    const auto is_around = [&](const std::filesystem::path& dir) {
+      return path_below(place.path, dir / path).has_value();
+    };
+    if (file.kind == FilePath::Kind::home) {
+      return !place.home.empty() && is_around(place.home);
+    }
+    const std::optional<std::string> project = project_of(file, item);
+    return project &&
+           std::ranges::any_of(place.repos, [&](const PathPlace::Repo& repo) {
+             return std::ranges::find(repo.projects, *project) !=
+                        repo.projects.end() &&
+                    is_around(repo.dir);
+           });
+  });
 }
 
 std::string check_files(const Item& item, const Item* old,
