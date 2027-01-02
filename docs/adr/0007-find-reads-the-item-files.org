@@ -1,0 +1,45 @@
+#+title: 0007. jr find reads the item files
+#+date: 2027-01-01
+
+* Status
+
+Accepted
+
+* Context
+
+The design gave the index a second part, with the descriptions, comments and
+word frequencies, so that =jr find= would never open an item file. Opening files
+is slow on Windows, where Microsoft Defender may scan them.
+
+Measured on Windows with Defender active, in stores made of copies of real items
+(about 1 kB each). Starting the program is about 17 ms of each time:
+
+| Items  | =jr find=, files read recently | =jr ls=, with the index |
+|--------+--------------------------------+-------------------------|
+|    173 | 30 ms                          | 19 ms                   |
+|  1,730 | 80 ms                          | 28 ms                   |
+|  3,460 | 140 ms                         | 36 ms                   |
+| 10,380 | 380 ms                         | 74 ms                   |
+
+The first search after a while is slower: about 240 ms with 173 items, and 2.5 s
+with 1,730. Later ones are fast again. How long that lasts wasn't measured.
+
+* Decision
+
+=jr find= reads and parses every item file, like =jr check=. There is no
+full-text part of the index.
+
+* Alternatives
+
+- The full-text part, as designed — a second format to write, test and keep in
+  step with the files. In a store of a few hundred items it saves about 10 ms on
+  most searches, and about 0.2 s on the first.
+
+* Consequences
+
+- The index stays small, and =jr find= can't miss a change to a file.
+- Slow first searches are the thing to watch, more than the number of items. Add
+  the cache when they get in the way, or when searches regularly take over
+  200 ms. Only =load_full_list()= would change, and no item file.
+- "Index: a disposable cache" in design.org, and =Index= in architecture.org,
+  now describe one part.

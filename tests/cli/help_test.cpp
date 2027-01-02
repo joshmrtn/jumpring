@@ -33,12 +33,12 @@ TEST_CASE("jr help explains every command and fits on one screen") {
   CHECK(output.exit_code == ExitCode::success);
   CHECK(output.err.empty());
   for (const std::string command :
-       {"add", "ls", "ready", "show", "edit", "comment", "done", "drop",
+       {"add", "ls", "ready", "find", "show", "edit", "comment", "done", "drop",
         "reopen", "dep", "check", "help"}) {
     CAPTURE(command);
     CHECK(output.out.find("\njr " + command) != std::string::npos);
   }
-  CHECK(std::ranges::count(output.out, '\n') <= 35);
+  CHECK(std::ranges::count(output.out, '\n') <= 37);
   check_width(output.out);
 }
 
@@ -67,11 +67,11 @@ TEST_CASE("jr help doesn't create a store") {
 TEST_CASE("each command's help names all its flags") {
   for (const Command& command :
        {jumpring::add_command(), jumpring::ls_command(),
-        jumpring::ready_command(), jumpring::show_command(),
-        jumpring::edit_command(), jumpring::comment_command(),
-        jumpring::done_command(), jumpring::drop_command(),
-        jumpring::reopen_command(), jumpring::dep_command(),
-        jumpring::check_command()}) {
+        jumpring::ready_command(), jumpring::find_command(),
+        jumpring::show_command(), jumpring::edit_command(),
+        jumpring::comment_command(), jumpring::done_command(),
+        jumpring::drop_command(), jumpring::reopen_command(),
+        jumpring::dep_command(), jumpring::check_command()}) {
     CAPTURE(command.name);
     CHECK(command.usage.starts_with("jr " + std::string(command.name)));
     CHECK(command.usage.ends_with('\n'));
@@ -102,11 +102,11 @@ TEST_CASE("jr COMMAND --help prints the usage and details of that command") {
   TestCli cli;
   for (const Command& command :
        {jumpring::add_command(), jumpring::ls_command(),
-        jumpring::ready_command(), jumpring::show_command(),
-        jumpring::edit_command(), jumpring::comment_command(),
-        jumpring::done_command(), jumpring::drop_command(),
-        jumpring::reopen_command(), jumpring::dep_command(),
-        jumpring::check_command()}) {
+        jumpring::ready_command(), jumpring::find_command(),
+        jumpring::show_command(), jumpring::edit_command(),
+        jumpring::comment_command(), jumpring::done_command(),
+        jumpring::drop_command(), jumpring::reopen_command(),
+        jumpring::dep_command(), jumpring::check_command()}) {
     const std::string name(command.name);
     CAPTURE(name);
     const Output output = cli.run({name, "--help"});
@@ -130,7 +130,7 @@ TEST_CASE("jr help refuses a command it doesn't know") {
     CHECK(output.out.empty());
     CHECK(output.err ==
           "error: unknown command ad (known: add, ls, ready, "
-          "show, edit, comment, done, drop, reopen, dep, check, help)\n");
+          "find, show, edit, comment, done, drop, reopen, dep, check, help)\n");
     CHECK(output.exit_code == ExitCode::invalid);
   }
 }

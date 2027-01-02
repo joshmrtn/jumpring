@@ -172,6 +172,9 @@ Free functions:
   — compare the items and their paths with =projects.org=, for =jr check=. Not
   part of =validate()=, because commands that write refuse an unknown name
   themselves.
+- =Search(terms).matches(item)= — whether the item has every term, for =jr find=.
+  Compares text in lower case (ASCII only) and with each run of blanks as one
+  space, so a phrase is found across a line break.
 - =tokenize(text) → words=; =similar(query, snapshot, k) → ranked ids=
 
 ** store
@@ -188,7 +191,8 @@ Free functions:
   directory comes from =create_private_dir=, and so does =.cache/= in any
   store: the index has the titles of all items, private files included.
 - =load_items(dir) → {Snapshot, findings, notes}= — reads and parses every item
-  file, for =jr check=. Only this one has the cosmetic notes.
+  file, for =jr check= and =jr find=. Only this one has the cosmetic notes, which
+  =find= ignores.
   A file that can't be read or parsed, or whose name isn't an ID in upper case,
   becomes a finding and never stops the others from loading. Ignores names that
   don't end in =.org= or start with a dot (editors' backup and lock files).
@@ -204,13 +208,13 @@ Free functions:
   line.) =old= is the item as it was loaded. If the file no longer holds it, an
   editor or git changed it in the meantime, and saving is refused as busy: the
   lock only keeps out other jr processes.
-- =Index= — two files, each atomic and versioned:
-  - metadata: one entry per file — filename, mtime, size, content hash, and
+- =Index= — one file, atomic and versioned:
+  - one entry per file — filename, mtime, size, content hash, and
     the =Item='s metadata, including its outgoing mentions (item IDs found in
     the description and comments, for =show='s "mentioned in"). Enough for
     =about=, =ls=, =ready= and neighbor lines.
-  - full text: description, comments, word frequencies. Loaded only by =find=
-    and the duplicate hint.
+  - not the descriptions and comments: =find= reads the item files (see
+    [[file:adr/0007-find-reads-the-item-files.org][ADR 0007]]).
   - =load_metadata(layout, now) → {Snapshot, findings}= — what most commands use
     instead of =load_items=. Loads the index, lists the directory once, reads
     only the files whose time or size changed, and saves the index if it's
@@ -221,7 +225,7 @@ Free functions:
     line with the version, then one line per item with its fields separated by
     tabs. Dates, projects and files are written as in the item file. If any of
     it can't be read, all of it counts as missing and is built again.
-  - the metadata file is =.cache/index=: =load_index(layout)= /
+  - the file is =.cache/index=: =load_index(layout)= /
     =save_index(layout, entries)=. Neither fails because of the file: one that
     can't be read counts as missing, and one that can't be written stays as it
     was. A command that did its work shouldn't fail because of a cache.
@@ -539,7 +543,7 @@ the command takes the =WriteLock= just long enough to create it.
 #+begin_example
 src/core/       id  prefix_table  date  timestamp  org  item  finding
                 mentions  snapshot  graph  validate  registry  table  json
-                similarity  utf8  item_order
+                similarity  utf8  item_order  search
 src/store/      store  index  registry  path_cache  repo  seen  lock  fs
                 layout  items
 src/cli/        run  args  commands/  hook/ (adapter + one translator per harness)
