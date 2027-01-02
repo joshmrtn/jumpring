@@ -298,3 +298,92 @@ TEST_CASE("done expands the short mentions in the item, and says so") {
         text("A4K7QZ2M", "DONE Ship it", std::string("CLOSED: ") + now) +
             "See #B7QM2D9X, #perf");
 }
+
+TEST_CASE("done, drop and reopen add a comment with -c") {
+  TestCli cli;
+  cli.invocation.env["JR_AUTHOR"] = "alice";
+  const std::string comments =
+      "** Comments\n*** [2026-12-20 Sun 09:12] alice\n";
+  const std::string closed = std::string("CLOSED: ") + now;
+  put(cli, "A4K7QZ2M", "TODO Title");
+  CHECK(done_well(cli, {"done", "A4K", "-c", "In version 2"}) ==
+        "A4K DONE Title\n");
+  CHECK(file_text(cli, "A4K7QZ2M") ==
+        text("A4K7QZ2M", "DONE Title", closed) + comments + "In version 2\n");
+
+  put(cli, "B7QM2D9X", "TODO Title");
+  CHECK(done_well(cli, {"drop", "-c", "Not worth it", "B7Q"}) ==
+        "B7Q DROPPED Title\n");
+  CHECK(file_text(cli, "B7QM2D9X") ==
+        text("B7QM2D9X", "DROPPED Title", closed) + comments +
+            "Not worth it\n");
+  CHECK(done_well(cli, {"reopen", "B7Q", "-c", "It is after all"}) ==
+        "B7Q TODO Title\n");
+  CHECK(file_text(cli, "B7QM2D9X").ends_with("\nIt is after all\n"));
+  CHECK(file_text(cli, "B7QM2D9X").find("Not worth it") != std::string::npos);
+}
+
+TEST_CASE("edit adds a comment with -c, alone or with other changes") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Title");
+  CHECK(done_well(cli, {"edit", "A4K", "--note", "-c", "Only to know"}) ==
+        "A4K note Title\n");
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with("\nOnly to know\n"));
+  // Even if there's nothing else to change. And none is a text like any other.
+  done_well(cli, {"edit", "A4K", "--note", "-c", "none"});
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with("\nnone\n"));
+  done_well(cli, {"edit", "A4K", "-c", "Alone"});
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with("\nAlone\n"));
+}
+
+TEST_CASE("-c reads stdin for -, and its mentions are expanded") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "TODO Title");
+  put(cli, "B7QM2D9X", "TODO Other");
+  cli.invocation.read_stdin = [] { return std::string("See #B7Q\nBye\n"); };
+  const Output output = cli.run({"done", "A4K", "-c", "-"});
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(output.err == "#B7Q -> B7Q TODO Other\n");
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with("\nSee #B7QM2D9X\nBye\n"));
+  CHECK(
+      failure(cli, {"edit", "A4K", "-d", "-", "-c", "-"}, ExitCode::invalid) ==
+      "error: only one of -d and -c can read stdin\n");
+}
+
+TEST_CASE("a comment isn't lost if the item already has the status") {
+  TestCli cli;
+  put(cli, "A4K7QZ2M", "DONE Title");
+  const Output output = cli.run({"done", "A4K", "-c", "In version 2"});
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(output.out == "A4K DONE Title\n");
+  CHECK(output.err == "A4K is already done; added the comment\n");
+  CHECK(file_text(cli, "A4K7QZ2M").ends_with("\nIn version 2\n"));
+}
+
+TEST_CASE("nothing is changed if the comment or the status is refused") {
+  TestCli cli;
+  const std::string todo = put(cli, "A4K7QZ2M", "TODO Title");
+  for (const std::string command : {"done", "drop", "edit"}) {
+    CAPTURE(command);
+    CHECK_FALSE(
+        failure(cli, {command, "A4K", "-c", ""}, ExitCode::invalid).empty());
+  }
+  CHECK(file_text(cli, "A4K7QZ2M") == todo);
+  const std::string note = put(cli, "B7QM2D9X", "Title", ":KIND:     note\n");
+  CHECK_FALSE(
+      failure(cli, {"done", "B7Q", "-c", "Hi"}, ExitCode::invalid).empty());
+  CHECK(file_text(cli, "B7QM2D9X") == note);
+}
+
+TEST_CASE("a comment changes nothing else if the status stays the same") {
+  TestCli cli;
+  // As after changing the keyword by hand.
+  const std::string before =
+      text("A4K7QZ2M", "TODO Title", "CLOSED: [2026-12-01 Tue 08:00]");
+  put(cli, "A4K7QZ2M", "TODO Title");
+  jumpring::write_file(item_file(cli, "A4K7QZ2M"), before);
+  const Output output = cli.run({"reopen", "A4K", "-c", "Hi"});
+  CHECK(output.exit_code == ExitCode::success);
+  CHECK(output.err == "A4K is already open; added the comment\n");
+  CHECK(file_text(cli, "A4K7QZ2M").starts_with(before + "** Comments\n"));
+}

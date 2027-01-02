@@ -827,7 +827,8 @@ jr add TITLE [-s SUMMARY] [-d TEXT|-] [-p 1-3] [--sched DATE] [--due DATE]
                                     PATH: repo-relative, NAME:path, or ~/path
 jr edit ID [-t TITLE] [same flags] [--todo]
                                     no flags + terminal → $EDITOR, visudo-style
-jr done ID | jr drop ID | jr reopen ID
+jr done ID [-c TEXT] | jr drop ID [-c TEXT] | jr reopen ID [-c TEXT]
+                                    -c: also add a comment; edit has it too
 jr dep ID needs ID | jr dep ID rm ID
 jr ls [--local] [--proj NAME|all]... [--open|--notes|--done|--dropped|--all]
       [-p N] [-n N]                 default: open TODOs + notes

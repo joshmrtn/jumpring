@@ -1,6 +1,6 @@
 #include "cli/args.hpp"
-#include "cli/author.hpp"
 #include "cli/commands.hpp"
+#include "cli/comment_value.hpp"
 #include "cli/item_lines.hpp"
 #include "cli/item_mentions.hpp"
 #include "cli/long_text.hpp"
@@ -79,11 +79,7 @@ Output comment(Context& context, const Args& args) {
 
   const Item old = read_item(store, id);
   Item item = old;
-  item.comments.push_back({.time = {.date = invocation.today,
-                                    .time = invocation.time,
-                                    .active = false},
-                           .author = author(invocation),
-                           .body = text});
+  add_comment(item, invocation, text);
   const std::string mentions = expand_item_mentions(snapshot, ids, item);
   // No check_change(): a comment can't break a dependency.
   note_change(invocation, store, id, save_item(store, old, item, lock));
