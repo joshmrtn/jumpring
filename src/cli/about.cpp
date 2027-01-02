@@ -11,13 +11,16 @@
 #include "core/file_path.hpp"
 #include "core/finding.hpp"
 #include "core/item.hpp"
+#include "core/item_order.hpp"
 #include "core/registry.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
 #include "store/registry.hpp"
+#include "store/seen.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -34,6 +37,7 @@ namespace {
 
 constexpr std::array about_flags = {
     FlagSpec{.name = "-n", .kind = FlagKind::value},
+    FlagSpec{.name = "--once", .kind = FlagKind::value},
 };
 
 std::filesystem::path utf8_path(std::string_view text) {
@@ -150,6 +154,42 @@ PathPlace find_place(std::filesystem::path path, const Invocation& invocation,
   return place;
 }
 
+// Leaves out the items that were shown under `key` before and haven't changed
+// since. Returns the first `max_rows` of the others: the ones that write_list()
+// prints.
+SeenItems keep_unseen(std::vector<const Item*>& items, const ListSource& source,
+                      const StoreLayout& store, const std::string& key,
+                      std::size_t max_rows) {
+  const SeenItems seen = load_seen(store, key);
+  const auto hash = [&](const Item& item) {
+    return source.loaded.hashes.at(item.id);
+  };
+  std::erase_if(items, [&](const Item* item) {
+    const auto found = seen.find(item->id);
+    return found != seen.end() && found->second == hash(*item);
+  });
+  // In the order of write_list().
+  std::ranges::sort(
+      items, [](const Item* a, const Item* b) { return goes_above(*a, *b); });
+  SeenItems shown;
+  for (std::size_t i = 0; i < std::min(items.size(), max_rows); ++i) {
+    shown.emplace(items[i]->id, hash(*items[i]));
+  }
+  return shown;
+}
+
+// Adds `shown` to what was shown under `key`.
+void add_seen(const StoreLayout& store, const std::string& key,
+              const SeenItems& shown,
+              std::chrono::system_clock::time_point now) {
+  // Loaded again, since another process may have saved some in the meantime.
+  SeenItems seen = load_seen(store, key);
+  for (const auto& [id, hash] : shown) {
+    seen.insert_or_assign(id, hash);
+  }
+  save_seen(store, key, seen, now);
+}
+
 Output about(Context& context, const Args& args) {
   if (args.positionals.size() != 1 || args.positionals.front().empty()) {
     throw JrError("about needs one path, such as jr about src/main.cpp",
@@ -158,6 +198,11 @@ Output about(Context& context, const Args& args) {
   const std::string& text = args.positionals.front();
   const Invocation& invocation = context.invocation;
   const std::size_t max_rows = row_limit(args);
+  const std::optional<std::string> key = args.value("--once");
+  if (key && key->empty()) {
+    throw JrError("--once needs a key, such as a session's ID",
+                  ExitCode::invalid);
+  }
   const StoreLayout store = open_store(invocation);
 
   Scope scope{.every_project = true};
@@ -172,11 +217,25 @@ Output about(Context& context, const Args& args) {
       items.push_back(&item);
     }
   }
+  const bool none_attached = items.empty();
+  SeenItems shown;
+  if (key) {
+    shown = keep_unseen(items, source, store, *key, max_rows);
+  }
   const bool none = items.empty();
   Output output =
       write_list(source, std::move(items), max_rows, ListColumns::all);
   if (none) {
     output.out.clear(); // most files have nothing, so don't even say that
+  }
+  if (key && !shown.empty()) {
+    // Not before: if printing fails, nobody has seen them.
+    output.after_print = [store, key = *key, shown = std::move(shown),
+                          now = invocation.now] {
+      add_seen(store, key, shown, now);
+    };
+  }
+  if (none_attached) {
     std::error_code error;
     if (!std::filesystem::exists(place.path, error) && !error) {
       output.err += text + " doesn't exist\n";
@@ -186,13 +245,16 @@ Output about(Context& context, const Args& args) {
 }
 
 constexpr std::string_view about_usage =
-    R"(jr about PATH [-n ROWS]
+    R"(jr about PATH [-n ROWS] [--once KEY]
     List the open items attached to a file, or to a directory above it.
 )";
 
 constexpr std::string_view about_details =
     R"(Flags:
-    -n ROWS  how many to show at most; 20 if not given
+    -n ROWS     how many to show at most; 20 if not given
+    --once KEY  leave out what was shown before with the same KEY, unless the
+                item has changed since. KEY is any text, such as a session's ID.
+                It's forgotten after 30 days without anything new to show.
 
 PATH is a file or directory as you'd give it to any other program: a full path,
 or one from the current directory. It can be in another repo than the current
@@ -206,6 +268,7 @@ in full.
 Examples:
     jr about src/auth/login.cpp
     jr about ~/.config/git
+    jr about src/auth/login.cpp --once my-session
 )";
 
 } // namespace

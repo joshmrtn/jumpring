@@ -52,6 +52,9 @@ struct Output {
   std::string out = {};
   std::string err = {};
   ExitCode exit_code = ExitCode::success;
+  // What to do once `out` was written, if anything: for noting that the user
+  // has seen it. Not called if writing it failed. Must not throw.
+  std::function<void()> after_print = {};
 };
 
 struct Context;

@@ -14,6 +14,7 @@ struct StoreLayout {
   std::filesystem::path lock;     // file for WriteLock, in `cache`
   std::filesystem::path index;    // file for load_index(), in `cache`
   std::filesystem::path paths;    // file for load_path_cache(), in `cache`
+  std::filesystem::path seen;     // directory for load_seen(), in `cache`
   std::filesystem::path gitignore;
   std::filesystem::path gitattributes;
 };

@@ -86,6 +86,9 @@ int main(int argc, char** argv) {
     if (!print(stdout, output.out)) {
       throw std::runtime_error("can't write to stdout");
     }
+    if (output.after_print) {
+      output.after_print();
+    }
     return static_cast<int>(output.exit_code);
   } catch (const std::exception& error) {
     // run() handles its own failures, so this is about the lines around it,
