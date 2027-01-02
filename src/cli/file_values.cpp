@@ -16,6 +16,7 @@
 #include "store/repo.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <iterator>
@@ -298,6 +299,37 @@ std::optional<std::string> why_missing(const FilePath& file, const Item& item,
   return why_missing(path, dirs, either(dirs));
 }
 
+// Removes what can be around a path in a sentence, in org or in Markdown, and
+// the line after one in a compiler's message, as in :42 or :42:7. Only from the
+// ends: src/[id]/a.tsx and src/*.cpp stay whole, or src/ would be left of them.
+std::string_view trim_path(std::string_view word) {
+  constexpr std::array<std::string_view, 3> brackets = {"()", "[]", "{}"};
+  std::size_t old_size = 0;
+  do { // until there's nothing more to remove, as in (=src/a.cpp=).
+    old_size = word.size();
+    word.remove_prefix(std::min(word.find_first_not_of("=~'"), word.size()));
+    word = word.substr(0, word.find_last_not_of(".:!?=~'") + 1);
+    // Only as a pair: src/* isn't src/.
+    if (word.size() > 1 && word.front() == '*' && word.back() == '*') {
+      word = word.substr(1, word.size() - 2);
+    }
+    const std::size_t digits = word.find_last_not_of("0123456789") + 1;
+    if (digits > 0 && digits < word.size() && word[digits - 1] == ':') {
+      word = word.substr(0, digits - 1);
+    }
+    for (const std::string_view pair : brackets) {
+      // Not those of [id]/a.tsx or src/[id], which are part of the path.
+      if (word.starts_with(pair[0]) && word.find(pair[1]) >= word.size() - 1) {
+        word.remove_prefix(1);
+      }
+      if (word.ends_with(pair[1]) && word.find(pair[0]) == word.npos) {
+        word.remove_suffix(1);
+      }
+    }
+  } while (word.size() < old_size);
+  return word;
+}
+
 } // namespace
 
 std::vector<FilePath> file_values(const Args& args,
@@ -317,6 +349,41 @@ std::vector<FilePath> file_values(const Args& args,
     }
   }
   return files;
+}
+
+std::vector<std::string> named_files(std::string_view text,
+                                     const std::filesystem::path& repo) {
+  constexpr std::string_view separators = " \t\r\n`\"<>|,;";
+  std::vector<std::string> names;
+  while (!text.empty()) {
+    const std::size_t end =
+        std::min(text.find_first_of(separators), text.size());
+    const std::string_view word = trim_path(text.substr(0, end));
+    text.remove_prefix(std::min(end + 1, text.size()));
+    // Not with a colon: a URL, or a path in another project.
+    if (word.find_first_of("./") == word.npos || word.find(':') != word.npos) {
+      continue;
+    }
+    try {
+      const std::filesystem::path path =
+          std::filesystem::path(std::u8string(word.begin(), word.end()))
+              .lexically_normal();
+      std::string name = generic_text(path);
+      std::error_code error;
+      // With a root, `repo / path` would leave the repo, even for another
+      // computer. Windows says that a.cpp/ exists if a.cpp does.
+      if (!path.has_root_path() && name != "." && *path.begin() != ".." &&
+          std::ranges::find(names, name) == names.end() &&
+          (path.has_filename()
+               ? std::filesystem::exists(repo / path, error)
+               : std::filesystem::is_directory(repo / path, error))) {
+        names.push_back(std::move(name));
+      }
+    } catch (const std::system_error&) {
+      continue; // not UTF-8, which Windows can't look up
+    }
+  }
+  return names;
 }
 
 std::vector<KnownRepo> known_repos(const Invocation& invocation,

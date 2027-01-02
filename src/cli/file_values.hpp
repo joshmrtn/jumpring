@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace jumpring {
@@ -33,6 +34,12 @@ std::vector<FilePath> file_values(const Args& args,
 // taking the lock. If git fails, it's left out: the change may not need it.
 std::vector<KnownRepo> known_repos(const Invocation& invocation,
                                    const StoreLayout& store);
+
+// The files and directories in `repo` that `text` names, each one once, as
+// --file takes them. Only words with a dot or a slash in them count, so that
+// "docs" in a sentence isn't taken for the directory: "docs/" is.
+std::vector<std::string> named_files(std::string_view text,
+                                     const std::filesystem::path& repo);
 
 // Where a path on this computer is, for is_attached().
 struct PathPlace {

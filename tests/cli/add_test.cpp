@@ -1306,3 +1306,113 @@ TEST_CASE("add --file stores backslashes as slashes") {
             {.kind = FilePath::Kind::home, .path = ".config/git/"}});
 }
 #endif
+
+namespace {
+
+// What `add` says on stderr for an item with this description, in a repo that
+// has src/a.cpp, src/b.cpp, docs/ and README.md.
+std::string hint_for(const std::string& description,
+                     const std::vector<std::string>& flags = {}) {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(
+      cli, "webapp", 'a',
+      {"src/a.cpp", "src/b.cpp", "docs/x.org", "README.md", "LICENSE"});
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{std::string(40, 'a')};
+  };
+  std::vector<std::string> args = {"add", "Title", "-d", description};
+  args.insert(args.end(), flags.begin(), flags.end());
+  const Output output = cli.run(args);
+  CHECK(output.exit_code == ExitCode::success);
+  // Without the ID, which is random.
+  std::string err = output.err;
+  const std::string id = output.out.substr(0, output.out.find('\n'));
+  if (const std::size_t at = err.find(id); at != std::string::npos) {
+    err.replace(at, id.size(), "ID");
+  }
+  return err;
+}
+
+} // namespace
+
+TEST_CASE("add says how to attach a file that the text names") {
+  const std::string hint =
+      "names src/a.cpp; if it's about that: jr edit ID --file src/a.cpp\n";
+  for (const std::string text :
+       {"See src/a.cpp", "src/a.cpp: it's slow", "In =src/a.cpp=, line 3.",
+        "(src/a.cpp)", "src/a.cpp:42 and src/a.cpp:42:7", "`src/a.cpp`",
+        "./src/a.cpp", "Is it in src/a.cpp?", "src/a.cpp, src/gone.cpp"}) {
+    CAPTURE(text);
+    CHECK(hint_for(text) == hint);
+  }
+  CHECK(hint_for("docs/ and README.md, not src/b.cpp or src/a.cpp") ==
+        "names docs/, README.md, src/b.cpp; if it's about those: jr edit ID "
+        "--file docs/ --file README.md --file src/b.cpp\n");
+}
+
+TEST_CASE("add gives no hint if the text names no file in the repo") {
+  for (const std::string text :
+       {"Nothing here", "src/gone.cpp", "and/or, e.g. this...", "a.cpp", ".",
+        "..", "../webapp/src/a.cpp", "/", "docs", "LICENSE",
+        "https://example.com/src/a.cpp", "~/src/a.cpp"}) {
+    CAPTURE(text);
+    CHECK(hint_for(text).empty());
+  }
+}
+
+TEST_CASE("the hint of add never cuts a path short") {
+  // Each has a part that exists, such as src/.
+  for (const std::string text :
+       {"src/[id]/gone.tsx", "src/{a,b}.cpp", "src/(x)/gone", "src/*.cpp",
+        "src/*", "src/**", "src/$gone", "src/a.cpp/", "src/a=b", "src/~x"}) {
+    CAPTURE(text);
+    CHECK(hint_for(text).empty());
+  }
+  for (const std::string text :
+       {"(see src/a.cpp)", "[src/a.cpp].", "*src/a.cpp*", "'src/a.cpp'",
+        "(=src/a.cpp=)", "**src/a.cpp**:"}) {
+    CAPTURE(text);
+    CHECK(hint_for(text).starts_with("names src/a.cpp; "));
+  }
+}
+
+TEST_CASE("the hint of add quotes names that a shell would change") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(
+      cli, "webapp", 'a', {"app/[id]/page.tsx", "app/$id.tsx", "app/it's.txt"});
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{std::string(40, 'a')};
+  };
+  const std::string err =
+      cli.run({"add", "In app/[id]/page.tsx and app/$id.tsx"}).err;
+  CHECK(err.find("names app/[id]/page.tsx, app/$id.tsx; ") !=
+        std::string::npos);
+  CHECK(err.ends_with(" --file 'app/[id]/page.tsx' --file 'app/$id.tsx'\n"));
+  // No quotes work for this one in every shell.
+  CHECK(cli.run({"add", "In app/it's.txt"}).err.empty());
+}
+
+#ifdef _WIN32
+TEST_CASE("the hint of add leaves out full paths with backslashes") {
+  CHECK(hint_for(R"(\Windows\win.ini)").empty());
+  CHECK(hint_for(R"(\\localhost\C$\Windows\win.ini)").empty());
+  CHECK(hint_for(R"(src\a.cpp)").starts_with("names src/a.cpp; "));
+}
+#endif
+
+TEST_CASE("add gives no hint if the item can't or needn't be attached") {
+  CHECK(hint_for("See src/a.cpp", {"--file", "src/b.cpp"}).empty());
+  CHECK(hint_for("See src/a.cpp", {"--global"}).empty());
+  CHECK(hint_for("See src/a.cpp", {"--proj", "webapp"}).empty());
+}
+
+TEST_CASE("the hint of add also goes by the title and the summary") {
+  TestCli cli;
+  cli.invocation.cwd = put_repo(cli, "webapp", 'a', {"src/a.cpp", "b.cpp"});
+  cli.invocation.root_commits = [](const std::filesystem::path&) {
+    return std::vector{std::string(40, 'a')};
+  };
+  const std::string err =
+      cli.run({"add", "Split src/a.cpp", "-s", "And b.cpp too"}).err;
+  CHECK(err.starts_with("names src/a.cpp, b.cpp; if it's about those: "));
+}
