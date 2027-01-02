@@ -3,6 +3,7 @@
 #include "core/json.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@ struct HookEvent {
     other, // nothing that jr has an answer to; the other fields aren't set
     session_start,
     subagent_start, // an agent that the session's own agent started
+    user_message,   // the user sent the agent a message
     before_write,   // the agent is about to change a file
     before_command, // the agent is about to run a shell command
   };
@@ -48,6 +50,7 @@ struct HookAnswer {
 
   Kind kind = Kind::nothing;
   std::string text = {};
+  std::function<void()> after_print = {}; // as in Output
 };
 
 struct Translator {

@@ -13,6 +13,8 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -113,6 +115,24 @@ TEST_CASE("add_seen keeps what was seen before") {
   add_seen(store.layout, "key", {{b(), 2}}, now());
   add_seen(store.layout, "key", {{a(), 3}}, now());
   CHECK(load_seen(store.layout, "key") == SeenItems{{a(), 3}, {b(), 2}});
+}
+
+TEST_CASE("add_seen loses nothing if several processes do it at once") {
+  const TestStore store;
+  const std::string digits = "0123456789";
+  std::vector<std::thread> threads;
+  for (const char thread : std::string("ABCD")) {
+    threads.emplace_back([&, thread] {
+      for (const char digit : digits) {
+        const std::string id = std::string() + thread + digit + "000000";
+        add_seen(store.layout, "key", {{Id::parse(id).value(), 1}}, now());
+      }
+    });
+  }
+  for (std::thread& thread : threads) {
+    thread.join();
+  }
+  CHECK(load_seen(store.layout, "key").size() == 40);
 }
 
 #ifdef _WIN32

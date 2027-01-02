@@ -8,13 +8,14 @@ namespace jumpring {
 struct StoreLayout {
   explicit StoreLayout(const std::filesystem::path& root);
 
-  std::filesystem::path items;    // directory, one file per item
-  std::filesystem::path projects; // file, the project registry
-  std::filesystem::path cache;    // directory, not synced, safe to delete
-  std::filesystem::path lock;     // file for WriteLock, in `cache`
-  std::filesystem::path index;    // file for load_index(), in `cache`
-  std::filesystem::path paths;    // file for load_path_cache(), in `cache`
-  std::filesystem::path seen;     // directory for load_seen(), in `cache`
+  std::filesystem::path items;     // directory, one file per item
+  std::filesystem::path projects;  // file, the project registry
+  std::filesystem::path cache;     // directory, not synced, safe to delete
+  std::filesystem::path lock;      // file for WriteLock, in `cache`
+  std::filesystem::path index;     // file for load_index(), in `cache`
+  std::filesystem::path paths;     // file for load_path_cache(), in `cache`
+  std::filesystem::path seen;      // directory for load_seen(), in `cache`
+  std::filesystem::path seen_lock; // file for add_seen(), in `cache`
   std::filesystem::path gitignore;
   std::filesystem::path gitattributes;
 };
