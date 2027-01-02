@@ -23,8 +23,10 @@ If the user added something here, include it: $ARGUMENTS
    - Unfinished work that has no item yet: add one, with the same content.
 2. **Loose ends.** Add an item for each thing that came up and was put off:
    `jumpring add TITLE -s SUMMARY`, with `--note` for an idea or an annoyance
-   that isn't work yet. Check `jumpring ls -n 999` first, so nothing is added
-   twice (without `-n` it shows only the first 20).
+   that isn't work yet. First search for one or two key words of each, so
+   nothing is added twice: `jumpring find WORD`. It finds the items that have
+   every word you give, so fewer words find more. Try another word if the same
+   thing could be called something else.
    Include what you noticed in passing but didn't mention, even if it has
    nothing to do with this session's work: a bug, a doc that's out of date,
    code that could be simpler. Say where it is and why it matters, and whether

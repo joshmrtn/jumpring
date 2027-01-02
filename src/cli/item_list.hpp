@@ -35,6 +35,9 @@ struct ListSource {
 // the scope can't be used: see read_scope().
 ListSource load_list(const Invocation& invocation, const Args& args);
 
+// Like load_list(), but the items are whole. Slower: it reads every item file.
+ListSource load_full_list(const Invocation& invocation, const Args& args);
+
 // Whether the item can be worked on today. As in org, SCHEDULED is the day to
 // start; its time of day doesn't matter.
 bool is_ready(const Item& item, const Graph& graph, const Date& today);

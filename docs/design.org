@@ -429,12 +429,11 @@ Decision Record (ADR) in
   size with the index; only changed files are re-parsed. On Windows a directory
   listing returns all of that without opening files, and Microsoft Defender
   scans on open — so the fast path is one listing plus one index read.
-- Two parts, so the hot path stays small:
-  - *metadata* — IDs, status, kind, priority, title, summary, author, dates,
-    needs, projects, files, mentions, content hash. Everything =about=,
-    =ls=, =ready= and =show='s neighbor lines need.
-  - *full text* — description and comments, plus word frequencies. Loaded only
-    by =find= and the duplicate hint, so search never opens item files.
+- Holds only metadata, so the hot path stays small: IDs, status, kind, priority,
+  title, summary, author, dates, needs, projects, files, mentions, content hash.
+  Everything =about=, =ls=, =ready= and =show='s neighbor lines need.
+- =find= also needs the descriptions and comments, so it reads every item file.
+  That's fast enough for now (see [[file:adr/0007-find-reads-the-item-files.org][ADR 0007]]).
 - Whether this is fast enough is measured, not assumed: a benchmark with
   thousands of synthetic items on Windows (Defender active) runs before the
   CLI is built on top of the index.
@@ -806,9 +805,9 @@ jr ls [--local] [--proj NAME|all]... [--open|--notes|--done|--dropped|--all]
 jr ready [--local] [--proj NAME|all]... [--due] [-n N]
                                     open, unblocked, not scheduled after today;
                                     sorted by priority, deadline, created
-jr find TEXT [--local] [--proj NAME|all]... [-n N]
+jr find TEXT... [--local] [--proj NAME|all]... [-n N]
                                     full text: title, summary, description,
-                                    comments
+                                    comments; done and dropped items too
 jr show ID                          org file + blocked-by / blocks / mentioned-in
 jr about PATH [--once KEY]          open items attached to PATH or a parent dir
 jr comment ID TEXT|-d TEXT|-d -     add a comment; without a text, an error
@@ -835,6 +834,11 @@ harness integration.
   (outside a repo: global only). =--proj NAME= looks at another project (plus
   global); =--proj all= looks at everything — most useful for =find=, since you
   may have forgotten which project something belonged to. Reuses =add='s flag.
+- =find= lists the items that have every TEXT, in any order and any of the places
+  it looks in. A TEXT with spaces is a phrase, which may have a line break in it.
+  Part of a word is enough, and case doesn't matter (ASCII only). It shows
+  finished items too, below the open ones: that something was done already, or
+  dropped, is often the answer.
 - On =edit=, list-valued flags (=--needs=, =--file=, =--proj=) replace the whole
   list. Adding or removing a single dependency is =jr dep=. =--proj= only takes
   projects that exist; =jr add= registers new ones. It refuses to move an item
@@ -869,15 +873,14 @@ harness integration.
   command without a shell eating it.
 - *Never prompt without a terminal.* =jr edit ID= with no flags and no TTY is an
   error, not a hung agent waiting on an editor.
-- *Duplicate hint on add:* list the closest existing open items (by the index's
-  text search) on stderr, so an agent with no memory of last session doesn't
-  file the same thing twice.
+- *Duplicate hint on add:* list the closest existing open items on stderr, so an
+  agent with no memory of last session doesn't file the same thing twice.
   - Measure: IDF-weighted word overlap. Lowercase the new title + summary, split
     on non-alphanumerics, drop very short words and a small stopword list. Score
     each open item in scope (this project + global) by the sum of IDF weights of
     shared words — rare words like "defender" count far more than "fix". Show
-    the top 3 above a threshold. The index already holds the words for =find=,
-    so document frequencies are nearly free.
+    the top 3 above a threshold. The index already holds the titles and
+    summaries, so document frequencies are nearly free.
   - Rejected: embeddings (a model dependency, and slow); edit distance on titles
     (misses rewordings).
 - *Bare =jr= as session start:* one command for "where are we in this repo".

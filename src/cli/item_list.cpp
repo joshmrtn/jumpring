@@ -121,6 +121,13 @@ std::string problem_lines(const LoadedItems& loaded, const PrefixTable& ids) {
   return lines;
 }
 
+ListSource list_source(Scope scope, LoadedItems loaded) {
+  PrefixTable ids = loaded.snapshot.prefix_table();
+  return {.scope = std::move(scope),
+          .loaded = std::move(loaded),
+          .ids = std::move(ids)};
+}
+
 } // namespace
 
 void refuse_positionals(const Args& args, const std::string& command) {
@@ -151,11 +158,13 @@ std::size_t row_limit(const Args& args) {
 ListSource load_list(const Invocation& invocation, const Args& args) {
   const StoreLayout store = open_store(invocation);
   Scope scope = read_scope(invocation, store, args);
-  LoadedItems loaded = load_metadata(store, invocation.now);
-  PrefixTable ids = loaded.snapshot.prefix_table();
-  return {.scope = std::move(scope),
-          .loaded = std::move(loaded),
-          .ids = std::move(ids)};
+  return list_source(std::move(scope), load_metadata(store, invocation.now));
+}
+
+ListSource load_full_list(const Invocation& invocation, const Args& args) {
+  const StoreLayout store = open_store(invocation);
+  Scope scope = read_scope(invocation, store, args);
+  return list_source(std::move(scope), load_items(store.items));
 }
 
 bool is_ready(const Item& item, const Graph& graph, const Date& today) {
