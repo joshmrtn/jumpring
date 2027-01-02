@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 #include "cli/commands.hpp"
+#include "cli/file_values.hpp"
 #include "cli/leak_report.hpp"
 #include "cli/open_store.hpp"
 #include "cli/project_names.hpp"
@@ -15,6 +16,7 @@
 #include "platform/platform.hpp"
 #include "store/items.hpp"
 #include "store/layout.hpp"
+#include "store/path_cache.hpp"
 #include "store/registry.hpp"
 
 #include <algorithm>
@@ -83,6 +85,12 @@ Problems find_project_problems(const Invocation& invocation,
                         "program has it locked"}}};
   }
   std::vector<Finding> findings = unknown_projects(loaded.snapshot, registry);
+  // Not known_repos(), which adds the current repo to the cache.
+  std::ranges::move(
+      missing_paths(loaded.snapshot, {.registry = registry,
+                                      .repos = load_path_cache(store),
+                                      .home = invocation.home}),
+      std::back_inserter(findings));
   // A project's name can be in a part of a file that can't be read.
   if (loaded.findings.empty()) {
     std::ranges::move(unused_projects(loaded.snapshot, registry.projects),
@@ -239,6 +247,9 @@ constexpr std::string_view check_details =
 them. Finds what a git merge or an edit by hand can leave behind: a date that
 can't be read, an item that needs a missing one, items that wait for each other
 in a circle, or a project that projects.org doesn't have.
+
+It also finds attached paths that don't exist any more, except on items that are
+done or dropped. It can only look in repos on this computer that jr has run in.
 
 Inside a repo, it also runs git to see if the repo's root commit has changed, as
 it does when the history is rewritten: jr wouldn't find its project any more.

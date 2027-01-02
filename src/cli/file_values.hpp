@@ -3,8 +3,10 @@
 #include "cli/args.hpp"
 #include "cli/run.hpp"
 #include "core/file_path.hpp"
+#include "core/finding.hpp"
 #include "core/item.hpp"
 #include "core/registry.hpp"
+#include "core/snapshot.hpp"
 #include "store/layout.hpp"
 #include "store/path_cache.hpp"
 
@@ -51,5 +53,11 @@ struct KnownPlaces {
 // isn't on this computer or jr hasn't seen it there.
 std::string check_files(const Item& item, const Item* old,
                         const KnownPlaces& places);
+
+// A warning for each attached path in the store that doesn't exist. Leaves out
+// items that are done or dropped, and paths that can't be checked on this
+// computer.
+std::vector<Finding> missing_paths(const Snapshot& snapshot,
+                                   const KnownPlaces& places);
 
 } // namespace jumpring

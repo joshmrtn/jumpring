@@ -5,8 +5,11 @@
 #include "cli/run.hpp"
 #include "core/error.hpp"
 #include "core/file_path.hpp"
+#include "core/finding.hpp"
 #include "core/item.hpp"
 #include "core/registry.hpp"
+#include "core/snapshot.hpp"
+#include "core/validate.hpp"
 #include "platform/platform.hpp"
 #include "store/layout.hpp"
 #include "store/path_cache.hpp"
@@ -248,21 +251,51 @@ bool is_in(const std::filesystem::path& dir, std::string path) {
                      : type != std::filesystem::file_type::not_found;
 }
 
-// Refuses a path that isn't in any of `dirs`, which are called `places` in the
-// message.
-void check_exists(const FilePath& file,
-                  const std::vector<std::filesystem::path>& dirs,
-                  const std::string& places) {
-  const bool found =
-      std::ranges::any_of(dirs, [&](const std::filesystem::path& dir) {
-        return is_in(dir, file.path);
-      });
-  if (!found) {
-    refuse_path(file.text(),
-                (file.path.ends_with('/') ? "it isn't a directory in "
-                                          : "it isn't in ") +
-                    places);
+// Null if `path` exists in one of `dirs`. Else why not, to go after what's
+// missing: "isn't in " and `places`, which is what to call `dirs`.
+std::optional<std::string>
+why_missing(const std::string& path,
+            const std::vector<std::filesystem::path>& dirs,
+            const std::string& places) {
+  const bool found = std::ranges::any_of(
+      dirs, [&](const std::filesystem::path& dir) { return is_in(dir, path); });
+  if (found) {
+    return std::nullopt;
   }
+  return (path.ends_with('/') ? "isn't a directory in " : "isn't in ") + places;
+}
+
+// "C:/webapp or C:/copy"
+std::string either(const std::vector<std::filesystem::path>& dirs) {
+  std::string names;
+  for (const std::filesystem::path& dir : dirs) {
+    names += (names.empty() ? "" : " or ") + generic_text(dir);
+  }
+  return names;
+}
+
+constexpr const char* home_name = "your home directory";
+
+// Like why_missing(), for a path in the store. Also null if it can't be checked
+// on this computer.
+std::optional<std::string> why_missing(const FilePath& file, const Item& item,
+                                       const KnownPlaces& places) {
+  const std::string path = stored_path(file);
+  if (file.kind == FilePath::Kind::home) {
+    if (places.home.empty() || path.empty()) { // empty: it's ~ itself
+      return std::nullopt;
+    }
+    return why_missing(path, {places.home}, home_name);
+  }
+  const std::optional<std::string> project = project_of(file, item);
+  if (!project) {
+    return std::nullopt;
+  }
+  const std::vector<std::filesystem::path> dirs = repo_dirs(*project, places);
+  if (dirs.empty()) {
+    return std::nullopt;
+  }
+  return why_missing(path, dirs, either(dirs));
 }
 
 } // namespace
@@ -313,6 +346,13 @@ std::string check_files(const Item& item, const Item* old,
     unchecked += "can't check that " + file.text() +
                  " exists: jr doesn't know where " + why + "\n";
   };
+  const auto check_exists = [](const FilePath& file,
+                               const std::vector<std::filesystem::path>& dirs,
+                               const std::string& names) {
+    if (const auto why = why_missing(file.path, dirs, names)) {
+      refuse_path(file.text(), "it " + *why);
+    }
+  };
   for (const FilePath& file : item.files) {
     if (old != nullptr && has_path(*old, file, item)) {
       continue;
@@ -321,7 +361,7 @@ std::string check_files(const Item& item, const Item* old,
       if (places.home.empty()) {
         cant_check(file, "your home directory is");
       } else if (!file.path.empty()) { // else it's ~ itself
-        check_exists(file, {places.home}, "your home directory");
+        check_exists(file, {places.home}, home_name);
       }
       continue;
     }
@@ -340,15 +380,35 @@ std::string check_files(const Item& item, const Item* old,
                            "repo");
       continue;
     }
-    std::string names;
-    for (const std::filesystem::path& dir : dirs) {
-      names += (names.empty() ? "" : " or ") + generic_text(dir);
-    }
     check_exists(file, dirs,
-                 names + "; paths start at the repo's top directory, not the "
-                         "current one");
+                 either(dirs) +
+                     "; paths start at the repo's top directory, not the "
+                     "current one");
   }
   return unchecked;
+}
+
+std::vector<Finding> missing_paths(const Snapshot& snapshot,
+                                   const KnownPlaces& places) {
+  std::vector<Finding> findings;
+  for (const Item& item : snapshot.items()) {
+    if (item.status == Status::done || item.status == Status::dropped) {
+      continue;
+    }
+    const std::string id(item.id.text());
+    for (const FilePath& file : item.files) {
+      if (const auto why = why_missing(file, item, places)) {
+        findings.push_back(
+            {.severity = Severity::warning,
+             .key = "missing-path " + id + ' ' + file.text(),
+             .item = item.id,
+             .message = "attached path " + file.text() + ' ' + *why,
+             .fix = "run: " + replace_files_command(item.id) +
+                    "; harmless if it's on a branch that isn't checked out"});
+      }
+    }
+  }
+  return findings;
 }
 
 } // namespace jumpring

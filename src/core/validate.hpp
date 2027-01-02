@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/finding.hpp"
+#include "core/id.hpp"
 #include "core/registry.hpp"
 #include "core/snapshot.hpp"
 
+#include <string>
 #include <vector>
 
 namespace jumpring {
@@ -18,6 +20,9 @@ std::vector<Finding> validate(const Snapshot& snapshot);
 // The projects that items are in but `registry` doesn't have, sorted by name.
 // One warning each, not one per item: after a rename by hand, all items of a
 // project have the same problem.
+//
+// After those, the projects that attached paths name but `registry` doesn't
+// have: an error for each item and project, as each item needs its own repair.
 std::vector<Finding> unknown_projects(const Snapshot& snapshot,
                                       const ParsedRegistry& registry);
 
@@ -26,5 +31,9 @@ std::vector<Finding> unknown_projects(const Snapshot& snapshot,
 // without problems: a project's name can be in a part that couldn't.
 std::vector<Finding> unused_projects(const Snapshot& snapshot,
                                      const std::vector<Project>& projects);
+
+// The command that gives an item other attached paths. --file replaces them
+// all.
+std::string replace_files_command(const Id& item);
 
 } // namespace jumpring
